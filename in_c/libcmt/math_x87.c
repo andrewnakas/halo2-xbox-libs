@@ -42,8 +42,8 @@ double math_fmod(double x, double y)
 	return x < 0.0 ? -rest : rest;
 }
 
-// Truncates to a signed 64-bit integer. As in the original, first round to nearest. Return INT64_MIN if that gives
-// -2^63 or less, +2^63 or more, or NaN. This also catches -2^63 + 0.5 and 2^63 - 0.5 before the truncation step.
+// Truncates to a signed 64-bit integer. As in the original, first round in the current mode. Return INT64_MIN if that gives
+// -2^63 or less, +2^63 or more, or NaN. With ties to even this catches -2^63 + 0.5 and 2^63 - 0.5 before the truncation step.
 // Stands for _ftol2 (0x322b0c).
 int64_t crt_ftol2(long double x)
 {

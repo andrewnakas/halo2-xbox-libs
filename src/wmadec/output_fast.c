@@ -1,7 +1,7 @@
 // Faster versions of write_samples and channel_write_samples (output.c). Where blocks overlap they do 16 samples at a time and take the
 // window from a table. Begin with write_samples_16, for one channel, and stereo_write_samples_16, for two, with SSE. The number of samples
-// that is wanted there should be a multiple of 16, as it always is in the game. With another one they hand over to write_samples for the
-// rest of the stream, but not without damage: the comments on the three functions say what goes wrong.
+// that is wanted in each half of the overlap should be a multiple of 16, as it always is in
+// the game. Outside the overlap both functions can write the remaining samples one by one.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -277,9 +277,9 @@ __forceinline long hand_over(s_codec *codec, short *to, short *count, dword unus
 }
 
 // Writes up to `count` samples of both channels of a stereo stream to `to`, left and right alternating; `count` gets the number for each.
-// SSE does four of each channel at once. If the number that is wanted of an overlap is no multiple of 16, write_samples does the samples
-// before that place once more and all later calls. Returns 0. The game asks for samples of each half of the overlap
-// in groups of 16.
+// SSE does four of each channel at once. Each half of the overlap needs at least one
+// group of 16 when read. If a group leaves a remainder in that half, write_samples
+// repeats the complete groups and takes over all later calls. Returns 0.
 // As in the original write_samples begins without the `emms` that it needs after the MMX code here: its first loads fail, the window of
 // the left channel is not a number then, and the samples of that channel in the overlap come out as -32,768.
 // @asm 0x38ea85

@@ -176,7 +176,7 @@ void c_mode::shut_down()
 	talkers = 0;
 }
 
-// Makes what a local talker needs in any mode, see c_local_talker::prepare. Returns E_OUTOFMEMORY without memory.
+// Allocates microphone input and buffers for a local talker, including a headphone buffer if the game requests one.
 // @retail 0x333224
 HRESULT c_inactive_mode::prepare_talker(c_local_talker *talker)
 {

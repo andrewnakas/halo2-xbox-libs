@@ -176,8 +176,8 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 }
 
 // Checks whether the disk has room for a package of `needed` clusters. Counts the space occupied by an older version as free,
-// except for the folder itself and the cache file. If online_content_count_clusters returns 0 there is no older version, or the search of
-// its folder has failed; then k_new_folder_clusters are needed besides.
+// except for the folder itself and, if its size is available, the cache file. If online_content_count_clusters returns 0,
+// k_new_folder_clusters are needed besides.
 // Returns 0 if there is enough room or the free space is unknown. Returns k_e_disk_full if space runs short and writes the
 // shortage in clusters to *missing if supplied. Returns the system error if it cannot get the package path.
 // @retail 0x3c8036

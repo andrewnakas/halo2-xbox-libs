@@ -254,7 +254,7 @@ HRESULT c_client::match_search_results_length(dword rows, dword count, const s_q
 	return size * rows + k_answer_spare;
 }
 
-// Returns how many bytes the attributes take in a request, with their offsets; if wanted, only those that have changed.
+// Counts the bytes reserved for attributes and their offsets, optionally only for changes. A byte array counts even without a data pointer.
 // @retail 0x3b3356
 dword c_client::match_packed_size(long changed_only, dword count, const s_query_attribute *attributes)
 {
@@ -281,7 +281,7 @@ dword c_client::match_packed_size(long changed_only, dword count, const s_query_
 }
 
 // Packs attributes at `out` and notes the offset of each from `base`; if wanted, only those that have changed. Each is its id and then its value,
-// which k_query_null does not have; before bytes and texts stands their size, a word. Texts go out as UTF-8 with their zero.
+// which k_query_null does not have. Texts include their UTF-8 zero. Texts and byte arrays have a size word. A null data pointer omits the array.
 // @retail 0x3b33ce
 void c_client::match_pack_attributes(long changed_only, const void *base, dword count, const s_query_attribute *attributes, dword *offsets, byte *out)
 {

@@ -35,9 +35,9 @@ c_output::~c_output()
 	g_output = 0;
 }
 
-// Takes the codec into use: interrupt, power, and full volume. With k_output_at_once the interrupt itself handles the blocks that
-// were played. Fails with k_dserr_nodriver if the codec does not get ready, and with E_FAIL if it takes no command or if the
-// kernel does not connect the interrupt.
+// Takes the codec into use. It resets and powers up the codec, connects the interrupt and sets full volume. With k_output_at_once
+// the interrupt itself handles the blocks that were played. Fails with k_dserr_nodriver if the codec does not get ready,
+// and with E_FAIL if it takes no command or if the kernel does not connect the interrupt.
 // @retail 0x38537f
 HRESULT c_output::open(dword in_flags)
 {
@@ -266,7 +266,7 @@ void c_output::take_interrupts()
 	}
 }
 
-// Calls take_interrupts for the kernel (KeSynchronizeExecution). The result 1 means nothing here.
+// Transfers channel completion counts while the kernel holds off codec interrupts and always returns true.
 // @retail 0x384e03
 BOOLEAN __stdcall output_take_interrupts(void *output)
 {
@@ -281,7 +281,7 @@ BOOLEAN __stdcall output_interrupt(PKINTERRUPT, void *output)
 	return ((c_output *)output)->handle_interrupt() != 0;
 }
 
-// Does for the kernel what the interrupt has left for later: the deferred procedure of the codec.
+// Processes blocks counted by the codec interrupt and discards completions for channels that have closed.
 // @retail 0x3852a9
 void __stdcall output_dpc(PKDPC, void *output, void *, void *)
 {

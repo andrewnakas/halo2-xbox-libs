@@ -21,8 +21,8 @@ static void show(HANDLE shared, byte *place)
 	stop_unless(MapViewOfFileEx(shared, FILE_MAP_ALL_ACCESS, 0, 0, k_chip_memory_size, place) == place, place);
 }
 
-// The record of the sound chip lies at k_memory (`symbols` and k_chip_has_a_place in native/build.py): it begins with the memory of the console, which so is
-// in both chips. What the sound chip has besides follows behind that.
+// The record of the sound chip lies at memory_at(k_memory) (`symbols` and k_chip_has_a_place in native/build.py): it begins with the memory of
+// the console, which so is in both chips. What the sound chip has besides follows behind that.
 __attribute__((constructor)) static void place_memory()
 {
 	HANDLE shared = CreateFileMappingA(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, 0, k_chip_memory_size, 0);

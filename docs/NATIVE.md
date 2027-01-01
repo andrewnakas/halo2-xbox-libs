@@ -1,9 +1,73 @@
 # The libraries on a PC of today
 
-**What it is.** `native/` builds the [supported parts of the libraries](#what-runs) with today's compilers. It adapts copies of the sources and
-supplies a small kernel, simulated chips, servers and gamepads.
+[The native builder](../native/build.py) adapts copies of the [library sources](#what-runs) for current compilers.
+It supplies a small kernel, simulated chips, servers and gamepads.
 
-**Tests with the game.** An emulator runs the original code from your `default.xbe`. The native library gets the same calls. The tests compare
+## Four programs without the game
+
+Start in the checkout root on 64-bit x86 Linux. You need Python 3.10 or later, clang, binutils and the C and C++ libraries.
+On Ubuntu the compiler packages are `clang binutils g++`. No Python packages, 32-bit libraries or game files are needed.
+
+Copy [the examples](examples) to a new folder. Stay in the checkout root. Each command builds and runs the copy beside
+[run.py](examples/run.py). Edit the C++ file and repeat its command.
+
+```
+mkdir -p build/newcomer
+cp docs/examples/*.cpp docs/examples/run.py build/newcomer/
+python3 build/newcomer/run.py zlib < README.md > build/newcomer/packed.z
+python3 build/newcomer/run.py zlib -d < build/newcomer/packed.z > build/newcomer/plain
+cmp README.md build/newcomer/plain
+python3 build/newcomer/run.py gamepads
+python3 build/newcomer/run.py dsound > build/newcomer/tones.raw
+python3 build/newcomer/run.py xnet
+```
+
+**Pack a file with zlib.** [file.cpp](examples/file.cpp) reads up to 1 MiB of plain data. It allows an extra 0.1% plus 12 bytes for packing.
+`-d` unpacks the stream. A silent `cmp` means every byte came back. To [link it yourself](#what-to-type), use `-I native/zlib`
+and include [one_call.h](../native/zlib/one_call.h) from any folder. The game's [two calls](#zlib) take extra arguments.
+
+**Read a gamepad with XPP.** [program.cpp](examples/program.cpp) prints `A 200, left stick x -4000`. The first number is button pressure.
+Build `gamepads` to get XPP with the simulated USB controller and kernel. The header gives the types. Declare the four game calls as shown.
+`gamepad_press` supplies the input. `XInputGetState` reads the driver's latest report.
+If you see `somebody waits who must not`, use `gamepads_wait_for` to open and close on a console thread.
+Advance time after plugging in and again after pressing a button. [The report](NATIVE_SYSTEM.md#gamepads) gives the button order.
+
+**Mix two tones with DirectSound.** [tune.cpp](examples/tune.cpp) loops two buffers at 400 and 600 Hz. Give each buffer its size in bytes
+so the library allocates memory the chip can read. Set `g_chip.mixes` to 1 to produce samples.
+Save `g_chip.frames` after startup. Every 10 ms, read the new frames from
+the [circular buffer](../native/dsound/include/chip.h), starting one past the saved count.
+The raw file holds one second of stereo sound at 48,000 Hz (192,000 bytes). Each pair of signed 16-bit samples is little-endian, left first.
+If the program asks for `default.xbe`, use the command above. It sets `RETAIL_XBE` for this run to a temporary file of
+[sample tables](../native/tests/sample_values.py). The [seven-second tune](NATIVE_SOUND.md#what-to-type) needs the game.
+
+**Send a UDP datagram with XNet.** [more_programs.cpp](examples/more_programs.cpp) runs twice. The [socket helpers](../native/xnet/programs/programs.cpp)
+give each console a fixed address. `first()` picks the sender. The second console receives the message on port 5000.
+Expect `'hello' from port 5000`. The [console](../native/xnet/console/main.cpp) owns `main` and waits for binary orders on standard input.
+The `cable` function in [run.py](examples/run.py) starts both copies and advances their shared clock. It selects the name in `g_more_programs`.
+Keep the two file functions at the end or the linker will ask for `close_file` and `transfer_file`.
+If the receiver reports 10060, it timed out. Let the sender finish address resolution before shutting down.
+
+**Build your own program.** [run.py](examples/run.py) puts its builds under `build/native/examples`. For the last three programs it
+passes a source file to the builder just as `--own` does. Keep its file name so it replaces the supplied source. A different name
+adds a file and can give two definitions of `main`. The builder includes [message.h](../native/tests/message.h) in its search path
+for `give_up` (report an error and exit) and `put_bytes` (write to standard output).
+These commands build the gamepad program directly with the supplied kernel and linker script.
+
+```
+python3 native/build.py gamepads --for x86-64 --own=build/newcomer/program.cpp
+build/native/x86-64-clang-own/gamepads
+```
+
+The [checks without the game](NATIVE_TESTS.md#without-the-game) build the copies in `docs/examples` with 64-bit clang and check their output.
+Here is the command for just these four libraries and their examples.
+
+```
+python3 native/run_tests.py --without-the-game zlib gamepads dsound xnet --on x86-64-clang
+```
+
+## Comparing with the game
+
+An emulator runs the original code from your `default.xbe`. The native library gets the same calls. The tests compare
 results, files, packets, timing and chip commands. [NATIVE_TESTS.md](NATIVE_TESTS.md#what-was-compared) lists the omissions and rounding limits.
 In the public sample the tests reached 4,683 of 5,057 functions and caught 487 faults planted one at a time.
 The [current list](NATIVE_TESTS.md#what-no-run-reaches) puts 4,684 functions in scope. The suite registers 501 planted faults.
@@ -14,29 +78,32 @@ The [current list](NATIVE_TESTS.md#what-no-run-reaches) puts 4,684 functions in 
 - The tests simulate chips and servers. They draw no pictures and use no real console or service.
 - ARM tests use QEMU. Windows programs run under Wine.
 
-**Try it without the game** on 64-bit x86 Linux with Python 3.10 or later, clang, binutils and the C and C++ libraries.
-Build zlib for the [round trip below](#what-to-type), then run [the checks that supply their own answers](NATIVE_TESTS.md#without-the-game).
-The runner lists what it skips if you lack 32-bit support.
+The default build and `--show` run a 32-bit x86 trial. For comparisons, start here.
 
 ```
-python3 native/build.py zlib --for x86-64
-python3 native/run_tests.py --without-the-game
-```
-
-The default build and `--show` run a 32-bit x86 program. The first two commands below work without the game.
-
-```
-python3 native/build.py zlib
-python3 native/run_tests.py --show stream        # two consoles on a simulated cable, packet by packet
-pip install -r requirements.txt                  # for the comparison; most systems want a venv for it
+python3 -m venv build/python
+. build/python/bin/activate                      # repeat in each new shell
+pip install -r requirements.txt
+python native/build.py zlib values               # two small libraries. It says where they are
 export RETAIL_XBE=/path/to/default.xbe
-python3 native/run_tests.py zlib bink            # compare both libraries with the original
-python3 native/run_tests.py --faults zlib        # four mistakes, and what finds each
+build/native/x86-32-clang/executable_check       # checks the file layout
+python native/run_tests.py zlib bink             # 895 cases beside the original, in a minute or two
+python native/run_tests.py --faults zlib         # four mistakes and what finds each
 ```
 
-**Where to read the code.** Start with `LIBRARIES` in [build.py](../native/build.py). Follow one test from
-[test_zlib.py](../native/zlib/tests/test_zlib.py) to [program.cpp](../native/zlib/program.cpp). Tests that simulate devices use the same ones on both sides.
-A simulated device can hide a difference. The sound chip logs only bits 0 and 3 of register 0x3ff10.
+**Follow one zlib case.** In [build.py](../native/build.py), `main` checks the target and calls `build`. The zlib row of `LIBRARIES`
+selects the sources for `libzlib.a`. The test program [program.cpp](../native/zlib/program.cpp) reads requests from standard input.
+[run_tests.py](../native/run_tests.py) builds the program it needs and sends those requests.
+
+- Without the game, `python3 native/run_tests.py --without-the-game zlib --on x86-64-clang` prints one line.
+  Follow `checks` in [without_the_game.py](../native/without_the_game.py) to `compression` in [own_answers.py](../native/tests/own_answers.py).
+  Python unpacks the program's output and vice versa.
+  [own_streams.py](../native/zlib/tests/own_streams.py) checks block formats, short buffers, errors and flushes.
+- With the game, follow `packing` in [test_zlib.py](../native/zlib/tests/test_zlib.py). The emulator supplies the expected status,
+  length, entire output buffer and allocation count. [beside.py](../native/tests/beside.py) compares each field.
+
+Both sides of a device test use the same simulated hardware. It can hide a difference. The sound chip keeps only bits 0 and 3
+of register 0x3ff10 before it logs a write.
 
 ## What you can do with them
 
@@ -47,20 +114,6 @@ A simulated device can hide a difference. The sound chip logs only bits 0 and 3 
   library together.
 - **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad.
 - **See that it is right.** [NATIVE_TESTS.md](NATIVE_TESTS.md) shows what each test compares with the original.
-
-For the default 32-bit x86 build and comparisons with your copy of the game, start here.
-
-```
-python3 -m venv build/python                     # a place for the packages that the tests need; most systems want one
-. build/python/bin/activate                      # in each new shell: from here on there is `python`, too
-pip install -r requirements.txt
-python native/build.py zlib values               # two small libraries. It says where they are
-export RETAIL_XBE=/path/to/default.xbe
-build/native/x86-32-clang/executable_check       # checks the file layout
-python native/run_tests.py zlib bink             # the packer and the film library beside the original, in one or two minutes
-```
-
-You can use `zlib` and the network library in your own program without the game. The tests simulate chips, gamepads and headsets.
 
 | Page | For whom |
 | --- | --- |
@@ -112,14 +165,14 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 ## What comes from your executable
 
 Some libraries declare tables whose values are in the game. At startup the program reads those values from your `default.xbe` and closes it.
-Set `RETAIL_XBE` to the path of that file. The table applies to programs you run directly. The
-[tests without the game](NATIVE_TESTS.md#without-the-game) supply sample tables for selected runs.
+Set `RETAIL_XBE` to the path of that file. The table applies to programs you run directly. The [two tones](#four-programs-without-the-game) and
+[selected tests](NATIVE_TESTS.md#without-the-game) use sample tables.
 
 | When it runs, it needs the executable | It does without |
 | --- | --- |
 | bink, wmadec, xvoice and voice, d3d8, dsound, xonline, crt; xapilib for the names of drives and folders, and with it other and xonlines; of libcmt what prints, reads and calculates; the title, and [a program on the kernel for a PC](NATIVE_PC.md) | zlib, xnet, xpp, initializers; of libcmt the functions for strings and `qsort` |
 
-In a program of your own call this before the first function of a library:
+If the library needs these tables, load them before its first call.
 
 ```cpp
 extern "C" const char *values_read(const char *path);         // native/values/values.h
@@ -147,8 +200,11 @@ The `values` runs in individual libraries check their tables against the origina
 
 ## What to type
 
+To start with a working program, [copy one of the four examples](#four-programs-without-the-game).
+To link zlib directly, build the archive first.
+
 On Linux the builder takes Python 3.9 or later and clang or gcc. The builds here used clang 18.1.3 and gcc 13.3. Set `CLANG` or `GCC` to use another version.
-Building needs no game file. [This table](#what-comes-from-your-executable) says when you need one to run a program. The first command builds zlib for 64-bit x86.
+Building needs no game file. [This table](#what-comes-from-your-executable) says when you need one to run a program.
 
 ```
 python3 native/build.py zlib --for x86-64
@@ -157,7 +213,7 @@ python3 native/build.py zlib --for x86-64
 Other targets include `arm32`, `arm64`, `x86-64-windows` and `x86-32-windows`. Without `--for`, both `python3 native/build.py zlib` and
 `python3 native/build.py xnet --with gcc` target 32-bit x86. Install `g++-multilib` on Debian or Ubuntu for 32-bit support.
 Even the 64-bit XPP test build links a 32-bit program to read its record layouts. It never runs that program.
-The [gamepad example](NATIVE_SYSTEM.md#gamepads) skips that build.
+The [gamepad example](#four-programs-without-the-game) skips that build.
 
 Link your program with `libzlib.a`. The `zlib` beside it is a test driver. The printed paths can omit dependencies. Follow `needs` in
 [build.py](../native/build.py) and link each archive before the ones it needs. For example, `dsound` needs `bink`, which needs `values`.
@@ -199,12 +255,13 @@ For the default build, link with `clang -m32 build/hello.cpp build/native/x86-32
 A program that also reads headers of `include/` takes the copies that `build.py` has made for the compilers of today, and what these compilers do not
 know by themselves: `-fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/<library>/include`, and `-malign-double` for the
 libraries that [the table of options](#how-it-is-built) names. [The voices](#xvoice-voices) have such a program. A library that calculates needs `-lm` at the
-end of the command. As long as something is missing that your program has to give, the linker names it.
+end of the command. For programs that need a simulated chip, [use the supplied console](#four-programs-without-the-game).
 
-And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
+With 32-bit x86 support you can also [watch the network](NATIVE_NETWORK.md) packet by packet without the game.
 
 ```
-python native/run_tests.py --show lease
+python3 native/run_tests.py --show lease        # how a console gets its address
+python3 native/run_tests.py --show stream        # two consoles on a simulated cable
 ```
 
 Those of the other libraries need the executable, the packages of Python in requirements.txt, and `lld`. These show how a gamepad is
@@ -377,12 +434,13 @@ in the emulator for an ARM, which is too slow.
 
 ## wmadec: music
 
-**Built:** all of [src/wmadec](../src/wmadec/README.md), and [audio_decoder.c](../src/dsound/audio_decoder.c) of the sound library, which has two of
-its functions.
+The build includes [src/wmadec](../src/wmadec/README.md) and two functions from [audio_decoder.c](../src/dsound/audio_decoder.c).
+Follow the [test driver](../native/wmadec/program.cpp) to
+`WmaCreateInMemoryDecoderEx` in [audio_file.cpp](../src/wmadec/audio_file.cpp). The read callback sets the output pointer
+even at the end of the file and returns the number of bytes available.
 
-**A port gives**, see [program.cpp](../native/wmadec/program.cpp): the function that brings the file piece by piece, which has to set its pointer in
-any case; memory, `XMemAlloc` and `XMemFree`; the locks `RtlInitializeCriticalSection`, `RtlEnterCriticalSection` and `RtlLeaveCriticalSection`; and
-`SwitchToThread`. The functions for files and events are never called: nothing makes an object that would need them.
+A port also supplies `XMemAlloc`, `XMemFree`, `RtlInitializeCriticalSection`, `RtlEnterCriticalSection`, `RtlLeaveCriticalSection`
+and `SwitchToThread`. Only the tests change an open decoder to use disk files and events.
 
 ## xvoice: voices
 

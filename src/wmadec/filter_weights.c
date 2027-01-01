@@ -178,7 +178,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *coefficients, s_channel 
 		filters[1][5] = less_plus;
 		filters[0][5] = less_minus;
 
-		// Line i, then the lines whose angle is pi / 8 or pi / 4 less or plus that of line i. The sine of the difference of two angles is
+		// Line i, then the lines at pi / 8 minus and plus its angle and at pi / 4 minus its angle. The sine of the difference of two angles is
 		// sin(a) * cos(b) - cos(a) * sin(b), its cosine cos(a) * cos(b) + sin(a) * sin(b); for the sum the second sign is the other one.
 		filter_weights_at_four(i, filters[0], weights, half, sine, cosine);
 		cos_by_sin = TIMES(cosine, k_sin_2);

@@ -1,5 +1,5 @@
-"""What the tests of the libraries share that calculate with floating point numbers, besides beside.py: the original with an exact coprocessor and a
-thread of its own, and judges, which say how far a result may be off."""
+"""What the tests of the libraries share that calculate with floating point numbers, besides beside.py: the original with a thread of its own,
+a hook for selected instructions on x86, and judges, which say how far a result may be off."""
 import collections
 import ctypes
 import functools
@@ -44,8 +44,8 @@ class _Hook(ctypes.Structure):
 
 
 def coprocessor_hook():
-    """Builds coprocessor_hook.c, unless that is done, and returns the address of the function in it. Several processes may do it at the same time: each
-    writes a file of its own and moves it to its place."""
+    """Builds coprocessor_hook.c, unless that is done, and returns the loaded library and the function address. Several processes may do it at
+    the same time: each writes a file of its own and moves it to its place."""
     path, source = os.path.join(ROOT, 'build', 'native', 'coprocessor_hook.so'), os.path.join(HERE, 'coprocessor_hook.c')
     if not os.path.exists(path) or os.path.getmtime(path) < os.path.getmtime(source):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -105,13 +105,25 @@ class Calculations(Cases):
 
     def round_to_floats(self, pool, parts):
         """Compares the original with itself, the second time with a coprocessor that rounds to the 24 bits of a float instead of 53. Where that changes
-        a result, a native library may differ, too. Yields for each group its name, how many cases it has, and what differs, in words."""
+        a result, a native library may differ, too. Yields for each group its name, how many pairs were compared, and what differs, in words."""
         self.emulator.prepare()
         waiting = {group: (self.ask_original(pool, group), self.ask_original(pool, group, control=ROUNDS_TO_FLOATS)) for group in parts}
         for group, both in waiting.items():
-            pairs = [(usual.result(), other.result()) for usual, other in zip(*both)]
-            pairs = [(usual, [value for _, value in other[2]]) for usual, other in pairs if not isinstance(other, str) and len(other[2]) == len(usual[2])]
-            yield group, len(pairs), self.weigh('', *zip(*pairs))[1] or 'equal'
+            usual, rounded = ([case.result() for case in cases] for cases in both)
+            if len(usual) != len(rounded):
+                yield group, 0, f'{len(usual)} cases at 53 bits, {len(rounded)} at 24 bits'
+                continue
+            found, answers, errors = [], [], []
+            for one, other in zip(usual, rounded):
+                if isinstance(one, str) or isinstance(other, str):
+                    errors.append(one if isinstance(one, str) else other)
+                    continue
+                found.append(one)
+                answers.append([value for _, value in other[2]])
+            said = self.weigh('', found, answers)[1]
+            if errors:
+                said = f'{len(errors)} cases failed, first error: {errors[0]}\n{said}'
+            yield group, len(found), said or 'equal'
 
 
 # ---- judges: see Cases in beside.py
@@ -147,7 +159,7 @@ def samples_near(steps, share):
 
 
 def floats_near(limit):
-    """Floating point numbers: the difference may be this part of the largest number near them, 16 on each side."""
+    """Allow this fraction of the largest absolute value in the original, looking up to 16 places to either side."""
     def judge(pairs):
         worst, where = 0.0, ''
         for name, a, b in pairs:
@@ -167,7 +179,7 @@ def floats_near(limit):
 
 
 def words_near(limit):
-    """Records of floats and whole numbers, 4 bytes each: a word has to be equal, or, if it can be a float of a usual size in both, off by this share at most."""
+    """Compare four-byte words as floats. Two NaNs or two zeros match. Allow this relative error only for two floats of usual size."""
     def judge(pairs):
         worst = 0.0
         for name, a, b in pairs:

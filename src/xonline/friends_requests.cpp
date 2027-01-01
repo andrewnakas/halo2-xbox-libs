@@ -54,8 +54,8 @@ __forceinline void free_open_request(c_client *client, s_open_request *old)
 	}
 }
 
-// Takes the next notice for a user out of the queue. Returns 1 if it gives one, else 0. `flags` gets the state of the queue
-// (k_notices_.. in player_events.cpp): that more are in it, that some were lost, or that the title has to wait for the list of messages.
+// Takes the next notice for a user out of the queue. Returns 1 if it gives one, else 0. Without a client it leaves `flags` alone.
+// Otherwise `flags` says whether more notices wait, some were lost or the title has to wait for the list (see player_events.cpp).
 // @retail 0x3b4763
 long c_client::notification_get(long player, s_notice *out, dword *flags)
 {
@@ -289,7 +289,7 @@ done:
 	return result;
 }
 
-// Ends what this task has under way and frees everything (cleanup function of the task).
+// Closes the departure request, frees its body, closes the list task and frees the parent task.
 // @retail 0x3b4f6f
 void c_client::friends_leave_end(s_leave_task *task)
 {

@@ -48,7 +48,7 @@ static u8 *put_pixel(u8 *to, u32 pixel, u32 size, u32 width)
 	return to;
 }
 
-// Converts a row and advances all but U and V. The second row uses the same color samples.
+// Converts a row. Advances the output and brightness pointers, and alpha if used. The second row uses the same color samples.
 static void color_row(const s_color_format *format, u8 **to, u8 **from, u8 **alpha, u32 count, u32 odd)
 {
 	u32 i;

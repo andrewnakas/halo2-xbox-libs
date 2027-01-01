@@ -488,7 +488,7 @@ extern "C" int __cdecl _RoundMan(unsigned long *fraction, int precision)
 	return carry;
 }
 
-// Copies the fraction `from` to `to`.
+// Copies all three 32-bit words of the working fraction from source to destination.
 // @retail 0x328af8
 extern "C" void __cdecl _CopyMan(unsigned long *to, unsigned long *from)
 {
@@ -507,7 +507,7 @@ extern "C" int __cdecl _IsZeroMan(unsigned long *fraction)
 	return 1;
 }
 
-// Shifts a fraction to the right by `count` bits.
+// Shifts the 96-bit fraction right by count bits, filling the high bits with zeros.
 // @retail 0x328b2c
 extern "C" void __cdecl _ShrMan(unsigned long *fraction, int count)
 {
@@ -610,21 +610,21 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	return result;
 }
 
-// Turns a number in the long form into a double. Returns what _ld12cvt returns.
+// Rounds an extended value to a double. Reports overflow for infinity and underflow for denormals or values lost to zero.
 // @retail 0x328cff
 extern "C" int __cdecl long_double_to_double(s_long_double *from, s_double_bits *to)
 {
 	return _ld12cvt(from, to, &g_double_format);
 }
 
-// Turns a number in the long form into a float. Returns what _ld12cvt returns.
+// Rounds an extended value to a float. Reports overflow for infinity and underflow for denormals or values lost to zero.
 // @retail 0x328d15
 extern "C" int __cdecl long_double_to_float(s_long_double *from, unsigned long *to)
 {
 	return _ld12cvt(from, to, &g_single_format);
 }
 
-// Reads the double at the start of a text. Returns what _ld12cvt returns. A text without a number gives 0.0 and _converted_well.
+// Reads a leading double. Only the final conversion reports range errors. No number or an earlier underflow gives 0 and success.
 // @retail 0x328d2b
 extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 {
@@ -634,7 +634,7 @@ extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 	return long_double_to_double(&value, result);
 }
 
-// Reads the float at the start of a text. Returns what _ld12cvt returns. A text without a number gives 0.0 and _converted_well.
+// Reads a leading float. Only the final conversion reports range errors. No number or an earlier underflow gives 0 and success.
 // @retail 0x328d58
 extern "C" int __cdecl text_to_float(unsigned long *result, const char *text)
 {

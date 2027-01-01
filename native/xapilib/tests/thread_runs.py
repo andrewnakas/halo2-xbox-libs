@@ -10,7 +10,7 @@ NOT_OWNER, TOO_MANY, NOT_A_HANDLE = 288, 298, 6
 
 
 def new_thread(g, start, parameter=0, flags=0):
-    """Starts a thread. Returns its handle and its number."""
+    """Creates a thread, suspended if requested. Returns its handle and its number."""
     number = g.place([0])
     handle = g.call('CreateThread', 0, 0, start, parameter, flags, number)
     return handle, g.memory.read32(number)

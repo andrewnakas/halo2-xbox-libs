@@ -11,9 +11,9 @@ BOOL c_local_talker::process_mail_frame()
 	return input->process_mail_frame() && mail_state == _mail_recording;
 }
 
-// Adds a frame to the duration of the mail. False, and nothing is added, if that would be longer than the title allowed. As in
-// the original a limit of 0, which start_mail makes of any duration below 20 ms, lets each frame pass, because 0 - 20 is a large
-// number here; so such a mail gets one frame all the same, after which encode_mail ends it.
+// Adds a frame to the duration of the mail. False, and nothing is added, if that would be longer than the title
+// allowed. As in the original a limit of 0, which start_mail makes of any duration below 20 ms, lets each frame
+// pass, because 0 - 20 is a large number here. Several can count before encode_mail ends the mail on its first call.
 // @retail 0x3340bf
 BOOL c_local_talker::count_mail_frame()
 {
@@ -176,8 +176,8 @@ HRESULT c_local_talker::get_headphone_packet(s_media_packet *packet, DWORD index
 	return 0;
 }
 
-// Takes a packet that the microphone has filled: shows it to the title, which may change it and, with custom_detection, say
-// whether somebody speaks (if it does not say so, nobody does), copies it and hands it back to the microphone.
+// Takes a packet that the microphone has filled. If the port still has a talker, the title may change the packet and, with custom_detection,
+// say whether somebody speaks (if it does not say so, nobody does). Copies the packet and hands it back to the microphone.
 // @retail 0x334ca5
 void c_local_talker::microphone_packet_done(void *context)
 {
@@ -251,7 +251,7 @@ HRESULT c_local_talker::set_mode(void *new_mode)
 	return result;
 }
 
-// Changes the voice from the next frame on, see c_microphone_input::set_voice_mask.
+// Applies the mask to the shared chat and loopback encoder, returning E_FAIL if the encoder is absent or rejects it.
 // @retail 0x334e41
 HRESULT c_local_talker::set_voice_mask(const _XHV_VOICE_MASK *mask)
 {
@@ -357,8 +357,8 @@ void c_local_talker::send_packets(ITitleXHV *title)
 // Begins to record a mail into `buffer`, which has `size` bytes and stays the title's. Returns E_FAIL if the talker is not in the mail
 // mode. The title must give at least the 92 bytes of the header, and keep room for one more block of the codec behind `size` bytes,
 // because the codec writes whole blocks; neither is checked.
-// The mail ends after `duration` ms, rounded down to whole frames; if that makes 0, after its first frame, see count_mail_frame. Each tick
-// of the timer counts a frame, also one that c_mail_mode::queue_frame has to drop, so a very short mail can end before any is encoded.
+// The time limit is `duration` ms rounded down to whole frames. A limit of 0 ends the mail on the first call to encode_mail. Each tick
+// of the timer counts a frame, even one that c_mail_mode::queue_frame has to drop. A short mail can end before any frame is encoded.
 // As in the original an encoder that cannot be opened is not noticed, because the error is taken for the size of the header: the mail ends
 // when its first frame should be encoded, and the title is told that it has 0x80004005 bytes, which is the error.
 // @retail 0x335017
@@ -632,8 +632,8 @@ done:
 	switch_mode(previous_mode); \
 	title->device_changed(port, k_headset_inserted);
 
-// Closes the headset that is gone, or opens a new one, and tells the title. Without a headset the talker is in the inactive mode; with a
-// new one it goes back to the mode that it was in before. A headset that was exchanged is first gone and then there.
+// Closes the headset that is gone, or opens a new one, and tells the title. On insertion the talker enters the saved
+// mode, which set_mode can change while the headset is gone. An exchange counts as removal followed by insertion.
 // As in the original the error of handle_insertion is not looked at: the title gets the report of a headset although it is closed again,
 // and the talker is put back into its mode already; the next try, if it succeeds, then takes the talker out of that mode again, because
 // `mode` and `previous_mode` change places each time. That try comes by itself, because the next look at the headsets finds the closed one

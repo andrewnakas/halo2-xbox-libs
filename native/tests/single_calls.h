@@ -43,8 +43,8 @@ extern const s_single_function g_single_functions[];          // the last one ha
 //                                                           with the place, how many bytes from its beginning that is, and the number of the other block
 //   n  no argument, but where the function puts an address into a block: the number of the block, and how many bytes from its beginning that is. The answer has
 //      8 bytes there: 1 if there is one, else 0
-// and a 0 at the end. The answer is the result, unless the function has none, and then all blocks as they are afterwards, but with 0 for such addresses, which
-// have 32 bits.
+// and a 0 at the end. The answer is the result, unless the function has none, and then all blocks as they are afterwards, with the 32-bit addresses
+// inserted by `a` cleared and the results of `n` marked as above.
 extern "C" void call_single(void);
 
 #ifdef SINGLE_FUNCTIONS                   // in the one file that has the list

@@ -206,7 +206,7 @@ void epoch_find(const float *signal, s_wmav_search *search)
 		after_voiced = 0;
 	else
 		after_voiced = 1;
-	// 1. The energy of three samples around each place
+	// 1. Mean square of three samples around each place up to the next to last. The last stays 0.
 	first = search->next_epoch != (word)k_no_epoch ? search->next_epoch - 5 : 0;
 	first = MAX(first, -count);
 	energies = energies_buffer - first;
@@ -239,7 +239,7 @@ void epoch_find(const float *signal, s_wmav_search *search)
 }
 
 // Finds the first pulse of a frame, for the modes that place windows by it. A frame without pitch only sets next_epoch to k_no_epoch. In the
-// next one with pitch nothing lets one expect a pulse: epoch_find_next looks for it at the start of the frame, half a window from there on,
+// next one with pitch nothing lets one expect a pulse. epoch_find_next starts one sample past half a window,
 // and a new pulse, however weak it is, is preferred if it is more than 4 samples from that one.
 // @retail 0x34f706
 void search_find_epoch(s_wmav_search *search)

@@ -189,8 +189,8 @@ struct c_sharelock : c_system_limits    // 0x20 bytes
 {
 	long maximum_spins;             // 0x0: never read, as in c_spinlock
 	long maximum_shared;            // 0x4: readers at a time
-	volatile long exclusive;        // 0x8: writers
-	volatile long total;            // 0xc: readers and writers
+	volatile long exclusive;        // 0x8: writers holding or claiming the lock, excluding those asleep
+	volatile long total;            // 0xc: readers and writers holding or claiming the lock, excluding those asleep
 	void *shared_semaphore;         // 0x10: made when a reader has to sleep for the first time
 	volatile long shared_waiting;   // 0x14: readers that sleep, and those whose sleep has failed or taken too long, see `sleep`
 	void *exclusive_semaphore;      // 0x18: made when a writer has to
@@ -263,7 +263,7 @@ CHECK_SIZE(c_sharelock, 0x20);
 struct c_thread_safe                    // 0x24 bytes
 {
 	long claimed_by;                // 0x0: number of a thread, or k_nobody
-	long engaged_by;                // 0x4: the same
+	long engaged_by;                // 0x4: thread that may skip the heap's other locks, or k_nobody
 	long recursion;                 // 0x8: how many more times that thread has claimed it
 	c_spinlock lock;                // 0xc
 	bool locks_needed;              // 0x20: false for a heap without locks
@@ -374,16 +374,16 @@ struct c_page;
 
 struct s_allocation                     // what is known about an address in a page: 0x28 bytes
 {
-	void *address;                  // 0x0
+	void *address;                  // 0x0: address looked up, which can be inside an allocation
 	c_cache *cache;                 // 0x4
-	bool exact;                     // 0x8: the address is the start of the allocation
+	bool exact;                     // 0x8: true at the start of an allocation. The first byte of a gap after a chunk also counts
 	c_page *page;                   // 0xc
 	dword allocated_mask;           // 0x10: the higher bit of its pair
 	dword split_mask;               // 0x14: the lower one
 	dword *bits;                    // 0x18: the word of the bit vector with this pair
 	long index;                     // 0x1c: number of the allocation in the page
 	long word_index;                // 0x20: number of the word
-	long shift;                     // 0x24: position of the pair in the word
+	long shift;                     // 0x24: bit number of the split bit, from 30 down to 0 in steps of two
 
 	bool is_allocated() { return (*bits & allocated_mask) != 0; }
 	bool is_split() { return (*bits & split_mask) != 0; }
@@ -468,7 +468,7 @@ struct c_connections : c_system_limits, c_sizes // 0x18 bytes
 	bool connected;                 // 0x1: the rest is set
 	c_heap *heap;                   // 0x4
 	c_new_pages *new_pages;         // 0x8
-	c_cache *parent;                // 0xc
+	c_cache *parent;                // 0xc: cache that supplies pages, or k_no_parent for the top cache
 	c_find *own_find;               // 0x10: the page table of the heap
 	c_find *shared_find;            // 0x14: the one that heaps share; 0 if this heap does not
 
@@ -499,7 +499,7 @@ struct c_bucket : c_connections         // 0x58 bytes
 	long allocation_shift;          // 0x38: the exponent of allocation_size if that is a power of two, else 0
 	long chunk_shift;               // 0x3c: the same for chunk_size, but only set if there are gaps between the chunks
 	address_function get_address;   // 0x40: one of the functions below, for this kind of size
-	index_function get_index;       // 0x48
+	index_function get_index;       // 0x48: maps a byte offset in a page to an allocation number and sets exact
 	short allocations;              // 0x50: in a page
 	short chunk_allocations;        // 0x52: in a chunk
 	short vector_words;             // 0x54: length of a bit vector, in words of 32 bits
@@ -661,7 +661,7 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	long hash_mask;                 // 0x8: hash_size less 1
 	long hash_shift;                // 0xc: 32 less the exponent of hash_size
 	bool shared;                    // 0x10: several heaps use this table: pages hang in it by their shared_link, not by own_link
-	bool can_grow;                  // 0x11
+	bool can_grow;                  // 0x11: allows the page table to grow. Cleared when growth fails
 	long recent_size;               // 0x14: entries of the table of recent addresses
 	dword top_page_mask;            // 0x18: page size of the top cache less 1; all bits are set as long as it is not known
 	dword smallest_page_mask;       // 0x1c: the smallest page size less 1
@@ -737,7 +737,7 @@ struct c_heap : c_system_limits, c_sizes  // 0x58 bytes
 	long small_table_size;          // 0x1c: bytes
 	long large_table_size;          // 0x20: bytes
 	long small_shift;               // 0x24: the exponent of the stride: each entry of the table stands for so many sizes in a row
-	long large_shift;               // 0x28
+	long large_shift;               // 0x28: index in large_table is (size in bytes - 1) >> large_shift
 	c_cache **small_table;          // 0x2c: the cache for each size, see get_cache
 	c_cache **large_table;          // 0x30: is after it in the same area
 	c_cache **caches;               // 0x34: by size; the last two are the top cache and the external cache

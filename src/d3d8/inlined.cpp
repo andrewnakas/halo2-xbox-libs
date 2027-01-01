@@ -56,7 +56,7 @@ dword __stdcall D3DDevice_Release()
 	return count;
 }
 
-// Lets the chip begin with everything that is in the push buffer.
+// Unless stopped, the chip may read up to the current write position or, during recording, the position saved at its start.
 void __stdcall D3DDevice_KickPushBuffer()
 {
 	d3d_kick(g_current_device);
@@ -90,13 +90,13 @@ void __stdcall D3DDevice_GetViewport(s_viewport *viewport)
 	*viewport = *(const s_viewport *)&g_current_device->viewport_x;
 }
 
-// Sets the function of the title that is called at each retrace, in the interrupt; null = none.
+// Sets the function called at each counted retrace, or null for none. The driver normally calls it from the deferred interrupt handler.
 void __stdcall D3DDevice_SetVerticalBlankCallback(void (__cdecl *callback)(void *))
 {
 	g_current_device->miniport.retrace_callback = callback;
 }
 
-// Sets the buffer of indices for the next draws, or none with null, and a number that is added to each index. The device holds a reference to it.
+// Sets the index buffer, or none with null. The device holds a reference. The base shifts ordinary vertex streams for indexed draws.
 void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 {
 	s_device *device = g_current_device;

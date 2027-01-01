@@ -46,7 +46,7 @@ dword physical_address(const void *address)
 
 // ---- the sound chip
 
-const dword k_frames_at_once = 8;                       // of 32 samples: the chip is looked after every 5 milliseconds
+const dword k_frames_at_once = 8;                       // eight frames of 32 samples span about 5.33 ms
 static int64 g_sound_start;                             // when the chip's clock was 0
 static dword g_heard;                                   // frames that sound_goes_out has got
 

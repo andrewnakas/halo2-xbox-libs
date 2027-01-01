@@ -115,7 +115,7 @@ static int envelope_find_harmonics(const float *envelope, const float *heights, 
 }
 
 // Draws the envelope as steps at the heights of the harmonic peaks. The steps meet halfway between neighboring peaks.
-// Up to halfway to the first peak, the level is just below that peak. The last step lasts one spacing, rounded down to
+// The level starts at exp2_fast(log2_fast(first peak) - 0.05). The last step lasts one spacing, rounded down to
 // a whole number of places or cut short at the end of the spectrum. The envelope then falls slowly.
 // `in` holds the energies of the spectrum and `out` receives those of the envelope. They may be the same array.
 // @retail 0x34a740

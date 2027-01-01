@@ -294,7 +294,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		rest->segment = block->segment;
 		if (next_flags & k_block_last)
 		{
-			// nothing is after it
+			// the free block ends at a gap or at the end of the segment
 			heap->segments[rest->segment]->last = rest;
 			rest->flags = next_flags;
 			rest->size = (WORD)free_units;
@@ -336,7 +336,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 			}
 		}
 	}
-	// clears what the caller gets new, and takes over the user's flags from this call
+	// clears the new bytes if asked and takes over the user's flags from this call
 	if ((flags & HEAP_ZERO_MEMORY) && bytes > old_bytes)
 		memset((BYTE *)(block + 1) + old_bytes, 0, bytes - old_bytes);
 	block->flags &= ~k_block_user_flags;
@@ -378,7 +378,7 @@ __forceinline void begin_direct_block(s_heap *heap, s_heap_direct *&direct, SIZE
 }
 
 // For RtlAllocateHeap: the memory after the first `units` units of a new block becomes a free block, `rest`, of `free_units` units, joined with a free
-// block after it. `block_flags` are those that the whole had; the flags of `rest` say afterward whether it is the last block of its segment.
+// block after it. `block_flags` are those that the whole had. A block with k_block_last ends at a gap or at the end of the segment.
 __forceinline void split_new_block(s_heap *heap, s_heap_block *busy, SIZE_T units, BYTE block_flags, s_heap_block *&rest, SIZE_T &free_units)
 {
 	s_heap_block *next;
@@ -390,7 +390,7 @@ __forceinline void split_new_block(s_heap *heap, s_heap_block *busy, SIZE_T unit
 	rest->size = (WORD)free_units;
 	if (block_flags & k_block_last)
 	{
-		// nothing is after it
+		// the block ends at a gap or at the end of the segment
 		INSERT_ANY_BLOCK(heap, rest, (WORD)free_units)
 		heap->total_free += free_units;
 	}
@@ -426,9 +426,9 @@ __forceinline void split_new_block(s_heap *heap, s_heap_block *busy, SIZE_T unit
 }
 
 // Allocates a block of at least `size` bytes. One of fewer than k_free_lists units comes from the list of its size, else from the
-// list of the next larger size that has a block. If there is none, and for a longer block, the large blocks are searched, and
-// then the heap gets more memory (RtlpExtendHeap). Only a block of at least k_free_lists units that is also longer than direct_threshold comes
-// straight from the kernel, or is refused if the heap may not grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY
+// list of the next larger size that has a block. If neither has one, the heap searches the large blocks before asking for
+// more memory (RtlpExtendHeap). From k_free_lists units up it starts with the large blocks unless the request exceeds
+// direct_threshold. Then it goes straight to the kernel if the heap may grow. Failure returns 0 or raises STATUS_NO_MEMORY
 // with HEAP_GENERATE_EXCEPTIONS.
 // @retail 0x2d4690
 void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
@@ -607,9 +607,9 @@ done:
 	return result;
 }
 
-// Frees a block and joins it with its free neighbors. If enough is free, whole pages go back to the kernel. `memory` may be 0.
-// Whether the block is in use at all is not checked. Returns FALSE only if the kernel does not take the memory of a direct block
-// back.
+// Frees a block and joins it with free neighbors up to k_maximum_units. At the thresholds the heap can give whole pages
+// back to the kernel unless it has its own commit function. `memory` may be 0. Whether the block is in use at all is not checked.
+// Returns FALSE only if the kernel does not take the memory of a direct block back.
 // @retail 0x2d4e0b
 BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 {
@@ -711,7 +711,7 @@ __forceinline void split_shorter_block(s_heap *heap, s_heap_block *block, SIZE_T
 	block->flags &= ~k_block_last;
 	if (free_flags & k_block_last)
 	{
-		// nothing is after it
+		// the block ends at a gap or at the end of the segment
 		s_heap_segment *segment = heap->segments[rest->segment];
 		segment->last = rest;
 		rest->size = (WORD)free_units;
@@ -796,9 +796,9 @@ __forceinline void copy_to_new_block(s_heap *heap, ULONG flags, s_heap_block *bl
 // Changes the size of a block and returns where it is now. A block that is long enough stays and gives back what is left over. If
 // it is too short, a block of a segment first tries to grow into the free memory after it (RtlpGrowBlockInPlace). Where that fails,
 // and always for a direct block, the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it.
-// On failure the old block stays in use, and the function returns 0, or raises STATUS_NO_MEMORY with HEAP_GENERATE_EXCEPTIONS. Any
-// other exception while it works on the block, such as that of a damaged one, is caught and gives 0 too. Returns 0 also if `memory` is 0 or `size`
-// is 2 GB or more. A block that is not in use comes back unchanged, as if all were well.
+// If allocation fails, the old block stays in use. The result is 0 unless HEAP_GENERATE_EXCEPTIONS raises STATUS_NO_MEMORY.
+// An exception reading the tag clears k_block_extra. The outer handler returns 0 for exceptions other than STATUS_NO_MEMORY.
+// Returns 0 also if `memory` is 0 or `size` is 2 GB or more. A block that is not in use comes back unchanged, as if all were well.
 // @retail 0x2d4fff
 void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T size)
 {
@@ -819,7 +819,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 	flags |= heap->forced_flags;
 	if (size > 0x7fffffff)
 		return 0;
-	// what the block needs with its header, and with one more unit for an s_heap_extra
+	// the size with the header and, if needed, one more unit for an s_heap_extra
 	bytes = ((size != 0 ? size : 1) + heap->alignment_round) & heap->alignment_mask;
 	if ((flags & (k_long_tag | k_heap_settable_user_value)) || heap->tag_records != 0 || (((s_heap_block *)memory - 1)->flags & k_block_extra))
 		bytes += k_unit;
@@ -879,7 +879,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						memory = 0;
 					else
 					{
-						// The block moves. Its tag and its user flags go into `flags` for RtlAllocateHeap, which makes no use of them here.
+						// Passes the tag unless k_extra_tag_stays is set, and the user flags only with an extra record. RtlAllocateHeap ignores both.
 						flags &= ~k_heap_tag_mask;
 						if (block->flags & k_block_extra)
 						{

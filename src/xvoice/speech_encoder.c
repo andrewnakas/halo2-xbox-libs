@@ -6,8 +6,8 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Makes the SSE unit write 0 for numbers so small that they would slow it down (denormal ones). The macros below use the locals of
-// speech_encoder_encode and speech_encoder_flush.
+// Makes SSE flush underflowing results to zero. The macros below
+// use the locals of speech_encoder_encode and speech_encoder_flush.
 #define FLUSH_TO_ZERO() \
 	__asm push eax \
 	__asm push eax \
@@ -50,8 +50,8 @@ void *memcpy(void *, const void *, unsigned int);
 	encoder->input_position = encoder->superframes[superframes].input_position; \
 	encoder->output_position = encoder->superframes[superframes].output_position;
 
-// Sets the two Fourier transforms, which the post filter of the encoder's own decoder calls. With SSE very small numbers count as 0 from now
-// on, which is quicker.
+// Sets the two Fourier transforms, which the post filter of the encoder's own decoder calls.
+// With SSE, FLUSH_TO_ZERO affects underflowing results. It leaves the treatment of inputs alone.
 #define PREPARE_TRANSFORMS \
 	encoder->forward_fft = fourier_transform_real; \
 	encoder->inverse_fft = fourier_inverse_real; \
@@ -69,9 +69,9 @@ void *memcpy(void *, const void *, unsigned int);
 
 // Appends the bits of the superframe just coded to the buffer: a bit for the kind (`speech`: 1 for speech, 0 for music), for
 // speech a bit that tells whether the superframe is short, for a short one its count of samples, then the coded bits. Notes where
-// the superframe begins and its time. Returns k_wmav_fail if the buffer is full. As in the original the test for room in the
-// buffer forgets the 12 bits for the count of samples of a short superframe, and a second test comes only after the bits are
-// written: if the buffer is that full, the end of the superframe lands behind it before the error is returned.
+// the superframe begins and its time.
+// The most recent input timestamp at or before this superframe supplies the time base. The encoder counts the samples
+// since that timestamp to get the start time. Returns k_wmav_fail if the buffer fills.
 // @retail 0x3391ea
 HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_superframe *info)
 {

@@ -367,8 +367,8 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(float));
 		if (codec->all_band_levels == 0)
 			return E_OUTOFMEMORY;
-		// The first band that can be a noise band is the one in which noise_frequency lies. `i` is that band in version 1, which has one size
-		// of blocks, and the size of the block in version 2.
+		// The first band that can be a noise band is the one in which noise_frequency lies.
+		// In version 1 `i` is the band index. In version 2 it is the block size index.
 		scale = 1.0f / codec->sample_rate;
 		edges = codec->all_band_edges;
 		i = 0;
@@ -492,8 +492,8 @@ done:
 // Sets up a codec for a format: what the options say, the sizes of frames and blocks, the memory, which code trees and which functions do
 // the work. sample_rate is in samples and byte_rate in bytes per second, superframe_size in bytes; frame_samples counts one channel.
 // Returns 0, k_decoder_unsupported for more than two channels or if must_be_zero is not 0, or E_OUTOFMEMORY.
-// As in the original the test for the channel count sets only an upper limit. The caller supplies one or two channels
-// and at least 128 samples in a frame, see decoder_set_up.
+// As in the original the test for the channel count sets only an upper limit. This function
+// needs one or two channels and at least 128 samples in a frame. See decoder_set_up.
 // @retail 0x38caf0
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, word must_be_zero)

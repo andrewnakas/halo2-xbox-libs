@@ -70,7 +70,8 @@ def spectrum(r, count, loudness=1.0):
 
 
 def some_spectrum(r):
-    """The real parts of a spectrum: with many peaks, or each third time with none to four, where the search for them takes other ways."""
+    """The real parts of a spectrum: with many peaks, or with a one-in-three chance of adding zero to four peaks to a descending line, where the
+    search for them takes other ways."""
     if r.randrange(3):
         return noise(r, SPECTRUM + 1, 99)
     peaks = r.sample(range(3, SPECTRUM - 2), r.randrange(5))
@@ -120,7 +121,7 @@ def pitches_to_rate(r):
 
 
 def frames_in_a_ring(r):
-    """Four frames of 8 bytes; the highest bit of the last byte says whether a frame goes on, which none should."""
+    """Four frames of 8 bytes; each has a one-in-ten chance of a continuation bit in its last byte."""
     return b''.join(r.randbytes(7) + bytes([r.randrange(128) | 128 * (r.random() < 0.1)]) for _ in range(4))
 
 
@@ -142,8 +143,8 @@ def refused_filter(r):
 
 
 def sorted_part(r):
-    """What part_classify knows of the sound so far, and the part that it sorts, as records with addresses that it does not look at. Each third time the energy of
-    the part is exactly at one of the limits between two kinds of sound."""
+    """What part_classify knows of the sound so far, and the part that it sorts, as records with addresses that it does not look at. One time in
+    three on average, choose a classification threshold to calculate the energy of the part."""
     noise_level, range_ = r.choice((0.0, 0.0, 16.0)), r.choice((32.0, 64.0, 5.0))
     limit, = struct.unpack('<f', struct.pack('<f', r.choice((0.2, 0.3, 0.4, 0.5, 0.6, 0.7))))
     energy = noise_level + range_ * (limit if r.randrange(3) == 0 else r.uniform(-0.1, 1.2))

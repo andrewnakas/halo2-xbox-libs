@@ -1,19 +1,13 @@
-"""Tests of a library that only computes: the original in an emulator and the native program get the same made-up input, and what comes out of both is
-compared.
-
-A test has groups of cases. A group is a function that makes one of its cases; the head `@cases(24)` says how many there are:
+"""Compare a native program with the original in an emulator. Each group generates one case at a time.
 
     @cases(24)
     def packing(o, r, turn): ... return name, message, answer
 
-It gets an Emulator whose memory is free, random numbers that belong to this case, and the number of the case. So the cases do not depend on each
-other, and run side by side. @cases(1, program='tune') is for a group with another program of the library, which gets the message of its one case and
-whose whole output is the answer; @cases(24, not_with_64_bits='why') leaves the group out where addresses have 64 bits. `message` is what the program reads
-(message.h).
-`answer` is what the original has done, as a list of (what it is, value): a whole number, or bytes. The program has to write the same values in the same
-order.
-
-At the end of a test stands TESTS = Cases(name of the library, its groups), which native/run_tests.py runs, and FAULTS for its --faults."""
+original_case resets the emulator o and seeds the random generator r by group and case number (turn).
+Cases can run in parallel. The program reads message (see message.h). The emulator supplies answer,
+a list of (field, value) pairs in reply order. Cases.weigh compares the numbers or bytes for each field.
+Use program='tune' for a separate program whose whole output is the answer. Use not_with_64_bits='reason'
+to skip a group on 64-bit builds. run_tests.py reads each library's TESTS and, for --faults, FAULTS."""
 import collections
 import concurrent.futures
 import importlib
@@ -35,8 +29,8 @@ AT_ONCE = 4                                 # programs that one process has run 
 
 
 def addresses(first='', only=''):
-    """The functions of the original by name, from docs/words. first: the library that counts where two have a function with one name; only: the one library
-    whose functions are wanted. Methods stand there without their class."""
+    """The functions of the original by name, from docs/words. first: the library that counts where two have a function with one name; only: a prefix of the
+    file names to read. Methods stand there without their class."""
     found, folder = {}, os.path.join(ROOT, 'docs', 'words')
     for file in sorted(os.listdir(folder), key=lambda name: (name != first + '.txt', name)):
         if file.startswith(only) and file.endswith('.txt') and file != 'public_names.txt':
@@ -134,6 +128,8 @@ def answers(command, messages, forms, alone):
                     found.append(values)
                 if at != len(data):
                     return found, f'it wrote {len(data) - at} bytes more than the original has given'
+                if done.returncode:
+                    return found, f'it ended with {done.returncode} after {len(found)} cases'
         finally:
             for program in programs:                   # after a failure nobody needs the others
                 program.cancel()
@@ -153,7 +149,8 @@ def first_difference(theirs, ours):
 
 
 def compared(library, group, name, found, program, runner):
-    """Runs the program of the build `name` on all cases of a group. Returns whether the results are good enough, and what is to say about them."""
+    """Run all cases of a group. A separate program gets only the first message. Returns whether the results are good enough, and what is to say
+    about them."""
     tests = importlib.import_module('test_' + library).TESTS
     other = tests.groups[group].program
     if other:
@@ -172,17 +169,27 @@ class Cases:
 
     def __init__(self, library, groups, judges=(), alone=False, emulator=None):
         self.library, self.groups, self.judges, self.alone, self.emulator = library, {g.__name__: g for g in groups}, dict(judges), alone, emulator
+        if len(self.groups) != len(groups):
+            raise ValueError(f'duplicate case group in {library}')
         self.parts = list(self.groups)
         self.originals = {}                       # group -> its cases, once they have run
 
     def weigh(self, name, found, ours, stopped=''):
         """Compares what the build `name` gives, `ours`, with the cases of the original, `found`. stopped: why the program has ended too early, if it has.
         Returns whether that is good enough, and what is to say about it."""
+        if stopped:
+            return False, stopped
+        if not found:
+            return False, 'no reference cases'
+        if len(found) != len(ours):
+            return False, f'case count {len(ours)}, expected {len(found)}'
         pairs = collections.defaultdict(list)
         for (case, _, theirs), values in zip(found, ours):
+            if len(theirs) != len(values):
+                return False, f'{case}: {len(values)} fields, expected {len(theirs)}'
             for (what, value), mine in zip(theirs, values):
                 pairs[what].append((case, value, mine))
-        good, said = not stopped, [stopped] if stopped else []
+        good, said = True, []
         for what, of_all in pairs.items():
             other = [p for p in of_all if p[1] != p[2]]
             judge = self.judges.get((what, name)) or self.judges.get(what)

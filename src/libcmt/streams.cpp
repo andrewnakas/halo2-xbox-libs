@@ -364,7 +364,7 @@ extern "C" void __cdecl unlock_stream(FILE *stream)
 		RtlLeaveCriticalSection(LOCK_OF(stream));
 }
 
-// Locks the stream that is at place `index` of the table.
+// Locks a stream by index using a numbered lock for the first 20 streams and the stream's own lock thereafter.
 // @retail 0x324dd5
 extern "C" void __cdecl lock_stream_number(int index, void *stream)
 {
@@ -374,7 +374,7 @@ extern "C" void __cdecl lock_stream_number(int index, void *stream)
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
 
-// Unlocks the stream that is at place `index` of the table.
+// Releases the numbered lock for the first 20 streams or the stream's own critical section for later entries.
 // @retail 0x324e27
 extern "C" void __cdecl unlock_stream_number(int index, void *stream)
 {

@@ -2,14 +2,14 @@
 // does, tells whoever listens what it is told, answers what the library waits for, and draws nothing.
 //
 // What it does with the commands: it follows jumps, looks up the objects that the driver has made for it in its instance memory, writes the number of a
-// fence and the result of a visibility test to memory, stops for a software command until the driver has dealt with it, and waits at FLIP_STALL until a
-// picture has left the display. Everything else is only told. It knows nothing of the library's records; what it finds it has from registers and from the
+// fence and the result of a visibility test to memory, stops for a software command until the driver has dealt with it, and waits at FLIP_STALL if the
+// read and write pictures coincide. It also tracks clear values, marks and vertices. It knows nothing of the library's records; what it finds it has from registers and from the
 // instance memory.
 //
-// The chip works at its own pace: with a pace of 0 it has read everything as soon as it hears of it, else it reads so many dwords then, and as many more each
-// time that the library looks how far it is. So the library waits in the same places, and just as long, on every computer.
+// The chip works at its own pace: a write to CHANNEL_PUT or a check of progress lets it read up to pace dwords. With a pace of 0 it reads until
+// it catches up or has to stop.
 //
-// The same machine code serves the tests of the graphics library, which load it into Python (native/d3d8/tests/chip.py), and the made-up title, which has it
+// The same C source serves the tests of the graphics library, which load it into Python (native/d3d8/tests/chip.py), and the made-up title, which has it
 // in its own program (native/title). The names and numbers of registers and commands are those of the public documents that include/d3d8_miniport.h and
 // include/d3d8_lib.h name.
 #pragma once
@@ -41,15 +41,15 @@ typedef struct s_gpu
 	void (*tell)(uint32_t news, uint32_t a, uint32_t b, uint32_t c);
 	void (*interrupt)(void);     // interrupts the processor
 	void (*wait)(void);          // the library waits, and the chip has nothing to do before the display goes on: lets time pass, in which gpu_retrace is
-	                             // called when that is due. With 0 the chip has a clock of its own, and at every second look a retrace comes
+	                             // called when that is due. With 0 the chip has a clock of its own, and every second look without progress brings a retrace
 	uint32_t pace;
-	uint32_t reports_errors;     // what the chip cannot carry out it reports to the driver, as the real one does; without this it counts as `trouble`
+	uint32_t reports_errors;     // reports selected errors to the driver. Without it some are ignored and a bad command sets trouble
 
 	// These are for whoever wants to know.
 	uint32_t retraces;
 	uint32_t flips;              // pictures that have left the display for another one
 	uint64_t time;               // nanoseconds
-	const char *trouble;         // the library has done something that the chip cannot make sense of: what, else 0. From then on it does nothing
+	const char *trouble;         // the library has done something that the chip cannot make sense of: what, else 0. Stops reading commands
 
 	// The rest is the chip's own.
 	uint32_t get, put;           // physical addresses in the push buffer

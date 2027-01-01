@@ -1,5 +1,5 @@
-"""The original functions, run in the Unicorn emulator. Their machine code is read in place from the executable (RETAIL_XBE), through
-tools/image.py; nothing of it is written anywhere."""
+"""The original functions, run in the Unicorn emulator. Original copies the sections from the executable (RETAIL_XBE)
+into emulator memory through tools/image.py."""
 import bisect
 import ctypes
 import functools
@@ -19,7 +19,7 @@ import image  # noqa: E402  (tools/image.py)
 IMAGE_FIRST, IMAGE_END = 0x10000, 0x590000
 DATA, DATA_SIZE = 0x20000000, 0x6000000     # what a test puts in memory
 STACK, STACK_SIZE = 0x30000000, 0x100000
-RETURN = 0x3fff0000                         # where every function returns to
+RETURN = 0x3fff0000                         # return address for the function that Original.call starts
 THREAD = 0x3ffe0000                         # what fs points to: the head of the list of exception frames
 
 # The control word of the coprocessor in a program for this console: all exceptions masked, results rounded to 53 bits, as a double has.
@@ -39,7 +39,7 @@ def host_library(name):
     return path
 
 
-# In the environment: a file of IMAGE_END bytes in which all processes that run the original mark the addresses that they come to
+# NATIVE_REACH names a shared file. Its first IMAGE_END bytes hold the block marks described in Reach.
 REACH = 'NATIVE_REACH'
 
 
@@ -55,7 +55,7 @@ def library_functions():
 
 
 class Reach:
-    """Marks each address to which a call or a jump leads in one emulator, in the file that REACH names (reach_hook.c). Without that it does nothing."""
+    """Marks block starts from the first listed library function up to IMAGE_END, excluding replacements. Requires a file named by NATIVE_REACH."""
 
     def __init__(self, uc):
         self.left_out = None
@@ -170,7 +170,7 @@ class Original:
         self.uc.mem_map(address, size)
 
     def forget(self):
-        """Frees all memory that place() has given out."""
+        """Reuses the test data area from its start. The bytes stay in memory."""
         self.next = DATA
 
     def place(self, data, at=0, align=64):
@@ -196,7 +196,7 @@ class Original:
             esp = uc.reg_read(x86.UC_X86_REG_ESP)
             back = struct.unpack('<I', uc.mem_read(esp, 4))[0]
             result = function(lambda n: struct.unpack('<I', uc.mem_read(esp + 4 + 4 * n, 4))[0])
-            if isinstance(result, Instead):            # its arguments lie where the last ones of the other lay, so it takes off as much
+            if isinstance(result, Instead):            # adjust for the new argument count so the caller gets the same stack pointer back
                 esp += pops - 4 * len(result.arguments)
                 uc.mem_write(esp, struct.pack(f'<{len(result.arguments) + 1}I', back, *result.arguments))
                 uc.reg_write(x86.UC_X86_REG_ESP, esp)

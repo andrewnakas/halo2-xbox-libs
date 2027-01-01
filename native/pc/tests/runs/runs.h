@@ -1,5 +1,5 @@
 // Runs of the base library, the C library and the heaps on the kernel for a PC, for each processor. A run says in words what comes of each step, and
-// test_pc_runs.py compares these words, and the files that the run leaves, with those of the build for x86 with 32 bits. So no run may say an address, the number
+// test_pc_runs.py compares output and files except partition0.bytes with a 32-bit x86 build. So no run may say an address, the number
 // of a handle, or how much memory is free: these differ. Whether the build with 32 bits is right shows pc_steps.
 //
 //   main.cpp          chooses the run

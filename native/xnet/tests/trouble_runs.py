@@ -188,15 +188,27 @@ def impossible_settings(t):
 
 
 @run
+def lease_lists(t):
+    """Keep four distinct routers and name servers in order of preference (RFC 2132)."""
+    server = LazyServer(['192.0.2.1'])
+    server.router = b''.join(address(f'192.0.2.{n}') for n in (254, 254, 253, 252, 251))
+    server.name_server = b''.join(address(f'192.0.2.{n}') for n in (53, 54, 53, 55, 56))
+    t.world.add_machine(server)
+    t.console('a', program='address_from_a_server')
+    t.run(60)
+    t.expect('a', 'routers 192.0.2.254 192.0.2.253 192.0.2.252 192.0.2.251', 'servers 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.56')
+
+
+@run
 def impossible_leases(t):
-    """The disk has a lease of the last time in which something cannot be, or that is over. The console does not ask whether it still holds, but begins anew."""
+    """Only a valid lease that has begun and has yet to expire lets the console skip discovery."""
     server = LazyServer(['192.0.2.1'], seconds=20000)
     t.world.add_machine(server)
     t.console('a')
     t.run(200)
-    t.expect('a', 'a lease in which this cannot be: nothing', *['address 192.0.2.1,', 'still in use: 0'] * 10)
+    t.expect('a', 'a lease in which this cannot be: nothing', *['address 192.0.2.1,', 'still in use: 0'] * 11)
     kinds = [data[42 + OPTIONS + 2] for _, data in t.packets('a', lambda frame: frame[23] == 17 and frame[36:38] == b'\0\x43')]
-    if kinds != [REQUEST] + [DISCOVER, REQUEST] * 9:
+    if kinds != [REQUEST] + [DISCOVER, REQUEST] * 10:
         raise Failed(f'the console has sent {kinds}')
 
 
@@ -240,8 +252,8 @@ def tags_of(data):
 class StubbornServer(PppServer):
     """A PPP server that does not do at once what the console wants.
 
-    opens_from: before this time it gives no session. refuses: the options of the console that it does not know, as pairs (protocol, option). methods: how it
-    wants to have the password proved, one after the other until the console agrees; none: not at all. same_number: it first has the number for its packets
+    opens_from: before this time it gives no session. refuses: the options of the console that it does not know, as pairs (protocol, option). methods: it requests
+    only the first method, or none for an empty list. same_number: it first has the number for its packets
     that the console has. says: what it says on its own once the connection stands, as (time, packet). services: what it offers; without any, what the
     console wants."""
 
@@ -292,8 +304,8 @@ class StubbornServer(PppServer):
 
 
 class OddOffers(StubbornServer):
-    """Sends each kind of an offer or a session that RFC 2516 does not allow, or that lacks something, and behind them the right one. That names two services,
-    the first one without a name, has no cookie, but a tag that a relay between the two has added and wants back."""
+    """Sends several incomplete or invalid replies before the expected one (RFC 2516). The expected offer lists two services, the first unnamed.
+    It has no cookie. The relay tag must come back in the request."""
     def search(self, code, data):
         ours = [(tag, value) for tag, value in tags_of(data) if tag == OF_THE_CONSOLE]
         name, any_service = (SERVER_NAME, b'made-up'), (SERVICE, b'')
@@ -339,7 +351,7 @@ def ppp_opens_late(t):
 
 @run
 def ppp_bargains(t):
-    """The server does not know the options of the console, wants another way to prove the password and the same number as the console. Later it asks for a sign
+    """The server does not know the options of the console, wants another way to prove the password and rejects the proposed magic number. Later it asks for a sign
     of life, says something that the console does not know, and ends the link."""
     says = ((100 * SECOND, lambda server: server.control(LINK, ECHO, b'\x01\x02\x03\x04made up')),
             (101 * SECOND, lambda server: server.control(LINK, UNKNOWN_CODE, b'made up')),

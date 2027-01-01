@@ -13,9 +13,9 @@
 extern "C" {
 #endif
 
-// Fills all variables in from the executable at `path`, or if that is null from the one that the variable RETAIL_XBE of the environment names. Returns null, or
-// a sentence that tells the user what is wrong and what to do; then the variables must not be used. A program without any list needs no executable. On Windows
-// a path is in UTF-8, or in the letters that `main` gets.
+// Reads the listed variables once, skipping calculated ones. Uses `path` or, for null, RETAIL_XBE.
+// Returns null on success or if nothing needs reading. On failure it returns a message and the variables must not be used.
+// On Windows a path is in UTF-8 or in the letters that `main` gets.
 const char *values_read(const char *path);
 
 // The same, but if something is wrong it prints the sentence to the standard error output and ends the program with 2.
@@ -68,7 +68,7 @@ const s_value *values_first(void);
 // knows it by the name in the header.
 #define WRITABLE(type, name, count) type writable_##name[count] LINKED_AS(name)
 
-// A variable whose records also have addresses. WRITABLE defines it, with names for what it points to, and this line has the rest read. The form has a letter
+// A variable of records that may include addresses. WRITABLE defines it, with names for what it points to, and this line has the rest read. The form has a letter
 // for each member of a record:
 //   b, w, d   a number of 1, 2 or 4 bytes
 //   a         the address of a variable or a function: the reader leaves it alone

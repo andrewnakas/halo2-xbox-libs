@@ -74,8 +74,8 @@ static int locale_of_code_page(int code_page)
 	return 0;
 }
 
-// Sets the tables for a code page. Returns 0, or -1 if it is not one of g_code_pages. Only if the code page of the locale was asked for,
-// an unknown one counts as code page 0.
+// Sets the tables for code page 0 or one of g_code_pages. Returns 0 on success, -1 for an unknown code page. For the locale,
+// an unknown code page counts as 0.
 // @retail 0x328704
 static int __cdecl load_code_page(int code_page)
 {

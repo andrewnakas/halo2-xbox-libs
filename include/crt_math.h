@@ -179,7 +179,7 @@ union u_double_parts
 {
 	double value;
 	struct { unsigned long low, high; };
-	unsigned short words[4];
+	unsigned short words[4];       // least significant first. Word 3 holds the sign, exponent and top four fraction bits
 };
 CHECK_SIZE(u_double_parts, 0x8);
 

@@ -1,5 +1,5 @@
 //== in front
-// The value of a polynomial at one step of the search in lpc_to_lsf: the step's row of cosines, `half` numbers, times the polynomial.
+// The value of a polynomial at one step of the search in lpc_to_lsf: the first cosine, the weighted remaining cosines and the constant term.
 static double value_at_step(const float *row, const float *polynomial, int half)
 {
 	double sum = row[0];

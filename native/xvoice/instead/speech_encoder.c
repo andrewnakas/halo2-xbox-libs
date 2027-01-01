@@ -1,3 +1,3 @@
 //== #define FLUSH_TO_ZERO
-// Left out: numbers below 1.2e-38 only take longer without it.
+// Leaves the host flush-to-zero setting unchanged.
 #define FLUSH_TO_ZERO()

@@ -1,7 +1,7 @@
 // Files and folders, as the base library asks for them. Begin with NtCreateFile. Which path of the PC is meant says find_place (paths.cpp).
 //
 // The rules of the console count here, not those of the PC: who may open a file twice, that a file which can only be read cannot be deleted either, and that a
-// file is gone when its last handle is closed. All calls are done when they come back, also overlapped ones, whose end a program of the console may have to
+// file marked for deletion goes with its last handle. All calls are done when they come back, also overlapped ones, whose end a program of the console may have to
 // wait for.
 #include "parts.h"
 
@@ -185,7 +185,7 @@ extern "C" NTSTATUS NTAPI NtOpenFile(PHANDLE handle, ACCESS_MASK access, POBJECT
 
 // ---- reading and writing
 
-// The end of NtReadFile and NtWriteFile: the position of a file goes on, and the event is signaled.
+// On success or end of file, update the position and signal the event if supplied.
 static NTSTATUS finish_transfer(s_file *file, HANDLE event, PIO_STATUS_BLOCK io, int64 place, NTSTATUS status, dword moved)
 {
 	if (status != 0 && status != (NTSTATUS)STATUS_END_OF_FILE)
@@ -218,8 +218,7 @@ extern "C" NTSTATUS NTAPI NtReadFile(HANDLE handle, HANDLE event, PIO_APC_ROUTIN
 	return finish_transfer(file, event, io, place, status, moved);
 }
 
-// Sets where a file ends. The disk of the console knows no holes in a file: one that becomes longer has its room from then on, or there is not enough left and
-// it stays as it was. A program that has made its file long enough counts on being able to fill it.
+// Sets where a file ends. Checks free space before extending the file. Whether the disk reserves that space depends on the host file system.
 static NTSTATUS set_end(const s_file *file, int64 end)
 {
 	int64 total, left;
@@ -249,7 +248,7 @@ extern "C" NTSTATUS NTAPI NtWriteFile(HANDLE handle, HANDLE event, PIO_APC_ROUTI
 	return finish_transfer(file, event, io, place, status, size);
 }
 
-// Comes back when all that was written is on the disk.
+// Requests a flush for an open file. A folder needs no flush.
 extern "C" NTSTATUS NTAPI NtFlushBuffersFile(HANDLE handle, PIO_STATUS_BLOCK io)
 {
 	const s_file *file = file_behind(handle);
@@ -430,7 +429,7 @@ extern "C" NTSTATUS NTAPI NtQueryDirectoryFile(HANDLE handle, HANDLE, PIO_APC_RO
 		const dword length = strlen(name);
 		snprintf(path, sizeof(path), "%s/%s", file->place.path, name);
 		if (!system_look(path, &entry) || offsetof(FILE_DIRECTORY_INFORMATION, FileName) + length > size)
-			continue;                                   // deleted meanwhile, or a name that the PC allows and the console does not
+			continue;                                   // the lookup failed or the entry does not fit in the buffer
 		memset(found, 0, offsetof(FILE_DIRECTORY_INFORMATION, FileName));
 		found->CreationTime.QuadPart = entry.created;
 		found->LastAccessTime.QuadPart = entry.used;

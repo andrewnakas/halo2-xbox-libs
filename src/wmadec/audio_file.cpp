@@ -169,7 +169,7 @@ struct c_audio_file               // 0xcc bytes
 	LIST_ENTRY free_packets;      // 0xac: records that are not in use
 	LIST_ENTRY queued_packets;    // 0xb4
 	dword keep_file;              // 0xbc: the file is not closed at the end
-	dword needs_block;            // 0xc0: all samples of the last block have been taken, so the next one must be decoded
+	dword needs_block;            // 0xc0: request a block on the next pass, also after a short read
 	dword is_asynchronous;        // 0xc4: add_packet only queues, and a thread decodes
 	dword yield_period;           // 0xc8: audio_file_decode lets other threads run in front of every yield_period-th try to decode a block
 
@@ -291,9 +291,9 @@ HRESULT __stdcall c_audio_file::restart()
 // Fills the caller's buffer with samples, block by block. The number of bytes and the result go where the packet says, and its event is
 // signaled; the function itself always returns 0. At the end of the stream there are fewer bytes, and the result is still 0. After an
 // error the result is E_FAIL, and the bytes before it count. As in the original the event is signaled before the result is written, so
-// that a thread which waits for the event can still find the old result; the game asks neither for the event nor for the result. If
-// asf_decode_block returns 0 but brings no samples, because data is not there yet, the loop tries again at once: other threads only get a
-// chance in front of every yield_period-th try. If it returns k_asf_wait, for a packet that is not there, that is an error like others.
+// that a thread which waits for the event can still find the old result. The game asks neither
+// for the event nor for the result. If a block gives no samples, the loop tries again. It calls
+// SwitchToThread before every yield_period-th attempt. A return of k_asf_wait counts as an error.
 // @retail 0x387503
 HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_output_packet *packet)
 {
@@ -461,7 +461,7 @@ HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
 	return E_FAIL;
 }
 
-// Does nothing. What the number would be for is not known.
+// Ignores the 32-bit argument and leaves playback and queued packets unchanged.
 // @retail 0x3877fc
 void __stdcall c_audio_file::ignore_number(dword)
 {
@@ -478,7 +478,7 @@ HRESULT __stdcall c_audio_file::get_size(dword *size)
 	return result;
 }
 
-// Does nothing.
+
 // @retail 0x387845
 void __stdcall c_audio_file::do_nothing()
 {

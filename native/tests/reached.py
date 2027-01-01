@@ -1,4 +1,4 @@
-"""Measures which pieces of a library's sources each run of its test reaches. Begin with measure, and ask what it gives with Reached.runs_at.
+"""Measures which pieces of a library's sources each run of its test reaches. Begin with counts_of. Reached.runs_at lists runs covering a location.
 
 clang builds the library with a counter in each piece (-fprofile-instr-generate -fcoverage-mapping), a piece being what always runs as a whole: from the start
 of a branch to the next one. After a run the tools llvm-profdata and llvm-cov, which come with clang, say how often each piece has run. This is finer than
@@ -15,7 +15,7 @@ import build
 
 OPTIONS = ['-Dk_write_counts', '-fprofile-instr-generate', '-fcoverage-mapping', '-Wl,--wrap=_exit', '-Wl,--wrap=__llvm_write_binary_ids']
 END = os.path.join(build.HERE, 'tests', 'write_counts.c')
-CODE = 0                                               # the kind of a region with code; the other kinds are for gaps and for what a macro stands for
+CODE = 0                                               # only count code regions
 
 
 def tool(name):
@@ -39,7 +39,7 @@ def build_to_measure(library, pool):
 
 def counts_of(programs, run):
     """Calls run(), which starts some of these programs. Returns file -> {region: whether it has run}, where a region is (first line, column, last line,
-    column); nothing if none of the programs has come to its end."""
+    column); an empty dictionary if no nonempty profile was written."""
     with tempfile.TemporaryDirectory(dir=build.OUT) as folder:
         os.environ['LLVM_PROFILE_FILE'] = os.path.join(folder, '%p.profraw')          # where each program writes its counts
         try:
@@ -79,7 +79,7 @@ class Reached:
         """The runs that come to a place. file: its path from the top folder of the repository."""
         around = [region for region in self.regions.get(file, ()) if region[:2] <= (line, column) < region[2:]]
         if not around:
-            return []                                  # no program has the function
+            return []
         inmost = max(around, key=lambda region: (region[:2], [-n for n in region[2:]]))
         return [run for run, counts in self.by_run.items() if counts.get(file, {}).get(inmost)]
 

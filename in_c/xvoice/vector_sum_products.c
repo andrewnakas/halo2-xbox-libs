@@ -209,9 +209,9 @@ void sum_products_real_complex_short_scaled(const int16_t *a, const s_complex_sh
 // ---- 16 bits, with a sum of 64 bits ----
 
 // These sums are exact but for one case, a mistake of the original: most products are added in pairs first, in 32 bits. If both are (-32768)^2, their
-// sum 2^31 does not fit and becomes -2^31, so the result is 2^32 too small, or too large where the pair is subtracted.
+// sum 2^31 does not fit and becomes -2^31, so each such pair lowers the result by 2^32 or raises it by 2^32 where the pair is subtracted.
 
-// Gives a * b + c * d in 32 bits.
+
 static int32_t pair_of_products(int16_t a, int16_t b, int16_t c, int16_t d)
 {
 	return (int32_t)(product(a, b) + product(c, d));

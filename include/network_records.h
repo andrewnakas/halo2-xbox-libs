@@ -9,8 +9,8 @@
 
 // Addresses of machines and the ports beside them are in network order, the high byte first: 192.0.2.1 is 0x10200c0.
 
-struct s_buffer { dword size; byte *data; };         // a piece of what is sent, or room for what comes in
-struct s_socket_address { short family; word port; dword address; byte zero[8]; };
+struct s_buffer { dword size; byte *data; };         // size in bytes, used on send and available on receive
+struct s_socket_address { short family; word port; dword address; byte zero[8]; };   // family is AF_INET
 
 // ---- timers
 
@@ -21,9 +21,9 @@ typedef void (c_stack::*timer_callback)(s_timer *);
 // calls back at `time`; kept in a list sorted by time
 struct s_timer
 {
-	s_timer *next;
+	s_timer *next;                // null while the timer is off the list
 	s_timer *previous;            // 0x4
-	dword time;                   // 0x8
+	dword time;                   // 0x8: deadline in stack ticks of 200 ms, or k_never to stop the timer
 	timer_callback callback;      // 0xc
 
 	void initialize(timer_callback function)
@@ -58,7 +58,7 @@ enum { k_lookup_address_count = 8 };
 struct s_lookup_result            // the answer to a question to the name servers, see network_start_lookup; it fills itself
 {
 	dword status;                 // WSAEINPROGRESS, 0 or an error
-	dword count;                  // 0x4
+	dword count;                  // 0x4: number of addresses on success, at most k_lookup_address_count
 	dword addresses[k_lookup_address_count];    // 0x8
 };
 
@@ -76,11 +76,11 @@ struct s_service_session          // what the online library has for a channel t
 
 struct s_version                  // 0x190 bytes: what WSAStartup tells about the library (WSADATA)
 {
-	word version;
+	word version;                 // version requested, low byte first for the major number
 	word highest_version;
 	char description[257];        // 0x4
 	char status[129];             // 0x105
-	word max_sockets;             // 0x186
+	word max_sockets;             // 0x186: WSAStartup returns 0 here and in max_datagram
 	word max_datagram;            // 0x188
 	char *vendor;                 // 0x18c
 };
@@ -96,7 +96,7 @@ struct s_network_state            // 0x3a bytes: what the network library has fo
 	dword routers[k_most_routers];    // 0xc
 	dword name_servers[k_most_name_servers];    // 0x1c
 	dword offer_count;            // 0x2c: these two are for connections with PPP over Ethernet
-	s_ppp_offer *offers;          // 0x30
+	s_ppp_offer *offers;          // 0x30: belongs to the stack until address_reset or address_stop
 	long port_is_wanted;          // 0x34: the router should be asked to pass a port on to this console
 	word port;                    // 0x38: which one, as an ordinary number
 };

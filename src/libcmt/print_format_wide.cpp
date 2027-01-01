@@ -59,8 +59,8 @@ static void print_wide_text(const wchar_t *text, int length, FILE *stream, int *
 // (g_format_table). At the letter of the type (_at_type) everything is known: the inner `switch` makes a text of the argument, `text` with
 // `length`, and what comes in front of it, `prefix`; all whole numbers meet at the label `integer`. Behind it the text is printed, with the
 // prefix and what fills up the width. `is_wide` says whether the text is made of wide characters; that of a number is made of bytes, as in
-// _output, and becomes wide only when it is printed. As in the original %B, a letter of g_format_table without a case in that switch, prints
-// the text of the conversion before once more. As `is_wide` is 0 then, a wide text would be read as bytes.
+// _output, and becomes wide only when it is printed. %B has no case in the switch. It reuses `text` and `length` with a fresh
+// prefix and width. As `is_wide` is 0 then, a wide text would be read as bytes.
 // @retail 0x323a25
 extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arguments)
 {
@@ -412,7 +412,7 @@ integer:
 			}
 			}
 
-			// All conversions share this output step. %n sets no_output after saving the count.
+			// %n skips this step after saving the count.
 			if (!no_output)
 			{
 				if (flags & _format_signed)

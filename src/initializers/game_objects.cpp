@@ -45,7 +45,7 @@ void construct_postgame_players()
 	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), COUNT(g_postgame_players), postgame_player_constructor);
 }
 
-// Constructs the rows of the 16 teams on the same screen.
+// Initializes all 16 team rows on the postgame screen with empty text.
 // @retail 0x3781e8
 void construct_postgame_teams()
 {
@@ -122,65 +122,55 @@ void construct_firing_position_owners()
 // ---- unknown objects. The constructors of these five left no code and their destructors are empty, so in each pair
 // construct_.. only registers destroy_.., which does nothing. Neither refers to its object, so nothing tells which globals they were
 
-// Does nothing.
 // @retail 0x3796c0
 void destroy_unknown_object_1()
 {
 }
 
-// Registers destroy_unknown_object_1, which does nothing.
 // @retail 0x3762e0
 void construct_unknown_object_1()
 {
 	atexit(destroy_unknown_object_1);
 }
 
-// Does nothing.
 // @retail 0x3796f0
 void destroy_unknown_object_2()
 {
 }
 
-// Registers destroy_unknown_object_2, which does nothing.
 // @retail 0x376410
 void construct_unknown_object_2()
 {
 	atexit(destroy_unknown_object_2);
 }
 
-// Does nothing.
 // @retail 0x379700
 void destroy_unknown_object_3()
 {
 }
 
-// Registers destroy_unknown_object_3, which does nothing.
 // @retail 0x376420
 void construct_unknown_object_3()
 {
 	atexit(destroy_unknown_object_3);
 }
 
-// Does nothing.
 // @retail 0x379860
 void destroy_unknown_object_4()
 {
 }
 
-// Registers destroy_unknown_object_4, which does nothing.
 // @retail 0x377130
 void construct_unknown_object_4()
 {
 	atexit(destroy_unknown_object_4);
 }
 
-// Does nothing.
 // @retail 0x379870
 void destroy_unknown_object_5()
 {
 }
 
-// Registers destroy_unknown_object_5, which does nothing.
 // @retail 0x377140
 void construct_unknown_object_5()
 {

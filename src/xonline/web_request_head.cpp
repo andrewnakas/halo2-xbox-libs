@@ -46,8 +46,8 @@ CHECK_SIZE(s_library_version, 0x4);
 
 extern const char g_online_month_names[13][4];         // from 1 on, as in s_system_time
 extern const char g_online_day_names[7][4];            // Sunday is 0
-// Which version of a service this library speaks with, by the number of the service and one more. [0] is for a home router, which is no
-// service (k_no_service). It has no version: as in the original the router is told the end of the text that lies in front of the versions.
+// The version for a service is at its number plus one. A home router uses k_no_service, which selects entry 0.
+// The high and low words there go into User-Agent like those of any other entry.
 extern const s_library_version g_online_versions_from_one_before[1 + k_service_count];
 
 // Moves `text` past spaces and tabs.
@@ -197,7 +197,7 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		*size = needed;
 		return k_e_insufficient_buffer;
 	}
-	// writes the lines: the first one with User-Agent, Content-type, Host, If-Range and Range, those of the caller, the empty one
+	// write the request line and User-Agent, then any optional headers and the empty line
 	const s_library_version *version = &g_online_versions_from_one_before[service + 1];     // k_no_service + 1 is 0
 	word high = version->high;
 	word low = version->low;
@@ -248,7 +248,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 		*size = needed;
 		return k_e_insufficient_buffer;
 	}
-	// writes the lines: the first one with User-Agent, Content-type, Content-Length, those of the caller, the empty one
+	// write the request line and User-Agent, optional Content-type, Content-Length, any extra headers and the empty line
 	const s_library_version *version = &g_online_versions_from_one_before[service + 1];     // k_no_service + 1 is 0
 	word high = version->high;
 	word low = version->low;
@@ -497,7 +497,7 @@ static __forceinline void go_on_with_reply(s_web_request *request, const byte *t
 }
 
 // Begins the reply with the first bytes behind the head, of which `left` are there: moves `text` and `left` past them. If it is whole at once,
-// *head_ended becomes 1, else k_head_reply is set. Returns false if the whole content is smaller than the reply; then server_result has the error.
+// *head_ended becomes 1, else k_head_reply is set. Returns false if both `left` and `total` fall short. Then server_result has the error.
 static __forceinline bool begin_reply(s_web_request *request, byte *&text, dword &left, long *head_ended)
 {
 	dword part = left;
@@ -528,8 +528,8 @@ static __forceinline bool begin_reply(s_web_request *request, byte *&text, dword
 // Takes the lines of the head out of the buffer and moves the content to its front. Has to be called for each part of an answer that comes in;
 // `size` is how many bytes have come. An unfinished line at the end stays for the next call. With k_request_fills_reply the first reply_size
 // bytes of the content go to request->reply, and request->total does not count them. *head_ended is 1 only once, in the call that finishes the
-// head and the reply: then request->used is what the buffer has of the content, perhaps nothing yet. Returns 0, or an error if the whole content
-// is smaller than the reply: that of the server, or k_e_invalid_data. As in the original the whole reply has to be in the piece in which the
+// head and the reply. Then request->used is what the buffer has of the content, perhaps nothing yet. If both the available bytes and the
+// reported total fall short, returns the server error or k_e_invalid_data, else 0. The whole reply has to be in the piece in which the
 // head ends: otherwise the empty line and the bytes of the reply that are there stay in the buffer, the next call takes them for the rest of the
 // reply, and so both the reply and the front of the content are wrong.
 // @retail 0x3c1b68

@@ -186,9 +186,9 @@ __forceinline void find_largest_range(s_heap_segment *segment)
 
 // Commits memory from the first range of a segment that is large enough and makes one block of it, which is in no list yet. If
 // `wanted` is not 0, the range must begin there. `size` is in bytes: the callers give whole pages, and it comes back as what was
-// committed. Returns 0 if there is no such range or no memory. The block in front of the range is the one that is marked as the last;
-// where that ends is not checked. As in the original this also returns 0 if the chain of blocks has no such block and ends elsewhere, as in
-// a damaged heap: the memory then stays committed though no block has it.
+// committed. Returns 0 if there is no such range or no memory. Only the quick check of segment->last tests where the block
+// ends. The walk can accept the first block marked k_block_last. As in the original, if the walk fails after the commit,
+// the function returns 0 and the memory stays committed though no block has it.
 // @retail 0x2d32e9
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {

@@ -21,7 +21,7 @@ void *memset(void *, int, unsigned int);
 #define k_transform_width 7                               // the transforms have 1 << 7 values
 #define k_transform_size 128
 #define k_spectrum_values (k_transform_size / 2 + 1)      // 65 complex ones, for half the spectrum
-#define k_most_filtered_samples 80                        // of a block; one that is only copied, in silence, may have more
+#define k_most_filtered_samples 80                        // limit for the formant filter. Silence may have more.
 #define k_lag_range 3                                     // samples around the coded lag in which the best one is looked for
 #define k_harmonics_share 0.6f                            // weight of the signal a pitch lag ago
 
@@ -35,10 +35,10 @@ static const float g_decibels_of_power = -10.0f;
 extern const float g_post_filter_exponents[12][4];
 extern const float g_post_filter_divisors[12][4];      // the same for all shapes
 
-// Finds the phases of a filter from its amplitudes, for the filter that answers as early as possible (minimum phase). `phase` holds the
-// natural logarithms of the 65 amplitudes and gets the phases; it needs room for the 130 floats of the transform. The values are mirrored to a
-// full period, transformed, turned by a quarter in the complex plane and transformed back, which is a Hilbert transform. Returns the error of
-// the first transform only.
+// Estimates the phases of a minimum phase filter from the natural logarithms of its 65 amplitudes.
+// `phase` holds these logarithms and gets the phases. It needs room for 130 floats. The function
+// mirrors the values, transforms them, turns bins 1 through 63 by a quarter turn and clears bin 0. It
+// leaves bin 64 unchanged before transforming back. Returns the error of the first transform only.
 static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 {
 	float value;
@@ -153,7 +153,7 @@ void spectrum_multiply(float *spectrum, const float *factor)
 }
 
 // Measures how much a filter leans to low frequencies: the correlation of neighbors divided by the energy, from -1 to 1.
-// `filter` is without its leading 1, which counts here. The test for a filter without energy is never true for that
+// The calculation includes a leading 1 before `filter`. The test for a filter without energy is never true for that
 // reason. Always returns k_wmav_ok.
 // @retail 0x34c850
 static HRESULT filter_tilt(const float *filter, word order, float *tilt)
@@ -182,10 +182,10 @@ static HRESULT filter_tilt(const float *filter, word order, float *tilt)
 }
 
 // Makes the final formant filter from its spectrum: goes back to the impulse response, keeps `count` values of it, takes a part
-// of its tilt out if wanted, gives it the energy one, and transforms it to a spectrum again. Returns the error of that last
-// transform; the one of the first is ignored. As in the original filter_tilt counts a 1 in front of the response, though none
-// belongs there: the tilt (the slope of the spectrum), which only streams with k_wmav_flag_tilt have taken out, comes out too
-// high, and too much of the low frequencies goes with it.
+// of its tilt out if wanted, normalizes a nonzero response to unit energy and transforms it to a
+// spectrum again. Returns the error of that last transform and ignores the first. With k_wmav_flag_tilt
+// it sets the last value to 0 before measuring tilt. As in the original filter_tilt counts an extra 1
+// in front of the response. This adds the first value to the numerator and 1 to the denominator.
 // @retail 0x34c8cf
 static HRESULT response_finish(float *response, short count, int take_tilt_out, t_fft forward, t_fft inverse)
 {
@@ -211,7 +211,7 @@ static HRESULT response_finish(float *response, short count, int take_tilt_out, 
 		for (i = 0; i < count; i++)
 			response[i] = work[i];
 	}
-	// energy one
+	// normalize if the energy is positive
 	energy = 0.0f;
 	for (i = 0; i < count; i++)
 		energy += response[i] * response[i];
@@ -318,8 +318,8 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 			least = spectrum[i];
 	}
 	range = most - least;
-	// The peaks and valleys that were `range` decibels apart come `squeezed_range` decibels apart. A squeezed value times this, divided by 20, is the
-	// amplitude's logarithm to the base 10: to_power_of_10 is both numbers in one, and to_power_of_e the same for the natural logarithm.
+	// The range divided by `divisor` scales the values after the power in step 3. Multiplying each by
+	// to_power_of_10 gives the base 10 logarithm of the amplitude, and by to_power_of_e its natural logarithm.
 	squeezed_range = range / divisor;
 	if (most == least)
 		return k_wmav_fail;
@@ -389,7 +389,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	(b0 * in) + (b1 * in_1) + (b0 * in_2) - (a1 * out_1) - (a2 * out_2)
 
 // For post_filter_block: how strong the pitch is at the best lag, 0 to 1: the product of the residual with itself a lag ago, divided by the energy there.
-// The product cannot be below 0, because the search for the lag begins at 0, though that is tested here.
+// best_product starts at 0 and is replaced only by a larger product, so the negative case below is never taken.
 __forceinline float find_pitch_gain(const float *residual, int best_lag, float best_product, short count)
 {
 	float energy = dot_product(residual - best_lag, residual - best_lag, count);
@@ -468,9 +468,9 @@ static __forceinline void join_overlap(float *mixed, const float *spectrum, floa
 // `lag` is the pitch in samples, `state` the memory, `history` how many samples of the residual it keeps for the next block, at most 416, and
 // `overlap_left` how many values of the overlap are still to be added.
 //
-// Returns k_wmav_bad_argument if `input`, `out`, `filter` or `state` is null, or for a count, a mode or an order (2 to 16) out of range. With
-// SSE only the orders 10 and 16 work, and nothing here checks that. If a step fails, `out` stays as it was, though the histories may have
-// moved on, and the result is still k_wmav_ok. Only the inverse transforms in turn_phase and response_finish are not asked for an error.
+// When enabled, returns k_wmav_bad_argument if `input`, `out`, `filter` or `state` is null, or for a count, a mode or an
+// order (2 to 16) out of range. SSE needs order 10 or 16, unchecked here. A detected filter error leaves `out` as it was
+// and still gives k_wmav_ok. Histories may have moved on. turn_phase and response_finish ignore inverse transform errors.
 // @retail 0x34ccbf
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
 	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left,

@@ -45,7 +45,7 @@ long receive_text(dword handle, s_socket_address *from);
 const dword k_short_stream = 10000;          // bytes each way: they fit into the window at once
 bool exchange(dword handle, dword bytes);
 void end_stream(dword handle, bool close_first);
-dword make_stream(e_protection protection, dword address);
+dword make_stream(e_protection protection, dword address, dword receive_size = 0);
 
 // ---- the programs
 

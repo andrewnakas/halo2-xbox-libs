@@ -7,8 +7,8 @@
 // Multiplying by exp(j*a) = cos(a) + j*sin(a) rotates a complex number by the angle a in radians. These factors are called
 // turns here and twiddle factors in textbooks.
 //
-// The chat codec (src/xvoice/chat_fft.c) transforms 64 to 512 real numbers. The library can do more, up to 2^30, but nothing in this program
-// asks for it.
+// The chat codec (src/xvoice/chat_fft.c) transforms 64 to 512 real numbers. The library accepts orders up to 30.
+// The tests also request larger transforms than the codec uses.
 //
 // The assembly keeps many vectors in groups, four real parts and then their four imaginary parts, because its registers hold four numbers.
 // Here the two parts of a number are side by side, in the tables too, or in two arrays (s_vector).
@@ -131,7 +131,7 @@ typedef struct s_real_factor
 #define k_fft_levels 3
 typedef struct s_fft_spec
 {
-	int kind;                       // k_fft_real_numbers, 0 after it was released
+	int kind;                       // k_fft_real_numbers, cleared just before release
 	int order;
 	int scale_forward;              // 1 if the result of the forward transform is multiplied by `factor`
 	int scale_inverse;              // the same for the inverse one

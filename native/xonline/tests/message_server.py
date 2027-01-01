@@ -1,5 +1,6 @@
-"""The server for messages of the made-up service. The layouts are those of the comments in src/xonline/message_*.cpp. New and removed messages are counted
-for each player; the counters go out with the notices of the presence server, and the console then asks for what is new."""
+"""The server for messages of the made-up service. The layouts are those of the comments in src/xonline/message_*.cpp. New messages and removals
+initiated by the server are counted for each player; the counters go out with the notices of the presence server, and the console then asks for
+what is new."""
 import struct
 
 from consoles import DATE, Failed
@@ -29,7 +30,7 @@ class MessageServer:
 
     def __init__(self, services, presence):
         self.presence, self.boxes, self.deaf = presence, {}, set()
-        self.new, self.removed = {}, {}     # player -> numbers of the messages, the newest first
+        self.new, self.removed = {}, {}     # player -> new messages or removed numbers, newest first
         self.faults, self.seen = {kind: [] for kind in REPLIES}, []
         self.numbers = 0
         services.pages[MESSAGES, '/xpnfront/xmessaging.srf'] = self.page
@@ -44,7 +45,7 @@ class MessageServer:
         return answer_or_fault(self.faults[kind], lambda: Answer(struct.pack('<I28x', REPLIES[kind]) + answers[kind](content, time)))
 
     def counters(self, player):
-        """The counters of a player, in the form of notices: a stamp, which is the count and begins with 1, and place and size in the low byte."""
+        """The counters of a player, in the form of notices: a stamp one higher than the count, and place and size in the low byte."""
         def one(place, count, numbers):
             return struct.pack('<I3I', count + 1 << 8 | place << 2 | 3, *(numbers + [0, 0, 0])[:3])
         new, removed = self.new.get(player, []), self.removed.get(player, [])

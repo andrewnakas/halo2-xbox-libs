@@ -17,7 +17,7 @@ __attribute__((constructor)) static void begin(void)
 	_setmode(_fileno(stdout), _O_BINARY);
 }
 
-// The table of a class that is only a base for others leads here. The library of C++ has this function, but MinGW can be there without that library, and
+// A call through a pure virtual entry in a class table can lead here. The library of C++ has this function, but MinGW can be there without that library, and
 // nothing else of it is needed.
 void __cxa_pure_virtual(void) { abort(); }
 
@@ -27,8 +27,8 @@ void free_low_addresses(void) {}
 // ---- with 64 bits: stacks above the first 4 gigabytes
 //
 // A source that keeps an address in 32 bits is wrong, but it works by chance if the address has no more of them. Where a stack lies is up to Windows: it can be
-// as low as that. So this program takes all addresses below 4 gigabytes first, and then runs `main` on a new thread. Its stack, those of all threads after it
-// and all memory that Windows gives out from then on have to lie higher.
+// as low as that. The program tries to reserve up to k_most_gaps free regions below 4 gigabytes. It starts a new thread and checks that its stack
+// lies higher before calling `main`. A console can release the reservations with free_low_addresses.
 
 enum { k_most_gaps = 64, k_unit = 0x10000 };           // Windows gives out addresses in units of 64 KB
 static const size_t k_4_gigabytes = (size_t)1 << 32;

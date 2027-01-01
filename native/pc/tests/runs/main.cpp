@@ -33,7 +33,7 @@ void step(const char *what, DWORD result) { say("%s: %x, error %u\n", what, (uns
 
 dword random_number(dword limit)
 {
-	g_random = g_random * 1103515245 + 12345;           // the row of numbers in the standard of C
+	g_random = g_random * 1103515245 + 12345;           // constants from the rand example in the C standard
 	return (g_random >> 16) % limit;
 }
 

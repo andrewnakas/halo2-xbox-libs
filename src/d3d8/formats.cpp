@@ -57,7 +57,7 @@ dword __stdcall d3d_linear_format(dword format)
 }
 
 #define k_tile_pitch_count 26
-// The pitches that a tile can have, in bytes, the smallest first: 4, 5, 6 or 7 times a power of 2; below 0x400 there are only two.
+// The pitches that a tile can have, in bytes, the smallest first.
 extern const dword g_tile_pitches[k_tile_pitch_count];
 
 // Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain
@@ -191,7 +191,7 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 	}
 }
 
-// Returns the larger of two numbers with a sign.
+
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 
 // Sets `pitch` to the bytes of a line of `width` pixels, at `bits` for each; for a compressed format to those of a line of blocks. A block of 4 x 4

@@ -424,10 +424,10 @@ done:
 	else \
 		peer->data.state.mark = 1
 
-// Sets or clears a peer's mark for a type of message, when one from that peer has come or gone. A mark for messages of which there can be
-// several goes with the last one; that of an invitation goes with any that is removed, whatever game it was for. Returns 1 for a new invitation,
-// because its details are needed (presence_invite_details), else 0. As in the original a message that touches no mark clears `changed` even if
-// an earlier one has set it: the list is then not sorted, and presence_step does not report the earlier change with k_online_news.
+// Sets or clears a peer's mark when a message comes or goes. A competition, recruiting or title mark clears only if the list has
+// no other message of that type from this peer. Any removal clears the corresponding friend request or invitation mark. Returns 1 for a new
+// invitation because its details are needed (presence_invite_details), else 0. A message that clears `changed` can hide an earlier
+// change from the sort and from presence_step.
 // @retail 0x3a6dcf
 HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 {
@@ -550,9 +550,9 @@ void c_client::presence_close(c_peer_list *list)
 
 // Continues the requests of the list, and asks for the news when the counters of the user show that there are some.
 //
-// Returns k_online_news if the list has changed since the title last read it, if names of titles have come, or if a reply with news has come,
-// even one without entries. Else it returns 0, or the first error of a request (one of the look-up of title names does not count); the list goes
-// on after an error.
+// Returns k_online_news if `changed` is set, if a title name has come or if a reply with news has come, even one without entries.
+// Otherwise it returns 0. The first request error takes precedence over either result. Errors looking up title names do not count.
+// The list goes on after an error.
 // @retail 0x3a7074
 HRESULT c_client::presence_step(c_peer_list *list)
 {
@@ -682,7 +682,7 @@ done:
 	return result;
 }
 
-// Makes the list of watched users, which is a task too (public entry).
+// Creates the watch list and its requests for a user, attaching a message listener if a slot is available.
 // @retail 0x3a8316
 extern "C" HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
 {

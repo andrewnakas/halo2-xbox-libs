@@ -133,7 +133,7 @@ extern "C"
 		return RtlTimeFieldsToTime(&fields, (LARGE_INTEGER *)time);
 	}
 
-	int __stdcall FileTimeToLocalFileTime(const s_time *time, s_time *local) { *local = *time; return 1; }     // the console stands at longitude 0
+	int __stdcall FileTimeToLocalFileTime(const s_time *time, s_time *local) { *local = *time; return 1; }     // local time equals UTC here
 
 	// ---- texts
 
@@ -181,7 +181,7 @@ extern "C"
 		return text;
 	}
 
-	// UTF-8 for the characters below 0x10000, one after the other. A `count` of -1 stands for a text up to its zero. With a `size` of 0 it only counts the
+	// UTF-8 for the characters below 0x10000, one after the other. A `count` of -1 stands for a text including its zero. With a `size` of 0 it only counts the
 	// bytes.
 	int __stdcall WideCharToMultiByte(dword, dword, const wchar *text, int count, char *out, int size, const char *, int *)
 	{

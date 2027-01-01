@@ -8,6 +8,10 @@ void address_from_a_server()
 {
 	start_network(0);
 	wait_for_address();
+	s_network_state state;
+	network_get_state(&state);
+	note("routers %a %a %a %a", state.routers[0], state.routers[1], state.routers[2], state.routers[3]);
+	note("servers %a %a %a %a", state.name_servers[0], state.name_servers[1], state.name_servers[2], state.name_servers[3]);
 	Sleep(3000);
 	stop_network();
 }
@@ -55,7 +59,7 @@ void impossible_leases()
 {
 	const dword k_group = ADDRESS(224, 0, 0, 1);
 	static const char *const k_what[] = { "nothing", "the date", "too short a time", "too long a time", "the address", "the mask", "the server", "a router",
-		"a name server", "its end is over" };
+		"a name server", "its end is over", "it starts tomorrow" };
 	for (dword i = 0; i < sizeof(k_what) / sizeof(k_what[0]); i++)
 	{
 		s_settings settings;
@@ -80,6 +84,7 @@ void impossible_leases()
 		case 7: settings.lease_routers[1] = k_group; break;
 		case 8: settings.lease_name_servers[1] = k_group; break;
 		case 9: settings.lease_date -= (int64)settings.lease_time * k_system_time_second; break;
+		case 10: settings.lease_date += (int64)86400 * k_system_time_second; break;
 		}
 		save_settings(&settings);
 		note("a lease in which this cannot be: %s", k_what[i]);
@@ -198,15 +203,15 @@ void calls_too_early()
 	stop_network();
 }
 
-// What each call of use_everything_once has returned: 0, or an error of Windows Sockets.
+// Results of use_everything_once. A zero can also mean the send was skipped.
 struct s_first_calls
 {
 	long datagram_socket, stream_socket, send, name, key, listen, measure;
 	dword sent;                              // bytes
 };
 
-// Does a little of everything: makes two sockets, sends through the first one, asks for a name, and measures the way to a console that is not there. Gives all
-// back. Returns whether there was still memory at the end.
+// Does a little of everything: makes two sockets, sends through the first one, asks for a name, and measures the way to a console that is not there. Returns
+// whether the allocation limit still allowed another request before cleanup.
 static bool use_everything_once(s_first_calls *calls)
 {
 	static const s_block8 k_key_id = { 0x04030201, 0x08070605 };

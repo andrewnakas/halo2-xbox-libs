@@ -8,8 +8,8 @@
 #define k_float_exponent 0x7f800000
 #define k_float_fraction 0x7fffff
 
-// For spectrum_compress, one for each range of values. The scales take a range to 0.1 .. 1; the last one is not used. A polynomial has the
-// factor of the fifth power first; each is 10^(-1/8), about 3/4, of the one before.
+// For spectrum_compress, one scale and one polynomial for each range of values. The
+// last scale is not used. A polynomial has the factor of the fifth power first.
 extern const float g_compress_scales[7];
 extern const float g_compress_polynomials[6][6];
 
@@ -23,7 +23,7 @@ float vector_dot_product(const float *a, const float *b, int count)
 	return sum;
 }
 
-// Writes in[i] times `factor` to out[i] for each of `count` floats.
+
 // @retail 0x349bd0
 void vector_scale(const float *in, int count, float factor, float *out)
 {
@@ -39,7 +39,7 @@ float spectrum_compress(float value)
 	union { float number; int bits; } x;
 	const float *p;
 	float result, scaled;
-	int range;                  // 0 above 0.1, then a power of ten less each; compared as integers, which is quicker
+	int range;                  // 0 above 0.1, then a power of ten less each. The comparisons use the bits as integers.
 
 	x.number = value;
 	if (x.bits <= 0x358637bd)                 // 1e-6

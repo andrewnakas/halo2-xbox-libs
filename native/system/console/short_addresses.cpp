@@ -1,5 +1,5 @@
 // The numbers with 32 bits that stand for addresses where these have 64: native/include/short_addresses.h. The memory of the console has the numbers that the
-// test knows, see console.h. Besides it only a few things of the program have one, and the console of a library says which: with c_known_numbers.
+// test knows, see console.h. Callbacks and ranges registered with c_known_numbers also have numbers.
 #include "console.h"
 #include "short_addresses.h"
 

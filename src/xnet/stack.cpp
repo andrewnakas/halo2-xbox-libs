@@ -236,7 +236,7 @@ void c_stack::set_flags(dword bits)
 	while (compare_exchange(&flags, old | bits, old) != old);
 }
 
-// Keeps the ticks and all other work of the stack away: raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
+// Keeps deferred calls such as the ticks away. Raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
 // it to PASSIVE_LEVEL again. The level before is not kept, so the first call has to come with PASSIVE_LEVEL; s_irql keeps it.
 // @retail 0x3d0d22
 void c_stack::hold(long raise)

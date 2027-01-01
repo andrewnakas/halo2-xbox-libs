@@ -2,9 +2,47 @@
 import random
 import struct
 import subprocess
+import sys
 import zlib
 
+import build
 from beside import TIME_LIMIT, block, number
+
+
+EXAMPLES = ('zlib', 'gamepads', 'dsound', 'xnet')
+
+
+def example(library):
+    """Use the commands in docs/NATIVE.md. The example builds its own program with 64-bit clang."""
+    def run(data=b'', *options):
+        command = [sys.executable, 'docs/examples/run.py', library, *options]
+        result = subprocess.run(command, cwd=build.ROOT, input=data, capture_output=True, timeout=TIME_LIMIT)
+        if result.returncode:
+            raise RuntimeError(f'example exited with {result.returncode}: {result.stderr.decode(errors="replace")}')
+        return result.stdout
+
+    if library == 'zlib':
+        plain = bytes(range(256)) * 400
+        packed = run(plain)
+        if zlib.decompress(packed) != plain or run(packed, '-d') != plain:
+            return 'file contents differ after compression and decompression'
+    elif library == 'dsound':
+        sound = run()
+        if len(sound) != 48000 * 4:
+            return f'expected one second of stereo sound, got {len(sound)} bytes'
+        peak = 2004  # measured with both inputs at 4000 and the default mixer levels
+        for i, (left, right) in enumerate(struct.iter_unpack('<hh', sound)):
+            # Opposite halves of the two square waves cancel.
+            low, high = i % 120 < 60, i % 80 < 40
+            expected = 0 if low != high else peak if low else -peak
+            if left != expected or right != expected:
+                return f'sample {i} expected {expected} on both channels, got {left} and {right}'
+    else:
+        expected = {'gamepads': b'A 200, left stick x -4000\n', 'xnet': b"'hello' from port 5000\n"}
+        actual = run()
+        if actual != expected[library]:
+            return f'expected {expected[library]!r}, got {actual[:100]!r}'
+    return ''
 
 
 def answer(program, message):
@@ -38,6 +76,8 @@ def compression(program):
 def cases(program, group):
     """Run one family in a single process. Report the first case with a different reply."""
     inputs = list(group())
+    if not inputs:
+        return f'{group.__name__} has no cases'
     result = answer(program, b''.join(message for _, message, _ in inputs))
     at = 0
     for name, _, expected in inputs:
@@ -70,22 +110,33 @@ def words(program, group):
     return f'{group.__name__} at byte {at} expected {expected[at:at+48]!r}, got {actual[at:at+48]!r}'
 
 
+def ports(program):
+    """Each port has its own pressure and two motor speeds. All four orders must finish successfully."""
+    done = subprocess.run([program, '--ports'], capture_output=True, timeout=TIME_LIMIT)
+    expected = (b'port 0: 32 1 65535 0\nport 1: 33 2 65534 0\n'
+                b'port 2: 34 3 65533 0\nport 3: 35 4 65532 0\n')
+    if done.returncode or done.stdout != expected:
+        return f'four ports returned {done.returncode}, got {done.stdout!r}'
+    return ''
+
+
 def groups(library):
     """Named checks for a single program, shared by the ordinary run and the fault search."""
     if library == 'libcmt':
         import own_numbers
-        tests = (own_numbers.printing, own_numbers.scanning, own_numbers.strings, own_numbers.mathematics)
+        tests = (own_numbers.printing, own_numbers.scanning, own_numbers.strings, own_numbers.buffers,
+                 own_numbers.arithmetic, own_numbers.mathematics)
         return {'numbers_and_sorting': numbers_and_sorting, **{test.__name__: lambda program, f=test: cases(program, f) for test in tests}}
     if library == 'zlib':
         import own_streams
         return {'compression': compression, 'streams': lambda program: own_streams.check(program, answer)}
     if library == 'gamepads':
         from test_gamepads import gamepads
-        return {'gamepads': lambda program: words(program, gamepads)}
+        return {'gamepads': lambda program: words(program, gamepads), 'ports': ports}
     return {}
 
 
-# A result of each program in native/pc/tests/runs. The usual test also compares every line and file with a 32-bit build.
+# One expected line per selected PC run. The usual test compares the output and files collected by test_pc_runs.play with a 32-bit build.
 PC = {
     'files': 'written: 1, 33 bytes',
     'folders': 'made twice: 0, error 183',
@@ -105,7 +156,7 @@ PC = {
 
 
 def pc_runs(programs):
-    """With a 32-bit reference, also compare every line and file as in the full suite."""
+    """With a 32-bit reference, also compare the output and files collected by test_pc_runs.play."""
     import test_pc_runs
     reference = next((kind for kind in programs if kind.startswith('x86-32-')), None)
     for part, wanted in PC.items():

@@ -60,7 +60,7 @@ enum
 struct s_file_handle              // 0x28 bytes
 {
 	intptr_t os_handle;           // 0x0: -1: none
-	unsigned char flags;          // 0x4
+	unsigned char flags;          // 0x4: _file_ bits above, including _file_text for CR LF translation
 	char peeked;                  // 0x5: a character that was read too early and comes first in the next read, or k_nothing_peeked
 	int lock_ready;               // 0x8: not 0: `lock` has been made
 	unsigned char lock[k_critical_section_size];          // 0xc

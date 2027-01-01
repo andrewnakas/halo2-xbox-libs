@@ -205,8 +205,8 @@ HRESULT bits_get_tree_code(const word *tree, short depth, short *out, const byte
 	return k_wmav_ok;
 }
 
-// `width` becomes the bits that a number needs that takes `range` values, 16384 at most: `power` is a signed short, and with more values the
-// loop would never end.
+// `width` becomes the number of bits needed for `range` values.
+// The largest range is 16384 because `power` is a signed short.
 #define FIND_WIDTH \
 	while (power < range) \
 	{ \
@@ -278,7 +278,7 @@ void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 
 // Makes `out` of a packet and, after it, next->bits bits of another one, from its position `read` on, which is always 0 here;
 // returns the number of bits. Bits for which k_wmav_superframe_bytes has no room are lost. As in the original the last bit that
-// fits is written but not counted; that would need 40,000 bits, and the longest superframe has little more than 1,000.
+// fits is written but not counted. That would take 40,000 bits.
 // @retail 0x34c70c
 int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_packet *out)
 {

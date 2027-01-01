@@ -257,7 +257,7 @@ s_queued_packet *c_packet_queue::take_due_packet(BOOL *missing)
 	return result;
 }
 
-// Puts a packet into the list of free ones.
+// Returns a packet record to the head of the free list for reuse without clearing its data.
 // @retail 0x3365a1
 void c_packet_queue::add_free(s_queued_packet *record)
 {
@@ -272,8 +272,8 @@ void c_packet_queue::add_free(s_queued_packet *record)
 // Chooses the delay again between two spurts, so that about the share wanted_loss of the packets comes too late. If fewer were
 // late than that, a delay shorter by one packet may do; if more, one longer by a packet. It is taken only if its share is
 // nearer to the wanted one, and a longer one only if output_time, which goes back then, is not 0. For each delay the queue
-// remembers the share of packets that came too late with it, a mean in which spurts with many packets count more. A delay that
-// was never tried counts as if it had exactly the wanted share, so it is tried.
+// remembers the share of packets that came too late with it, a mean in which spurts
+// with many packets count more. An untried delay starts at the wanted share.
 // @retail 0x3365bb
 void c_packet_queue::adapt_delay()
 {
@@ -555,7 +555,7 @@ HRESULT c_packet_queue::add_packet(byte *packet)
 		adapt_delay();
 		spurt = packet_spurt;
 	}
-	// is it still in time?
+
 	e_packet_state state = get_packet_time(index, &time);
 	received++;
 	switch (state)

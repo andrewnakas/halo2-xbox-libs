@@ -178,8 +178,8 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 	BITS_STORE(stream);
 }
 
-// Reads a number of 29 bits: the lowest 5 are the exponent, then come 23 for the value, and the highest one is the sign. An
-// exponent above 23 is looked up past the end of the table, see track_decode_block.
+// Reads a 29-bit value with the scale index in the low five bits, the magnitude in the next 23 and the sign at the top.
+// The index must name an entry in g_float_scales.
 #define k_float_sign 0x10000000
 #define GET_FLOAT(result, stream) \
 	{ \
@@ -190,7 +190,7 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 		result = line; \
 	}
 
-// Decodes a block of all channels into 16-bit samples. The parameters are the fields of s_track_decoder. Returns the number of
+// Decodes a block of all channels into 16-bit samples. Only `in` comes from outside s_track_decoder. Returns the number of
 // bytes that it took from `in`, a multiple of 4. As in the original the decoder takes a whole block without a length
 // argument and expects the exponents to be indices into g_float_scales.
 // @retail 0x3e4a40
@@ -207,7 +207,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 spectrum_coun
 	BITS_START(stream, in);
 	if (type & k_track_cosine)
 	{
-		// skips two bits
+
 		stream.bits = *stream.from >> 2;
 		stream.left = 30;
 		stream.from++;
@@ -265,7 +265,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 		channels = 1;
 	}
 	line_pairs = size >> 1;
-	half_rate = (rate + 1) >> 1;          // the highest frequency that such samples can hold: the spectrum goes up to it
+	half_rate = (rate + 1) >> 1;          // upper limit for band starts, half the rate rounded up
 	for (i = 0; i < k_band_count; i++)
 	{
 		if (g_band_starts[i] >= half_rate)

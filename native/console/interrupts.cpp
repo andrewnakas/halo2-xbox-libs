@@ -14,8 +14,8 @@ static PKINTERRUPT g_interrupts[k_lines];
 
 void interrupts_start() { memset(g_interrupts, 0, sizeof(g_interrupts)); }
 
-// Calls the routines of the interrupts that the chips ask for, until they ask for none, and after each the deferred calls that it has left. An interrupt
-// stays until the library has told the chip that it was heard.
+// Calls connected routines above the current level until none reports handling an interrupt. After each call, deferred work runs
+// if the old level is below DISPATCH_LEVEL.
 void run_interrupts()
 {
 	for (dword round = 0; round < k_most_rounds; round++)

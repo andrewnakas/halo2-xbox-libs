@@ -27,7 +27,7 @@ void c_list::remove(c_list *list)
 	previous = 0;
 }
 
-// Puts this link at the beginning of a list.
+// Makes this link the first entry. If the list was empty, the link also becomes its tail.
 // @retail 0x32eed0
 void c_list::insert_first(c_list *list)
 {

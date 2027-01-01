@@ -7,7 +7,7 @@
 // checker finds that their code differs from the original and calls them "near": that is as it should be. Only the seven functions after
 // them have to match. The stand-ins must stay in one file with their callers. (See docs/STEERED.md. With @nopin the functions here may
 // get their arguments in registers.)
-// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
+// _cinit (src/xapilib/startup.cpp) calls the six construct_ functions before the game starts, see initializers_lib.h.
 // @flags /O2 /Ob1 /arch:SSE
 // @ltcg
 // @nopin
@@ -135,7 +135,7 @@ void construct_cache_file_table()
 	cache_file_table_constructor(&g_cache_file_table);
 }
 
-// Destroys the parts of the network objects.
+// Calls the game's network destructor for the link, message services, sessions and simulated world.
 // @retail 0x379720
 void destroy_network_runtime_objects()
 {

@@ -13,8 +13,8 @@ import heapq
 
 from native_console import MILLISECOND, NEVER
 
-SHORTEST = 60                               # bytes: whoever sends a shorter packet fills it up with zeros, as network chips do
-DELAY = MILLISECOND // 5                    # from the start of a packet's arrival to its end, somewhere else on the cable
+SHORTEST = 60                               # bytes: World.send pads shorter packets with zeros, as network chips do
+DELAY = MILLISECOND // 5                    # from sending to arrival, before any extra delay
 SECOND = 1000 * MILLISECOND
 
 
@@ -80,7 +80,7 @@ class World:
     # ---- the clock
 
     def run(self, seconds=None, until=None):
-        """Moves the clock on: by a number of seconds, or until the test says that it has seen enough (`until` gets this object)."""
+        """Processes events until the time limit, a stop or until(self). With a time limit the clock reaches it unless a console stops."""
         end = self.time + int(seconds * SECOND) if seconds is not None else NEVER
         while not (until and until(self)):
             arrival = self.on_the_way[0][0] if self.on_the_way else NEVER

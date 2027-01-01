@@ -247,8 +247,8 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 // power 0 nothing at all happens.
 //
 // The power is taken as a number in base 8, from the lowest digit on. For each digit a table has the seven numbers that the values 1..7
-// stand for: 10 to the powers 1..7, then 8, 16, .. 56, then 64, .. 448, then 512, .. 3584, and at last only 4096. So the power must be below
-// 8192, which is not checked. There is one table for powers above 0 and one for those below.
+// stand for: 10 to the powers 1..7, then 8, 16, .. 56, then 64, .. 448, then 512, .. 3584, and at last only 4096. The absolute value of
+// the power must be below 8192, which is not checked. There is one table for powers above 0 and one for those below.
 // @retail 0x3299ba
 extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigned int keep_extra)
 {

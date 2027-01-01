@@ -136,8 +136,8 @@ static void note_accepted_invitation()
 		note("player %u of the console that had accepted: %x", i, (dword)*(const qword *)&accepted.users[i]);
 }
 
-// invitations: invites two friends to a session and sees their answers, takes that back, is invited by one, says no, is invited once more, and joins. The
-// session is one of another game: that game then starts, and takes the invitation from the disk.
+// invitations: invites two friends to a session and sees their answers, revokes the one to Anna, is invited by Boris, says no, is invited once
+// more, and joins. The session is one of another game: that game then starts, and takes the invitation from the disk.
 void invitations()
 {
 	start_friends();
@@ -154,7 +154,7 @@ void invitations()
 	play(100);
 	sign_out_with_friends();
 	stop_client();
-	// the console starts the game of the friend, which finds the invitation on the disk
+	// restart the client under the other title ID to read the invitation
 	EXECUTABLE->certificate->title_id = k_other_title;
 	start_client();
 	note_accepted_invitation();
@@ -255,7 +255,7 @@ static void note_watched()
 	}
 }
 
-// watched_players: watches three players of the last match, two of them in the same place of the order; then only one of these and another one.
+// watched_players: watches three players of the last match, two of them in the same place of the order; then keeps Anna and Carla.
 void watched_players()
 {
 	start_signed_in(k_services, 1);
@@ -277,7 +277,7 @@ void watched_players()
 	stop_signed_in();
 }
 
-// Looks for a message of a type that waits, and notes how many there are. Returns 0 if there is none.
+// Notes the total message count. Returns the first message of the requested type or 0 if none matches.
 static const s_message_summary *message_of_type(byte type)
 {
 	static s_message_summary list[k_most_messages];
@@ -311,7 +311,7 @@ static void answer_message(long answer)
 }
 
 // invited_by_message: other players whom the game watches send messages: they want to be friends, and invite the player to another game. The player says
-// no at first and then yes, invites one of them with a message of the game's own, and starts the other game, with the logon in the memory of the console.
+// no at first and then yes, invites both with a message of the game's own, and starts the other game, with the logon in the memory of the console.
 void invited_by_message()
 {
 	static const dword k_all_services[] = { k_service_messages };

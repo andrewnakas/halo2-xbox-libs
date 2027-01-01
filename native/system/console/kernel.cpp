@@ -35,7 +35,7 @@ VARIABLE(g_executable, 0x10000)
 
 // ---- functions
 
-// Each function takes ten arguments, the most that one has; the test knows how many count. That does no harm, because the caller takes them off the stack.
+// Each ASK wrapper takes ten arguments; the test knows how many count. That does no harm, because the caller takes them off the stack.
 // With 32 bits all of them are dwords, and one of 64 bits is two of these. With 64 bits each is one value, in a register or on the stack, of which a number
 // with 32 bits only fills the lower half.
 #define ASK_AS(name, symbol) \

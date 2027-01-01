@@ -1,7 +1,7 @@
 // The tree of hubs, devices and interfaces, and the way of their requests to the host controller. Begin with
 // c_node::send_request, through which all requests of the drivers go. A new device enters the tree with
 // c_node::device_connected, and c_node::set_slot works out where on the console it sits. usb_allocate_at_start gives the memory
-// for everything that is allocated only once.
+// for the nodes, controller and several drivers. The host's shared memory and the voice streams are allocated separately.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -90,7 +90,7 @@ s_driver *__stdcall usb_find_driver(dword key)
 	return 0;
 }
 
-// Cancels a request; ohci_cancel_request says what becomes of it.
+// Cancels a queued transfer immediately or requests cancellation after the frame if the controller already has it.
 // @retail 0x40b117
 void c_node::cancel_request(s_request *request)
 {
@@ -211,7 +211,7 @@ void *c_node::find_endpoint(byte in_type, byte in, byte skip)
 	return result;
 }
 
-// Returns where the device sits, see k_slot_second_socket.
+// Returns the device's assigned slot, which distinguishes the two sockets on a gamepad.
 // @retail 0x40b29f
 dword c_node::get_slot()
 {
@@ -402,8 +402,8 @@ long c_node::send_request(s_request *request)
 		if (request->endpoint == 0)
 			request->endpoint = endpoint;
 		// With a new configuration all endpoints begin again with DATA0. As in the original the type of the request is not
-		// compared, so that k_hid_set_report, which has the same number, clears these notes, too: an endpoint that is closed
-		// during such a report begins with DATA0 when it is opened again, even if the device expects DATA1.
+		// compared, so that k_hid_set_report, which has the same number, clears these notes, too. Until the toggle is saved
+		// again, opening the endpoint starts it at DATA0 even if the device expects DATA1.
 		if (request->setup.request == k_set_configuration)
 			toggle = 0;
 		goto send;

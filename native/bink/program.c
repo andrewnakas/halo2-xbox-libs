@@ -1,6 +1,6 @@
-// Plays films as the game does: opens a file, decodes its frames, copies the pictures to a surface and takes the sound. All that the player has from
-// outside comes from here: the file, which is in memory; the clock; the sound outputs, of which one only collects what it gets, and the other one plays it by
-// the clock; and the helper threads, which take turns with the player when the test says so. So each run is the same.
+// The Bink test driver reads a film and a list of playback steps from tests/test_bink.py. Start at main and follow play.
+// It reports each decoded frame, surface copy, sound block and system request. A simulated clock and explicit turns for
+// the reader and sound threads make the sequence repeatable.
 #include "message.h"
 #include "rounding.h"
 #include "compare_values.h"
@@ -47,19 +47,19 @@ enum
 };
 static u32 g_asked[100000], g_asked_count;
 
-static void note(u32 what, u32 a, u32 b, u32 c)
+static void note(u32 request, u32 first, u32 second, u32 third)
 {
 	if (g_asked_count + 4 > sizeof(g_asked) / sizeof(g_asked[0]))
 		give_up("the player asks too often");
-	g_asked[g_asked_count++] = what;
-	g_asked[g_asked_count++] = a;
-	g_asked[g_asked_count++] = b;
-	g_asked[g_asked_count++] = c;
+	g_asked[g_asked_count++] = request;
+	g_asked[g_asked_count++] = first;
+	g_asked[g_asked_count++] = second;
+	g_asked[g_asked_count++] = third;
 }
 
 // ---- what a port gives
 
-// The clock: each look at it brings it on by the same number of ticks.
+// Each counter read advances the clock. GetTickCount advances it only when the counter is unavailable.
 #define k_ticks_per_second 1000000
 static __int64 g_ticks;
 static u32 g_ticks_each;
@@ -84,8 +84,8 @@ unsigned long GetTickCount(void)
 	return (unsigned long)(g_ticks / (k_ticks_per_second / 1000));
 }
 
-// The time stamp counter of the processor, with which the player finds out which converter is faster. The times are random numbers here, or are such that what
-// is measured last always wins, or always loses.
+// The time stamp counter of the processor, with which the player finds out which converter is faster. The increments are random,
+// increasing or decreasing. Integer division can give ties.
 static u32 g_stamp, g_stamp_seed, g_stamp_count;
 
 unsigned int read_time_stamp(void)
@@ -286,7 +286,7 @@ static void release(void *block)
 
 static u8 g_sound_buffer[k_bytes_at_once];
 static u8 *g_sound;                        // all that has come since the last answer
-static u32 g_sound_size, g_sound_room;     // the bytes that can be taken: until the next frame, or for the output that plays until it has played more
+static u32 g_sound_size, g_sound_room;     // the bytes that can be taken: until the next step, or until playback frees more room
 
 static s32 output_ready(s_track *track) { return track->on && g_sound_room != 0; }
 
@@ -363,7 +363,7 @@ static s32 output_open(s_track *track, u32 rate, s32 bits, s32 channels, u32 fla
 // The output that plays stands for the one of the console (src/bink/sound_output.c), whose sound buffer is a ring: when its end has been played, it goes on
 // at its start. Nothing is played here, and no ring is kept; only the bytes are counted. The sound begins once the ring is full, and from then on the clock
 // says how much of it has been played. If that is more than has come, the sound has run dry, and two chunks of silence are put in, as there.
-#define k_chunks_in_ring 12                            // no less than one is taken at once while the sound plays
+#define k_chunks_in_ring 12                            // while playing, wait for room for at least one chunk
 #define k_write_unit 4                                 // bytes: all sizes are multiples of this
 #define WHOLE_UNITS(bytes) ((bytes) & ~(k_write_unit - 1))
 static u32 g_ring_size, g_chunk_size;                  // bytes
@@ -450,7 +450,7 @@ enum
 typedef struct s_step
 {
 	u32 action;
-	// For _action_copy the parameters of movie_copy_part. The other actions have one or two numbers, in `flags` and `x`:
+	// For _action_copy the parameters of movie_copy_part. The whole picture uses `flags`, `x` and `y`. Other actions use at most `flags` and `x`.
 	// _action_open: more flags for the second film, and whether it has no sound
 	// _action_work: ticks that go by
 	// _action_disc: how many bytes of the file can still be read from now on
@@ -501,6 +501,17 @@ static void let_helper_run(u32 which, u32 rounds)
 	}
 }
 
+// Send the planes and change mask before any conversion to the destination surface.
+static void decode_frame(s_movie *movie)
+{
+	put_number(movie_decode_frame(movie));
+	put_number(movie->unchanged_blocks);
+	put_block(movie->pictures[movie->shown], movie->plane_width * movie->plane_height + movie->color_width * movie->color_height * 2);
+	put_block(movie->alphas[movie->shown], movie->alphas[0] ? movie->plane_width * movie->plane_height : 0);
+	put_block(movie->mask, movie->mask_size);
+}
+
+// Each step gets a fresh sound allowance. Report the sound and system calls even for steps without a picture.
 static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s32 pitch, u32 rows)
 {
 	static const u32 bins[] = { 0, 1, 4, 5, 10, 11 };                          // front left and right, back left and right, and two more
@@ -516,40 +527,24 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 		g_sound_room = sound_room;
 		switch (step->action)
 		{
-		case _action_decode:
-			put_number(movie_decode_frame(movie));
-			put_number(movie->unchanged_blocks);
-			put_block(movie->pictures[movie->shown], movie->plane_width * movie->plane_height + movie->color_width * movie->color_height * 2);
-			put_block(movie->alphas[movie->shown], movie->alphas[0] ? movie->plane_width * movie->plane_height : 0);
-			put_block(movie->mask, movie->mask_size);
-			break;
+		case _action_decode:         decode_frame(movie); break;
 		case _action_copy:
-			put_number(movie_copy_part(movie, surface, pitch, rows, step->x, step->y, step->from_x, step->from_y, step->width, step->height, step->flags));
+		case _action_copy_whole:
+			if (step->action == _action_copy_whole)
+				put_number(movie_copy(movie, surface, pitch, rows, step->x, step->y, step->flags));
+			else
+				put_number(movie_copy_part(movie, surface, pitch, rows, step->x, step->y, step->from_x, step->from_y, step->width, step->height, step->flags));
 			put_block(surface, abs(pitch) * rows);
 			break;
 		case _action_next:
 			movie_next_frame(movie);
 			put_number(movie->frame);
 			break;
-		case _action_wait:
-			put_number(movie_wait(movie));
-			break;
-		case _action_copy_whole:
-			put_number(movie_copy(movie, surface, pitch, rows, step->x, step->y, step->flags));
-			put_block(surface, abs(pitch) * rows);
-			break;
-		case _action_pause:
-			put_number(movie_pause(movie, step->flags));
-			break;
-		case _action_turn_sound_on:
-			put_number(movie_turn_sound_on(movie, step->flags));
-			break;
-		case _action_set_bins:
-			movie_set_mixbins(movie, step->flags, bins, step->x);
-			break;
-		case _action_set_volumes:
-			movie_set_mixbin_volumes(movie, step->flags, bins, volumes, step->x);
-			break;
+		case _action_wait:           put_number(movie_wait(movie)); break;
+		case _action_pause:          put_number(movie_pause(movie, step->flags)); break;
+		case _action_turn_sound_on:  put_number(movie_turn_sound_on(movie, step->flags)); break;
+		case _action_set_bins:       movie_set_mixbins(movie, step->flags, bins, step->x); break;
+		case _action_set_volumes:    movie_set_mixbin_volumes(movie, step->flags, bins, volumes, step->x); break;
 		case _action_runs_dry:
 			if (movie->playing_count != 0)
 				movie->tracks[0].ran_dry = 1;
@@ -565,25 +560,15 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 			g_plays_nothing = 0;
 			put_number(g_movies[1] != 0);
 			break;
-		case _action_choose:
-			movie = g_movies[step->flags];
-			break;
+		case _action_choose:         movie = g_movies[step->flags]; break;
 		case _action_close:
 			movie_close(g_movies[step->flags]);
 			g_movies[step->flags] = 0;
 			break;
-		case _action_work:
-			g_ticks += step->flags;
-			break;
-		case _action_until_due:
-			wait_until_due(movie);
-			break;
-		case _action_disc:
-			g_file_size = step->flags;
-			break;
-		case _action_sound_system:
-			put_number(movie_set_sound_system(systems[step->flags], 0));
-			break;
+		case _action_work:           g_ticks += step->flags; break;
+		case _action_until_due:      wait_until_due(movie); break;
+		case _action_disc:           g_file_size = step->flags; break;
+		case _action_sound_system:   put_number(movie_set_sound_system(systems[step->flags], 0)); break;
 		}
 		put_sound();
 	}

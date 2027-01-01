@@ -142,7 +142,7 @@ long __stdcall online_message_key_is_valid(byte kind, word key)
 	}
 
 // Reads one attribute of a message whose details have come. `size` is the room in bytes; `*value_size` becomes the size of the value,
-// for a text in characters. The flags are those of a file, else 0.
+// for a text in characters. Only a match on both id and type sets `*value_flags` to the flags of a file or to 0 for other types.
 //
 // Returns k_online_busy as long as the task with the details runs, k_messages_no_attribute if the message has no such id, k_online_wrong_type
 // if the type is another one, k_online_wrong_size if the room is too small. A file only gives its size and flags, with the result
@@ -236,8 +236,8 @@ done:
 }
 
 // Starts the download of a file that is an attribute of a message, whose details have come, into a buffer of `size` bytes. Of `key` only
-// the id counts. Returns the same errors as messages_get_attribute, k_online_wrong_type if the attribute is no file or a file that was sent
-// as a folder, and k_online_unexpected if its name is empty or too long.
+// the id counts. Returns k_online_wrong_type for a nonfile attribute or a file sent as a path and k_online_unexpected if the name cannot be converted or is
+// empty. After the attribute and size checks it returns the result of storage_download_to_memory.
 // @retail 0x3a87b3
 HRESULT c_client::messages_download_file(s_message_task *task, word key, void *buffer, dword size, void *event, s_file_task **out)
 {
@@ -418,9 +418,9 @@ HRESULT c_client::messages_draft_free(s_draft *draft)
 //
 // Some mistakes of the title are not caught. As in the original the 4 KB are only looked at when the memory has to grow: a message that
 // was begun with a larger `capacity` can have more, and the library of the receiver then refuses it. As in the original three more things
-// are not tested: that there are no more attributes than announced (one too many goes past the end of the message), that the size of a
-// value fits into a word (for a text and for plain bytes with the two bytes for the length that stand in front), and that a path fits into
-// its field (else it is cut and has no zero). A file counts in `upload_count` even if there was no room for its description.
+// are not tested. The attribute count must fit the announced count. The size of a
+// value must fit in a word, including the length word for text and plain bytes. A path must fit its field or it is cut and has no zero.
+// A file counts in `upload_count` even if there was no room for its description.
 // @retail 0x3a8a17
 HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
@@ -534,8 +534,7 @@ check:
 		{
 			byte *to = draft->data + offset;
 			*(word *)to = size - k_size_field;
-			// As in the original WideCharToMultiByte gets `size` as the room for the text, though the word in front takes two
-			// bytes of that: with a `value_size` that is larger than the text up to two bytes go too far
+			// WideCharToMultiByte reads value_size / 2 wide characters. The space it is given includes the size word.
 			WideCharToMultiByte(CP_UTF8, 0, (const wchar *)source, value_size >> 1, (char *)to + k_size_field, size, 0, 0);
 			break;
 		}
@@ -562,8 +561,8 @@ done:
 	return result;
 }
 
-// Reads back an attribute of a message to send. `size`, `*value_size` and the errors for a missing id, another type and too little room are
-// those of messages_get_attribute; so is what happens to a text that does not fit.
+// Reads back an attribute of a message to send. Sizes and texts that do not fit follow messages_get_attribute. A missing id or a wrong type
+// gives the same error but leaves `*value_size` alone.
 //
 // For a file it gives the bytes, or the path if the size is 0, as it is for a file that was named by a path. As in the original a file that
 // is stored already, which happens while the message is sent, is not found among the uploads anymore: nothing sets `source` and `length`

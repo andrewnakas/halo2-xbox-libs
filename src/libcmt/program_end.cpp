@@ -111,7 +111,7 @@ void lock_exit_list()
 	_lock(k_lock_exit_list);
 }
 
-// Releases the lock of the exit list.
+// Releases the lock that protects exit handler registration and execution.
 // @retail 0x3242df
 void unlock_exit_list()
 {
@@ -183,9 +183,7 @@ extern "C" void __cdecl _amsg_exit(int message)
 	g_fatal_exit(k_fatal_exit_code);     // exit_program_at_once, which ignores the code
 }
 
-// Prints the text of a fatal message for the debugger, or nothing if the number is not in the table. As in the original a number that
-// is not in the table is also compared with the word in memory after it; if the two were equal, the next word there would be taken for the
-// address of a text.
+// Sends a fatal error message to the debugger by number. The caller must supply a number in the message table.
 // @retail 0x328235
 extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 {

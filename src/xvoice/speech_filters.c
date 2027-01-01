@@ -14,8 +14,8 @@ extern const float g_high_pass_zeros_22k[][5], g_high_pass_poles_22k[5], g_high_
 
 // Runs 16-bit samples through a lattice filter, a chain of `order` stages, and gives floats. Each stage mixes what comes in with the value
 // that it has kept from the sample before, by its coefficient in `poles`; the output is the sum of what the stages keep now, each times its
-// coefficient in `zeros`, which has one more. `state` (order + 1 values) goes on from call to call. 1e-6 is added to each sample, so that
-// the values never get so small that the processor becomes slow.
+// coefficient in `zeros`, which has one more. `state` (order + 1 values) goes on from
+// call to call. The filter adds 1e-6 to each input sample before the first stage.
 // @retail 0x341eae
 void lattice_filter(const short *in, float *out, float *state, const float *poles, const float *zeros, int count, int order)
 {
@@ -151,8 +151,8 @@ void lpc_weight(float *out, const float *in, float weight, word order)
 	__asm fsubp st(1), st \
 	__asm fstp dword ptr [edi + out + 12]     /* output 3, less all three */
 
-// The arrays for the coefficients that have no register, by the order of the filter and the number of the coefficient. The names of the arrays themselves
-// decide where the compiler puts them, and nothing else gives the original's places: docs/STEERED.md.
+// Arrays for the coefficients that have no register, by order and coefficient
+// number. Their names affect where the compiler puts them (docs/STEERED.md).
 #define ORDER_10_FILTER_3 m11
 #define ORDER_10_FILTER_4 m10
 #define ORDER_16_FILTER_3 m11
@@ -167,7 +167,7 @@ void lpc_weight(float *out, const float *in, float weight, word order)
 // ----
 
 // Turns excitation into speech: the filter with poles, to[n] = from[n] - filter[0] * to[n - 1] - filter[1] * to[n - 2] and so
-// on. `count` must be a multiple of 4 and not 0.
+// on. `count` must be positive. The SSE loops for orders 10 and 16 take a multiple of 4.
 // The filter reads the last `order` outputs in front of `to`. With `load` it first writes the history there, newest value
 // first; without it they are there already. With `save` the last outputs go to the history. Orders 10 and 16 have code for
 // SSE.

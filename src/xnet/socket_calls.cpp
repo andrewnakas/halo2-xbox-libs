@@ -5,8 +5,8 @@
 #include "xnet.h"
 
 // A call returns 0 or a number of bytes, or SOCKET_ERROR after an error, which WSAGetLastError tells. The exceptions: `socket`
-// returns a handle or INVALID_SOCKET; `select` how many entries of its sets are ready, so that a socket in two sets counts twice,
-// or SOCKET_ERROR; WSAGetOverlappedResult true or false; inet_addr an address or INADDR_NONE. The comments below say only what is
+// returns a handle or INVALID_SOCKET. `select` counts each entry that tests ready, even within one set, or returns SOCKET_ERROR.
+// WSAGetOverlappedResult returns true or false and inet_addr an address or INADDR_NONE. The comments below say only what is
 // not as everywhere.
 // To send or receive with an s_overlapped may give SOCKET_ERROR and WSA_IO_PENDING: the request goes on by itself. Until it is
 // done, which WSAGetOverlappedResult tells or waits for, the buffers, the s_overlapped and, when receiving, the room for the
@@ -56,7 +56,7 @@ long __stdcall getsockopt(dword handle, long level, long option, char *value, lo
 	return g_network_stack->call_getsockopt(handle, level, option, value, size);
 }
 
-// Gives a socket the port in `address`, or any free one if that is 0. The IP address there has to be 0.
+// Gives a socket the port in `address`. Port 0 lets the stack choose under the usual sharing rules. The IP address must be 0.
 // @retail 0x3cd1d2
 long __stdcall bind(dword handle, const s_socket_address *address, long size)
 {
@@ -70,7 +70,7 @@ long __stdcall connect(dword handle, const s_socket_address *address, long size)
 	return g_network_stack->call_connect(handle, address, size);
 }
 
-// Waits until a socket of the three sets has an event; the sets then hold only those that have one.
+// Keeps each ready socket once per set but counts ready entries. A zero timeout polls and a null timeout waits indefinitely.
 // @retail 0x3cd1e8
 long __stdcall select(long count, s_fd_set *read, s_fd_set *write, s_fd_set *except, const s_wait *timeout)
 {
@@ -106,7 +106,7 @@ long __stdcall WSARecv(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_recv(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Receives up to `size` bytes and reports the sender's address. Returns the byte count or SOCKET_ERROR.
+// Receives up to `size` bytes and reports the sender's address if asked. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd22b
 long __stdcall recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size)
 {
@@ -127,14 +127,14 @@ long __stdcall WSASend(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_send(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Sends up to `size` bytes to `address`. Returns the byte count or SOCKET_ERROR.
+// Sends up to `size` bytes to `address`. A stream ignores the address. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd254
 long __stdcall sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size)
 {
 	return g_network_stack->call_sendto(handle, data, size, flags, address, address_size);
 }
 
-// Sends several buffers to an address, if wanted as an overlapped request.
+// Sends several buffers to an address, if wanted as an overlapped request. A stream ignores the address.
 // @retail 0x3cd263
 long __stdcall WSASendTo(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_socket_address *address, long size,
 	s_overlapped *overlapped, void *completion)
@@ -142,7 +142,7 @@ long __stdcall WSASendTo(dword handle, s_buffer *buffers, dword count, dword *by
 	return g_network_stack->call_wsa_send_to(handle, buffers, count, bytes, flags, address, size, overlapped, completion);
 }
 
-// Returns the error of the last call that failed in this thread. It is the same number as that of GetLastError.
+// Returns the thread's current last-error value, which socket calls share with other calls to SetLastError.
 // @retail 0x3cd718
 dword __stdcall WSAGetLastError()
 {
@@ -442,7 +442,7 @@ done:
 	return 0;
 }
 
-// Gives a socket the port in `address`, or any free one if that is 0. An IP address cannot be chosen: only 0 is good. Returns an error if
+// Gives a socket the port in `address`. Port 0 lets the stack choose under the usual sharing rules. The IP address must be 0. Fails if
 // the socket has a port already.
 // @retail 0x3ce595
 long c_stack::call_bind(dword handle, const s_socket_address *address, long)
@@ -553,7 +553,7 @@ long c_stack::call_wsa_recv(dword handle, s_buffer *buffers, dword, dword *bytes
 	return 0;
 }
 
-// Receives into one buffer and tells the address of the sender. Returns the number of bytes.
+// Receives into one buffer and tells the address of the sender if asked. Returns the number of bytes or SOCKET_ERROR.
 // @retail 0x3cf6b2
 long c_stack::call_recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size)
 {
@@ -636,7 +636,7 @@ long c_stack::call_wsa_send(dword handle, s_buffer *buffers, dword count, dword 
 	return 0;
 }
 
-// Sends one buffer to an address. Returns the number of bytes.
+// Sends one buffer to an address. A stream ignores the address. Returns the number of bytes or SOCKET_ERROR.
 // @retail 0x3cf6f3
 long c_stack::call_sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size)
 {
@@ -712,7 +712,7 @@ long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped,
 		return 0;
 	if (overlapped->status == k_status_pending && wait)
 	{
-		// if somebody else has set the event, the request ends here, with what it has
+		// if the request is still pending when the wait returns, it ends here with what it has
 		WaitForSingleObject(overlapped->event, INFINITE);
 		s_irql irql;
 		irql.raise();

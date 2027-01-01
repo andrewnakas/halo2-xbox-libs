@@ -1,12 +1,12 @@
 // Runs the two voice codecs as the voice engine does (src/xvoice/voice_codecs.cpp). A case begins with a number that says which part runs:
-//   0  the encoder of the chat codec, for frames of 320 samples
+//   0  the encoder of the chat codec, for frames of 160 or 320 samples
 //   1  its decoder, for packets that the test sends
 //   2  the encoder of the speech codec, in one of its formats
 //   3  its decoder, for blocks that the test sends
 //   4  functions that the codecs have, but never call with the settings of the voice engine
 //   5  one function of the list in program_calls.cpp
 //   6  a codec is made while there is not enough memory
-//   7  the chat codec is called with an argument that it refuses
+//   7  the chat codec is tested with both accepted and refused arguments
 //   8  whether the runs of the speech codec behind this one also tell all memory that the codec has, see put_kept
 #include "message.h"
 #include "rounding.h"
@@ -157,8 +157,8 @@ static void run_chat_encoder(void)
 	free(packets);
 }
 
-// The message: whether the parameters of the frames are wanted, and the packets. Decodes them one after the other. The answer: the samples, the
-// parameters if they are wanted, and the sum of the results.
+// The message: whether the parameters of the frames are wanted, and the packets. Decodes them one after the other. The answer gives the creation result,
+// the sum of the decode results, the samples and any requested parameters.
 static void run_chat_decoder(void)
 {
 	uint32_t want_parameters = take_number(), size, count, errors = 0, i;
@@ -251,7 +251,8 @@ static void run_speech_encoder(void)
 	free(output);
 }
 
-// Decodes blocks with a decoder that is there, `most` samples at most. piece: 0, or how many bytes the caller has room for in each call.
+// Decodes blocks with a decoder that is there, stopping after a call reaches or passes `most` samples. piece: 0, or how many bytes the caller has room for in
+// each call.
 static void decode_blocks(s_wmav_decoder *decoder, s_wmav_format *format, unsigned char *blocks, uint32_t size, uint32_t most, uint32_t piece)
 {
 	uint32_t taken = 0, heard = 0, steps = 0;       // taken: how many bytes the caller has got in the last call
@@ -313,7 +314,7 @@ static void decode_blocks(s_wmav_decoder *decoder, s_wmav_format *format, unsign
 					result = copied;
 					break;
 				}
-				if (taken)          // the caller's room is full: it comes back later, as c_mail_decoder::decode does
+				if (taken)          // a nonempty piece ends this round, even if there was room for more
 					break;
 			}
 		} while (result != k_wmav_nothing_left && result != k_wmav_need_data && heard < most);
@@ -324,9 +325,9 @@ static void decode_blocks(s_wmav_decoder *decoder, s_wmav_format *format, unsign
 	free(output);
 }
 
-// The message: the format, the most samples that may come, and the blocks. A block may be shorter than the format says at the end. As the voice
-// engine does it, the decoder is asked to give what it still holds when all blocks are used up. If the test wants to see what the decoder keeps, the decoder is
-// set up again and gets the same blocks once more: that it begins anew then is its own work.
+// The message: the format, the sample count to reach, the piece size in bytes and the blocks. A block may be shorter than the format says at
+// the end. As the voice engine does it, the decoder is asked to give what it still holds when all blocks are used up. If the test wants to see
+// what the decoder keeps, the decoder is set up again and gets the same blocks once more: that it begins anew then is its own work.
 static void run_speech_decoder(void)
 {
 	uint32_t size, most, piece;
@@ -458,7 +459,7 @@ static void run_without_memory(void)
 
 // The message: the function (0 to encode samples as the codec has them, 1 at twice their rate, 2 to decode), the codec (0 the right one, 1 the other one, 2
 // none), the effect (0 none, 1 one that changes nothing, 2 one with a wrong check sum), whether there are samples and bits, and the numbers of an
-// s_chat_codec_io. The answer is the result.
+// s_chat_codec_io. The answer gives the result, ring positions and both deletion results.
 static void run_refusal(void)
 {
 	uint32_t function = take_number(), which = take_number(), effect_kind = take_number(), has_samples = take_number(), has_bits = take_number(), i;

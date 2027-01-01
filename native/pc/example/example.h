@@ -12,4 +12,4 @@
 const dword k_tone_hertz = 440, k_tone_milliseconds = 500;
 
 bool play_tone(const char *path);                       // plays a tone, and writes what comes out of the sound chip into a WAV file
-bool talk();                                            // tells the other console something, and waits until it has answered
+bool talk();                                            // tells the other console something, and waits for an answer up to the retry limit

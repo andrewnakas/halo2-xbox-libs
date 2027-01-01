@@ -28,9 +28,9 @@ int printf(const char *, ...);    // src/libcmt/print.cpp
 #define k_no_index (-32768)                               // a place of `index` without a number yet
 #define k_none ((short)k_no_epoch)
 
-extern const short g_epochs[k_epoch_codes];      // where the first window may lie; as in the original 18 comes before 17
+extern const short g_epochs[k_epoch_codes];      // places of the first window, by code
 
-// Copies values.
+
 static __forceinline void copy(const float *from, float *to, short count)
 {
 	short i;
@@ -39,7 +39,7 @@ static __forceinline void copy(const float *from, float *to, short count)
 		*to++ = *from++;
 }
 
-// Adds a vector to another one.
+
 static __forceinline void accumulate(const float *from, float *to, short count)
 {
 	short i;
@@ -172,7 +172,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 			}
 			if (total == 0.0f)
 			{
-				printf("div by zero!");          // as in the original: meant for the developers, but it stayed in; stdout has no file, so nobody sees it
+				printf("div by zero!");          // stdout has no file in this program
 				total = 1.0f;
 			}
 			// The gain of the pitch part beside this code vector, 0 to 1.36, then how much of the target both take away; see RATE_VECTOR
@@ -351,8 +351,8 @@ void epoch_quantize(short *epoch, short *index)
 	*epoch = g_epochs[*index];
 }
 
-// The two searches below rate a code vector with this, see the head of the file: `value` is how much of the target's energy the vector takes
-// away together with the pitch part, `pitch_gain` the gain of that part (0 with `no_pitch`), `inverse` 1 / total.
+// The score is the energy saved by the code vector and pitch together. With no_pitch it counts only the code vector. If the
+// pitch gain exceeds its limit, it counts only what the vector saves after the limited pitch part. `inverse` is 1 / total.
 #define RATE_VECTOR(determinant) \
 	determinant = energy * total - product_pitch * product_pitch; \
 	numerator = cross * total - product_pitch * product_target; \
@@ -612,8 +612,8 @@ void two_pulse_search(const float *filter, short count, float *codes, short *ind
 	word n;
 	short code = 0;
 
-	// 1. The energy of a response that begins at each place, and its product with one that begins `distance` later. Both are sums from the end
-	// of the half frame.
+	// 1. Add up the energy and the product of neighboring responses from the start of the filter. Store the
+	// sums from the end of the half frame back. For larger distances the loop below recomputes the products.
 	float_fill(best, k_lowest_float, k_best_codes);
 	float_clear(neighbors, k_half_frame);
 	response = filter;

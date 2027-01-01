@@ -8,7 +8,7 @@ enum { k_compare_values = -1 };        // the first number of such a message, wh
 
 #ifndef k_around_the_original           // the original has its values
 
-// Tells whether the next bytes of `theirs` are the same as these, and goes on behind them.
+// Tells whether the next bytes of `theirs` are the same as these, and advances only on a match.
 static inline int same_bytes(const unsigned char **theirs, const unsigned char *end, const void *ours, size_t size)
 {
 	int same = size <= (size_t)(end - *theirs) && memcmp(*theirs, ours, size) == 0;

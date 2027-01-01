@@ -47,7 +47,7 @@ CHECK_SIZE(_s_TryBlockMapEntry, 0x14);
 struct _s_FuncInfo                // the tables of a function
 {
 	unsigned long magic;          // 0x0: the low 29 bits are k_cxx_magic
-	int state_count;              // 0x4
+	int state_count;              // 0x4: number of entries in unwind_map
 	const void *unwind_map;       // 0x8: s_unwind_entry for each state
 	unsigned int try_count;       // 0xc
 	const _s_TryBlockMapEntry *tries;   // 0x10
@@ -60,14 +60,14 @@ struct EHRegistrationNode         // the handler frame of a C++ function. The fu
 {
 	EHRegistrationNode *next;
 	void *handler;
-	int state;                    // of the function
+	int state;                    // index into unwind_map, or -1 outside all states
 };
 CHECK_SIZE(EHRegistrationNode, 0xc);
 
 struct EHExceptionRecord          // the exception record of the system, with what C++ adds
 {
-	unsigned long code;           // 0x0
-	unsigned long flags;          // 0x4: EXCEPTION_
+	unsigned long code;           // 0x0: k_cxx_exception for a C++ throw
+	unsigned long flags;          // 0x4: EXCEPTION_ bits. Any bit in k_exception_any_unwind selects unwinding
 	EHExceptionRecord *nested;    // 0x8
 	void *address;                // 0xc: where it happened
 	unsigned long count;          // 0x10: of the arguments, which follow; C++ has three

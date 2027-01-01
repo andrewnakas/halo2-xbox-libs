@@ -108,8 +108,8 @@ void __stdcall D3DDevice_SetRenderState_FrontFace(dword value)
 	D3DDevice_SetRenderState_CullMode(g_render_states[_rs_cull_mode]);
 }
 
-// Lets the chip normalize the normals after they were transformed. The matrices are sent again, because their inverse needs no
-// scale then.
+// Controls whether the chip normalizes the normals after transformation. Marks the matrices for update. With normalization
+// the inverse needs no scale.
 // @retail 0x3f54a0
 void __stdcall D3DDevice_SetRenderState_NormalizeNormals(dword value)
 {
@@ -250,8 +250,8 @@ void __stdcall D3DDevice_SetRenderState_StencilCullEnable(dword value)
 	device->put = push + 2;
 }
 
-// Switches the debug bit k_debug_depth_2_always_read of the chip, by d3d_send_depth_bits. What the chip does with it is known only from the public
-// name of this function; the same is true of the next two.
+// Sets the always-read depth flag and resubmits all
+// three depth debug settings after the chip idles.
 // @retail 0x3f5950
 void __stdcall D3DDevice_SetRenderState_RopZCmpAlwaysRead(dword value)
 {
@@ -259,7 +259,7 @@ void __stdcall D3DDevice_SetRenderState_RopZCmpAlwaysRead(dword value)
 	d3d_send_depth_bits();
 }
 
-// Switches the debug bit k_debug_depth_2_read of the chip.
+// Sets the depth read flag and resubmits it with the always-read and uncompressed depth flags.
 // @retail 0x3f5970
 void __stdcall D3DDevice_SetRenderState_RopZRead(dword value)
 {
@@ -267,7 +267,7 @@ void __stdcall D3DDevice_SetRenderState_RopZRead(dword value)
 	d3d_send_depth_bits();
 }
 
-// Switches the debug bit k_debug_depth_keep_uncompressed of the chip.
+// Sets the flag for retaining uncompressed depth and resubmits both depth read settings with it.
 // @retail 0x3f5990
 void __stdcall D3DDevice_SetRenderState_DoNotCullUncompressed(dword value)
 {

@@ -1,8 +1,8 @@
 """Finds the places in a source where native/random_faults.py can put a fault, and the text that stands there with it. Begin with faults_in.
 
-clang reads the source and tells its syntax tree: each expression and statement, with the bytes that it takes in the file. So a fault never gets into a comment,
-a declaration or a text, and it is known of which type two arguments are. What a macro stands for has two places: that of its name, where all of it can
-be changed, and that in its definition, where a change holds for all who use it. KINDS says which faults there are."""
+clang reads the source and tells its syntax tree: each expression and statement, with the bytes that it takes in the file. The tree gives
+argument types. The search includes expressions in local initializers. What a macro stands for has two places: that of its name,
+where all of it can be changed, and that in its definition, where a change holds for all who use it. KINDS says which faults there are."""
 import collections
 import dataclasses
 import json
@@ -118,7 +118,7 @@ def without_comments(text):
 
 
 def is_whole(text):
-    """Whether a piece of a source can be one expression or statement: its parentheses are closed, and no comma stands outside of them."""
+    """Check the nesting depth of parentheses, brackets and braces together. Reject a comma at depth zero."""
     depth = 0
     for letter in without_comments(re.sub(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"", '0', text)):
         depth += (letter in '([{') - (letter in ')]}')

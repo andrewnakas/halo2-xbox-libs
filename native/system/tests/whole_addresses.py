@@ -2,7 +2,7 @@
 
 These all know the console alone. An address has 32 bits there, and is called a number here; a record has the form that it has on the console. The library
 has real addresses, and its records are longer if there is an address in them. WholeAddresses turns one into the other whenever somebody reads or writes the
-memory of the console, and for each value in a message. So nobody else has to know of 64 bits, and the same runs and the same comparison serve all builds.
+memory of the console, and for each value in a message. Some runs and comparisons also account for longer records.
 
     number                 address in the program                      what lies there
     of a variable          where the linker has put it                 the variable, with longer records
@@ -29,7 +29,7 @@ LONGER = 0x3000000, 0x1000000                          # the numbers of the memo
 FILLED, FILLED_ADDRESS = 0xcdcdcdcd, 0xcdcdcdcdcdcdcdcd      # new memory that nobody has written yet, as an address
 UNKNOWN = 0xbadadd2e                                   # stands for an address that leads nowhere, such as one that was cut
 CODE_START, CODE_SIZE = CODE['linux'], 0x1000000       # the numbers for constants of the program
-BELOW = 1 << 32                                        # an address in the program below this one is that of a chip
+BELOW = 1 << 32                                        # below this only small values and chip addresses pass unchanged
 SMALL = 0x1000                                         # a number below this one, or from - this on, such as 1 or -1, is no address: it stays what it is
 ADDRESS = struct.Struct('<Q')
 AN_ADDRESS = 'void *', 4, 8, [(0, 0, 4, NOTHING)]      # a type as in layouts.py
@@ -279,7 +279,7 @@ class WholeAddresses(Memory):
         return FAR_MEMORY + number if number < BELOW - SMALL else number + (1 << 64) - BELOW
 
     def number(self, address):
-        """The number for an address in the program. One that is a number itself, without being that of a chip, leads nowhere there."""
+        """The number for an address in the program. Below 4 GB only chip addresses and small values pass unchanged."""
         if address not in self.known:
             self.known[address] = self.find_number(address)
         return self.known[address]

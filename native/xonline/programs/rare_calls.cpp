@@ -92,7 +92,7 @@ void rare_calls()
 	}
 }
 
-// next_program: no other program may come from three places; one from a fourth place is started.
+// next_program: tries three paths, then starts the program on drive Y with the flag for that drive.
 void next_program()
 {
 	static const char *const k_paths[] = { "u:\\other.xbe", "y:\\other.xbe", "t:\\other.xbe" };

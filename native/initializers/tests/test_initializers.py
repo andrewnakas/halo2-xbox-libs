@@ -27,7 +27,7 @@ class StartKernel(SystemKernel):
         """What is to be done when the program ends, which it never does here."""
 
     def GetCurrentThreadId(self):
-        """The number of the running thread."""
+        """A fixed thread ID for the startup calls."""
         return 0x10
 
 

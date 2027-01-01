@@ -42,7 +42,7 @@ CHECK_SIZE(s_effect_description, 0x34);
 struct s_effect_result { dword type; byte data[1]; };
 CHECK_SIZE(s_effect_result, 0x8);
 
-// Gives the title the values that went to the effect, if it wants them.
+// Copies the converted values to the optional output even if the write failed.
 #define COPY_RESULT(values, size) \
 	if (out) \
 	{ \
@@ -87,15 +87,15 @@ static void __stdcall compute_peaking_filter(float frequency, float q, float gai
 	out[4] = to_fraction_24(-((1.0 - low) * scale));
 }
 
-// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it. The title calls
-// this directly; it must have loaded an image with at least one effect before. `out` may be null; else it gets the values, also if the
-// effect could not take them. Fails if there is no device, no such effect, or no such type. Only for the reverb it returns 0, and leaves
-// `out` as it was, if the effect's state cannot be read, also because there is no such effect.
-//
-// As in the original the number of bytes that go to the effect and to `out` for the reverb can become wrong. It is a static variable,
-// `reverb_parameter_bytes`, and lies at the same address as two others, which hold the number of samples in an output ring; each of the three
-// is set when its own function runs for the first time. If restart_signal_processors, which runs after an error, does so for the first time
-// after this function, the 0x108 here become 0x800: from then on both get 1,784 bytes too many, of what lies in memory behind the parameters.
+// Converts settings for one filter, two filters or reverb
+// and sends the values to the selected effect. The game must
+// first load an image with at least one effect. The optional
+// output receives the converted values even when the effect
+// cannot accept them. A missing device, an unknown type or
+// a missing filter effect causes failure. Reverb needs the
+// current state of the effect before conversion. If that
+// read fails, including for a missing effect, the function
+// returns success and leaves the output untouched.
 // @symbol ?reverb_parameter_bytes@?1??XAudioSetEffectData@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
 // @retail 0x37ba6f
 extern "C" HRESULT __stdcall XAudioSetEffectData(dword effect, const s_effect_description *description, s_effect_result *out)
@@ -165,6 +165,6 @@ void __stdcall reverb_convert(const s_reverb *reverb, s_reverb_program *program)
 	c_reverb_converter converter;
 	c_fpu_state state;
 	if (g_prepare_before_conversion)
-		converter.prepare();      // never runs, because nothing sets the switch. Without a program yet it would write anywhere
+		converter.prepare();      // convert sets the program pointer afterward. Nothing here sets the switch.
 	converter.convert(reverb, program);
 }

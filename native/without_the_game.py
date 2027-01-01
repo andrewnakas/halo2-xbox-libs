@@ -25,10 +25,10 @@ NEED_GAME = {
 # Runs that have their own checks. Keep the list explicit where a new test might need another table.
 NETWORK = """address lease lease_ends lease_taken lease_refused both_choose informed tested_address redirect
 ppp ppp_plain_password ppp_server_gone ppp_offers datagrams datagrams_out_of_order router broadcast stream
-stream_with_losses long_stream stream_when_counters_wrap one_way_stream names waits options cable cable_of_the_chip
+stream_with_losses long_stream stream_when_counters_wrap one_way_stream unanswered_syn names waits options cable cable_of_the_chip
 cable_stays_out leftovers rare_moments rare_moments_of_the_chip lost_piece connects_in_vain nobody_lends lease_never_confirmed lease_of_the_last_time lease_taken_meanwhile
 renewal_refused lease_with_a_name lease_odd_offers lease_options_in_the_file lease_options_in_the_name impossible_settings
-impossible_leases tested_address_alone tested_address_taken informed_by_nobody ppp_odd_offers ppp_opens_late ppp_bargains
+impossible_leases lease_lists tested_address_alone tested_address_taken informed_by_nobody ppp_odd_offers ppp_opens_late ppp_bargains
 ppp_same_number ppp_without_password ppp_gives_no_address ppp_wrong_plain_password ppp_chosen""".split()
 SYSTEM = {
     'xapilib': ('files folders searches heap_in_a_random_row memory virtual_memory physical_memory settings picture dates time_zones texts '
@@ -39,11 +39,11 @@ SYSTEM = {
               'heaps_with_locks two_threads chunks_of_odd_lengths long_headers readers_and_writers').split(),
     'xonlines': ['cable'],
 }
-VOICE = {'with_the_real_codecs', 'over_the_network', 'mail', 'mails_go_wrong'}
+VOICE = {'with_the_real_codecs', 'over_the_network'}
 
 # Each line also names the builds. All comparisons against the original are left out.
 CHECKS = {
-    'values': 'all 12 reader checks on made-up files',
+    'values': 'all 12 reader checks on made-up files' if os.geteuid() else '11 reader checks, root can read the forbidden file',
     'zlib': 'Python zlib, stored blocks, flushes and error returns',
     'xnet': f'{len(NETWORK)} address, lease, PPP, packet and cable runs, skip protected traffic, online services and stress runs',
     'xonline': 'cabinet blocks with made-up LZX tables, skip services that start the online client',
@@ -54,8 +54,8 @@ CHECKS = {
     'other': 'heap, page and lock checks, skip debugger reports without an answer and signature calls',
     'xonlines': 'cable only, skip signed content',
     'xpp': 'all USB runs with simulated devices',
-    'gamepads': 'all gamepad output',
-    'voice': 'simulated headsets and codecs with made-up startup tables, skip mail and real codecs needing speech tables and the protected network run',
+    'gamepads': 'gamepad reports, motor orders and changes on four ports',
+    'voice': 'chat and mail with simulated headsets and codecs, skip real codecs and the protected network run',
     'pc': 'alone, stands_still, usage and no_folder with made-up startup data, skip host sockets and separate example builds',
     'pc_steps': 'PC kernel checks and selected system runs, skip the same cases as the simulated kernel and PC exceptions',
     'pc_runs': f'{len(own_answers.PC)} output and exit checks with made-up startup data, skip signed files and cable traffic, text needs number tables',
@@ -120,10 +120,20 @@ def checks(library, programs, *, parts=None, pool=None, reference=None):
 
 
 def results(tests, workers, parts, programs, extra):
+    pending = set(parts)
+    if len(pending) != len(parts):
+        yield 'a run was selected twice'
     for name, _, found in tests.run(workers, parts, programs, False, **extra):
+        if name not in pending:
+            yield f'unexpected or repeated run {name}'
+        pending.discard(name)
+        for kind in programs.keys() - found.keys():
+            yield f'{kind} {name} has no result'
         for kind, (ok, reason) in found.items():
             if not ok:
                 yield f'{kind} {name} {reason}'
+    for name in sorted(pending):
+        yield f'{name} did not run'
 
 
 def layouts_for(library, compiler):
@@ -150,7 +160,7 @@ def selected(library, available):
 
 
 def kinds_for(library, available, requested):
-    """Use two builds for the packet logs and one for the slower programs."""
+    """Keep all requested builds that work. By default use up to two for packet logs and one for most other programs."""
     kinds = {k: pair for k, pair in available.items() if not build.not_made_for(library, pair[0])}
     if not kinds:
         return {}, 'needs a runnable 32-bit build'
@@ -193,6 +203,10 @@ def try_library(name, available, requested):
             with concurrent.futures.ThreadPoolExecutor(3 if compiler == 'clang' else 2) as pool:
                 programs[kind] = build.build(library, processor, compiler, options, pool=pool), []
         errors = list(checks(library, programs))
+        if name in own_answers.EXAMPLES and 'x86-64-clang' in kinds:
+            note += ', docs/NATIVE.md example with 64-bit clang'
+            if wrong := own_answers.example(name):
+                errors.append('docs/NATIVE.md example: ' + wrong)
     except Exception as error:
         errors = [f'{type(error).__name__} {error}']
     result = 'FAIL ' + ' '.join(errors[0].split())[:450] if errors else 'PASS'

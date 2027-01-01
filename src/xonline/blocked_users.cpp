@@ -57,7 +57,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 	return change_blocked(this, player, who, k_presence_block, 1);
 }
 
-// Unblocks a user: notes the change for the task that has the file, and starts to tell the server. Returns the same as blocked_block_user.
+// Queues removal from the blocked list before contacting the server and keeps the change even if sending fails.
 // @retail 0x3b5cf4
 HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {

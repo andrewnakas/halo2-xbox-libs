@@ -3,7 +3,7 @@
 #pragma once
 #include "xl.h"
 
-// ---- main.cpp: what the test gets to see
+// ---- notes.cpp and main.cpp
 
 void note(const char *format, ...);                    // a line of text. %s text, %u and %d numbers, %x hexadecimal, %a an IP address
 void note_bytes(const char *what, const void *data, dword size);          // the same for bytes, in hexadecimal digits
@@ -11,8 +11,8 @@ void stop_with(const char *why, dword value);          // the library has broken
 
 // ---- system.cpp
 
-bool memory_is_refused();                              // asked for each piece of memory: whether this is the one that the test wants to be refused
-bool disk_is_refused();                                // the same for each request to the hard disk
+bool memory_is_refused();                              // whether to refuse this allocation or heap creation in the online library
+bool disk_is_refused();                                // whether to refuse this file request
 dword disk_delay();                                    // how much longer than usual the hard disk takes for a transfer, in milliseconds
 
 // ---- programs.cpp
@@ -21,11 +21,11 @@ dword disk_delay();                                    // how much longer than u
 void start_at(dword address, dword router, dword name_server, dword second_name_server, dword flags = 0);
 void start_with_a_lease();                             // the same with an address that a DHCP server lends
 void stop_network();
-bool first();                                          // whether this is the first console of its run
+bool first();                                          // whether the test gave this console role 0
 
 struct s_program
 {
-	const char *name;             // of the run
+	const char *name;             // of the program
 	void (*function)();
 };
 extern const s_program g_more_programs[];              // those of native/xonline, with a row of zeros at the end

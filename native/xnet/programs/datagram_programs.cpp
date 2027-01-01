@@ -160,6 +160,19 @@ static void try_options(dword datagram, dword stream)
 				result_of("setsockopt", setsockopt(handles[j], SOL_SOCKET, k_options[i].option, &k_options[i].value, 4));
 			}
 	}
+	// Turning reuse off clears the flag. A send buffer always holds at least one byte.
+	for (long j = 0; j < 2; j++)
+	{
+		set_option(handles[j], SO_REUSEADDR, 0);
+		set_option(handles[j], SO_SNDBUF, 0);
+		dword reuse = 9, bytes = 9;
+		long size = 4;
+		getsockopt(handles[j], SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, &size);
+		size = 4;
+		getsockopt(handles[j], SOL_SOCKET, SO_SNDBUF, (char *)&bytes, &size);
+		note("reset %s: reuse %u, send %u", k_kinds[j], reuse, bytes);
+		set_option(handles[j], SO_SNDBUF, 3000);
+	}
 	dword one = 1;
 	result_of("TCP_NODELAY", setsockopt(stream, k_protocol_tcp, TCP_NODELAY, &one, 4));
 	result_of("TCP_NODELAY for datagrams", setsockopt(datagram, k_protocol_tcp, TCP_NODELAY, &one, 4));
@@ -184,7 +197,7 @@ static void send_to_a_fixed_address(dword datagram)
 	result_of("disconnect", connect(datagram, &nobody, sizeof(nobody)));
 }
 
-// Sends by two requests that have to wait, because only one byte may be under way.
+// Sets a one-byte send buffer and waits for each of two requests in turn.
 static void send_by_requests(dword datagram)
 {
 	s_socket_address to = place(k_address_loopback, 5000);

@@ -442,7 +442,7 @@ void c_stack::address_set_state(byte state, long again)
 	case k_search_rebind:
 		{
 			when = time;
-			// the question is repeated after half of the time that is left, but not before `renew_seconds`, and at the latest at its end
+			// wait for the longer of half the time left and renew_seconds. At the deadline change states instead of repeating
 			dword end = lease_start + SECONDS(search_state == k_search_renew ? rebind_time : lease_time);
 			if (when < end)
 			{
@@ -658,10 +658,10 @@ again:
 	address_set_state(search_state, 1);
 }
 
-// Puts to use what the search has found: the address, the mask, the routers and the name servers; if it has ended without an address
-// (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed. This is
-// done once for each search: later calls change nothing, neither after a renewal of the lease nor after a refusal of it, when the state is
-// k_search_off and the address stays in use.
+// Puts the address, mask, routers and name servers to use unless the search ended in k_search_off. With an address it adds
+// the routes and tells the address to everybody, except in k_search_ppp_ready. Later calls do nothing while k_link_settled is set.
+// A renewal or a refusal in k_search_renew leaves the address in use.
+// A refusal during k_search_rebind clears the address in address_reset.
 // @retail 0x3d97a0
 void c_stack::address_settled()
 {

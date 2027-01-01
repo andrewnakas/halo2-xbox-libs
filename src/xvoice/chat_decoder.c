@@ -156,9 +156,9 @@ void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count
 	code_bits_read(&bits, out, (short)count);
 }
 
-// Finds the end of the next `count` frames in the caller's ring and puts it into `position`, always a whole byte: `bit` becomes 0, and
-// io->read_bit and io->write_bit are not looked at. The ring's own position stays. Returns 0, or an error: k_chat_codec_error_no_frame if
-// the ring does not hold as many, k_chat_codec_error_lost if no end was found, others for a wrong argument.
+// Finds the end of the next `count` frames in the caller's ring. CHECK_IO checks both bit positions. The search uses only
+// byte positions. On success `position` gets the byte and `bit` gets 0. The ring's own position stays. Returns 0,
+// k_chat_codec_error_no_frame if there are too few frames, k_chat_codec_error_lost if no end was found, or an argument error.
 // @retail 0x33d150
 dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word *position, byte *bit)
 {

@@ -196,7 +196,7 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 // the sum so far, edi: the entry, ebx: the target, esi: the weights. xmm0 has the gain four times, xmm1 the offset. The processor's stack of floats
 // has the total of its terms on top, below it the offset, then the gain.
 
-// Puts the gain, the offset and a total of 0 into both, and the four addresses into their registers.
+// Loads gain and offset into both, starts the total on the stack at 0 and loads the three addresses other than `entry`.
 #define START_BOTH \
 	__asm mov esi, gain \
 	__asm movss xmm0, [esi] \
@@ -661,7 +661,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 // Returns k_wmav_fail for another count, order or sample rate, and for a rate that does not go with the order.
 //
 // `indices` and `widths` have k_most_numbers places each, for the numbers of the packet and their bits: those of the last frame, then the
-// number of the mixture and those of what it misses. That makes 4 or 8 numbers for order 10, 5 or 9 for order 16; the places behind are 0.
+// number of the mixture and those of what it misses. encoder_write_lsf writes 8 numbers for order 10 and 9 for order 16. Unused places are 0.
 // @retail 0x350490
 HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short *indices, short frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous)

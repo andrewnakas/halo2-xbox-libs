@@ -187,7 +187,7 @@ float float_max(const float *values, short count, short *index)
 	return most;
 }
 
-// Subtracts one vector from another.
+
 // @retail 0x34244c
 void float_sub(const float *a, const float *b, float *out, short count)
 {
@@ -254,7 +254,7 @@ float speech_dot_product(const float *a, const float *b, word count)
 	return float_dot_product(a, b, count);
 }
 
-// Writes a[i] times `factor` to out[i] for each of `count` floats.
+
 // @retail 0x3425b8
 void float_mul(const float *a, float factor, float *out, word count)
 {
@@ -269,7 +269,7 @@ void speech_mul(const float *a, float factor, float *out, word count)
 		*out++ = factor * *a++;
 }
 
-// Sets the first `count` floats in `values` to zero.
+
 // @retail 0x3425de
 void float_clear(float *values, word count)
 {
@@ -377,14 +377,14 @@ float float_dot_product(const float *a, const float *b, short count)
 	}
 }
 
-// Copies `count` floats from `from` to `to` with memcpy.
+
 // @retail 0x34778b
 void float_copy(const float *from, float *to, short count)
 {
 	memcpy(to, from, count * sizeof(float));
 }
 
-// Writes the sum of each pair a[i] and b[i] to out[i].
+
 // @retail 0x3477ae
 void float_add(const float *a, const float *b, float *out, short count)
 {
@@ -394,7 +394,7 @@ void float_add(const float *a, const float *b, float *out, short count)
 		*out++ = *a++ + *b++;
 }
 
-// Fills the first `count` shorts in `to` with `value`.
+
 // @retail 0x3477db
 void short_fill(short *to, short value, word count)
 {
@@ -404,7 +404,7 @@ void short_fill(short *to, short value, word count)
 		*to++ = value;
 }
 
-// Fills the first `count` floats in `to` with `value`.
+
 // @retail 0x347807
 void float_fill(float *to, float value, word count)
 {
@@ -432,7 +432,7 @@ void samples_to_short(const float *from, short *to, int count)
 	}
 }
 
-// Moves the seed of the noise on to the next one.
+// Advances the noise seed by one and wraps to zero at k_noise_seeds.
 // @retail 0x341f4d
 void noise_next_seed(word *seed)
 {

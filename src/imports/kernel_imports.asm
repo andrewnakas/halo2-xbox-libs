@@ -39,8 +39,8 @@ _TEXT	segment para public 'CODE'
 
 ; ---- digests and settings
 
-; Ends a SHA-1 digest and writes its 20 bytes to `digest`. A digest is a number made from data of any length, and other data practically never
-; have the same one. XcSHAInit begins it, XcSHAUpdate adds the data, in as many pieces as the caller likes.
+; Ends a SHA-1 digest and writes its 20 bytes to `digest`. XcSHAInit begins the digest.
+; Each call to XcSHAUpdate adds another piece of the input.
 ; void __stdcall XcSHAFinal(void *context, void *digest)
 ; @asm 0x2d6f84
 	public _XcSHAFinal_2d6f84@8

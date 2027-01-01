@@ -97,12 +97,11 @@ class GraphicsKernel(SystemKernel):
     # ---- the display and the bus
 
     def AvSendTVEncoderOption(self, registers, option, value, result):
-        """Sets something in the video encoder, or asks it: 6 = cable, region and modes, 9 = a black screen, 11 and 14 = its filters, 15 = which half picture
-        is shown."""
+        """Option 6 reports the cable, region and modes. Other queries get the half picture. The test ignores settings."""
         self.store(result, self.setup.get('settings', 0x400101) if option == 6 else self.console.chip.retraces & 1)
 
     def AvSetDisplayMode(self, registers, step, mode, form, pitch, picture):
-        """Switches the display to another mode, in steps, one after each retrace. Returns the next step, 0 = done."""
+        """Simulates a mode change by returning the next step, or 0 when done."""
         return step + 1 if step < self.mode_steps else 0
 
     def AvGetSavedDataAddress(self):
@@ -114,7 +113,7 @@ class GraphicsKernel(SystemKernel):
         self.saved_picture = address
 
     def HalReadWritePCISpace(self, bus, slot, place, buffer, size, write):
-        """Reads or writes the settings that the bus has of the chip."""
+        """Reads return zero. Writes have no effect."""
         if not write:
             self.store(buffer, 0)
 
@@ -161,11 +160,11 @@ class GraphicsKernel(SystemKernel):
         return status.SUCCESS
 
     def NtSetInformationFile(self, handle, io, information, size, kind):
-        """Here: has the file deleted when it is closed."""
+        """Accepts a request to delete on close. The film stays in memory."""
         return status.SUCCESS
 
     def NtClose(self, handle):
-        """Closes the file."""
+        """Reports success without changing the film."""
         return status.SUCCESS
 
     def GetDiskFreeSpaceExA(self, path: TEXT, available, total, free):
@@ -174,19 +173,19 @@ class GraphicsKernel(SystemKernel):
         return 1
 
     def SetFilePointerEx(self, handle, low, high, position, method):
-        """Goes to a place in the file."""
+        """Accepts a seek. Reads and writes take their own positions."""
         return 1
 
     def SetEndOfFile(self, handle):
-        """The file is as long from now on as the place in it says."""
+        """Reports success without changing the length."""
         return 1
 
     def GetLastError(self):
-        """The error of the last function of the base library."""
+        """The test reports no error, even after a timeout."""
         return 0
 
     def WaitForSingleObject(self, handle, milliseconds):
-        """Waits until the last order for the file is carried out, or so many milliseconds."""
+        """Returns a timeout for the first late waits, then success. The duration is ignored."""
         self.late -= 1
         return status.TIMEOUT if self.late >= 0 else status.SUCCESS
 
@@ -278,7 +277,7 @@ class GraphicsConsole(Console):
 
     def compared(self):
         """Without the memory in one piece: there the chip works, too, and the library writes commands with calculated floats, which are compared one by one
-        (Game.compare)."""
+        (Games.compare)."""
         return [region for region in super().compared() if region[0] < PHYSICAL[0]]
 
     def note_changes(self, quietly=False):

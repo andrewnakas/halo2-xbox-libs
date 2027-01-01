@@ -1,8 +1,8 @@
 // The movie player's own file system. The movie is read through a ring: the reader fills it ahead (movie_file_read_ahead), the
 // player empties it (movie_file_read_frame). Begin with movie_file_open, at the end: it fills in the functions of s_movie_io.
-// Whoever reads the file itself, or goes to another place in the movie, has the lock of `io`. The player takes the next bytes out
-// of the ring without it, and takes the lock only when these are not enough. Until movie_open starts the helpers there are no lock
-// functions, and no other thread to keep away.
+// Once lock functions are installed the player locks the file to seek or read from disk. For sequential reads it takes bytes
+// from the ring without the lock. If it needs more it takes the lock and checks the ring again. Before movie_open starts the
+// helpers there are no lock functions and no other thread to keep away.
 // @flags /O2
 #include "bink_lib.h"
 #include "win32_functions.h"
@@ -304,7 +304,7 @@ s32 __stdcall movie_file_open(s_movie_io *io, const char *name, u32 flags)
 			FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
 		if (FILE(io)->handle == INVALID_HANDLE_VALUE)
 		{
-			// once more, for a file that somebody has open for writing
+			// retry after any open failure, this time allowing other writers
 			FILE(io)->handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
 				FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
 			if (FILE(io)->handle == INVALID_HANDLE_VALUE)

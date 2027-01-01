@@ -16,7 +16,7 @@ void speech_mul(const float *a, float factor, float *out, word count);   // spee
 
 #define k_unfinished_gain_codes 512    // for k_code_unfinished; windows and pulses have k_gain_pairs
 
-extern const float g_gain_prediction[k_gain_factors];      // weights of the last gain factors; the last two are 0, and the decoder leaves them out
+extern const float g_gain_prediction[k_gain_factors];      // weights of the last gain factors. The decoder uses only the first six.
 
 // Finds the best gain of the pitch part after the filter, and takes it out of `target`.
 #define TAKE_PITCH_PART_AWAY \
@@ -106,8 +106,8 @@ static __forceinline void add_energies(const float *wanted, const float *synthes
 
 // Codes the excitation of a frame in one mode: for each part the pitch part (the old excitation), the code vector and their gains. The bits
 // go to the search's packet; the excitation goes to its history, which has moved on by a frame at the end. With measure_noise,
-// signal_to_noise tells in decibels how well the result fits. As in the original signal_to_noise is computed without measure_noise too, as
-// the logarithm of 0 / 0, which is not a number; that is so at all sample rates but 8000 Hz, and there nothing reads it. Returns k_wmav_ok,
+// signal_to_noise tells in decibels how well the result fits. As in the original it is computed even without
+// measure_noise, as the logarithm of 0 / 0. Only mode choices at 8000 Hz use the result. Returns k_wmav_ok,
 // k_wmav_fail for an unknown code book or a part whose length is not a multiple of 4, or the error of a step.
 // @retail 0x34dc2e
 HRESULT search_code_frame(s_wmav_search *search)

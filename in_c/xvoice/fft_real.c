@@ -4,7 +4,7 @@
 //
 // The C version of src/xvoice/fft_real.asm, and of ippsDotProd_32f in vector_entries.asm.
 //
-// The transform of n = 2^order real numbers x gives the spectrum X[k], the sum of x[i] * exp(-2*pi*j*i*k/n), for k = 0 to n/2. These are n/2 + 1
+// The unscaled transform of n = 2^order real numbers x gives the spectrum X[k], the sum of x[i] * exp(-2*pi*j*i*k/n), for k = 0 to n/2. These are n/2 + 1
 // complex numbers, the real part first; the names of the functions call this order CCS. The other half says nothing new: X[n - k] is X[k] with
 // the sign of its imaginary part changed. X[0] and X[n/2] are real: the forward transform writes 0 as their imaginary parts, the inverse one does
 // not look at these. For n = 1 there is only X[0].

@@ -49,7 +49,7 @@ union u_control                   // the register `control`
 };
 CHECK_SIZE(u_control, 0x4);
 
-// Allocates the memory that the drivers need, see s_pool_need::allocate_memory.
+// Reserves contiguous memory for USB controller data, endpoint records, isochronous rings and transfer descriptors.
 // @retail 0x40917e
 void __stdcall ohci_allocate_memory(s_pool_need *pool)
 {
@@ -200,7 +200,7 @@ void s_pool_need::allocate_memory()
 	g_host_memory.field_18 = 0;
 	g_host_memory.field_1c = 1000;
 	// How many descriptors each kind of request may use. Those that the last page has beyond the number needed go to bulk and control
-	// requests, half and half, or all to control requests if no driver has bulk requests.
+	// requests. Bulk gets half rounded down if any driver needs bulk requests. Control gets the rest.
 	g_host_memory.control_limit = control_descriptors;
 	g_host_memory.bulk_limit = bulk_descriptors;
 	if (count > descriptors)

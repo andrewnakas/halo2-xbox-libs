@@ -21,10 +21,10 @@ from entries import Places, first_difference, words_of  # noqa: E402  (native/te
 from system_kernel import BYTE, IN_CX_AND_DX, MILLISECOND, PAGE, START, TEXT, SystemKernel, Trouble  # noqa: E402
 
 MOST_VALUES = 14                                       # k_most_values of console.h: a function with more arguments does without the last ones
-MOST_EVENTS = 300_000                                  # a run with more would never end: the longest one has 48,000
+MOST_EVENTS = 300_000                                  # event limit for one console
 MOST_TURNS = 500                                       # the same for work that is done again and again
 PIECE, AT_ONCE = 256, 0x4000                            # bytes: memory is compared piece by piece, and first so many bytes at once
-# functions of the kernel that Game.refuse_each_in_turn leaves alone: they give something back or wait, and nobody asks whether that went well
+# Game.refuse_each_in_turn skips these calls unless named explicitly
 NEVER_REFUSED = 'NtClose', 'NtFreeVirtualMemory', 'NtYieldExecution', 'NtWaitForSingleObject', 'NtWaitForSingleObjectEx', 'NtWaitForMultipleObjectsEx'
 
 
@@ -83,7 +83,7 @@ class Group:
 
 
 def groups_of(variables, memory):
-    """Puts variables, in the order of their addresses, into groups of at most AT_ONCE bytes, each in one region of the memory."""
+    """Groups consecutive variables in one region up to AT_ONCE bytes. A larger variable gets a group of its own."""
     groups = []
     for variable in variables:
         size = variable[1] - groups[-1][0][0] if groups else 0
@@ -425,9 +425,10 @@ class Game:
         return result
 
     def refuse_each_in_turn(self, work, answer, *names, after=lambda: None):
-        """Does `work` again and again, and each time the kernel refuses one other call: first the first one, then the second, until each has had its turn.
-        answer: the status that the library gets for that call. names: only calls of these functions count; without any, all count that return a status, but for
-        NEVER_REFUSED. after: is done after each time, when the kernel refuses nothing. Returns how many calls were refused."""
+        """Does `work` again and again, and each time the kernel refuses one other call: first the first one, then the second, until each has had
+        its turn. answer: the status that the library gets for that call. names: only calls of these functions count; without any, only names
+        starting with Nt count, except for NEVER_REFUSED. after: is done after each time, when the kernel refuses nothing. Returns how many calls
+        were refused."""
         for count in range(MOST_TURNS):
             self.console.refusal = [count, answer, names]
             work()
@@ -483,14 +484,15 @@ def runs_into(found, begin=None):
                 begin(g)
             function(g)
         whole.setup, whole.__doc__ = setup, function.__doc__
+        if function.__name__ in found:
+            raise ValueError(f'duplicate run: {function.__name__}')
         found[function.__name__] = whole
         return function
     return run
 
 
 def one_run(library, name, command, reference):
-    """Plays a run, in one of several processes. Returns the same as Runs.play, but the list packed: equal lists give equal bytes, and most are never
-    unpacked."""
+    """Plays a run, in one of several processes. Returns the failure text, the entry count and the packed log. Matching logs need no unpacking."""
     failed, log = importlib.import_module('test_' + library).TESTS.play(name, command, reference)
     return failed, len(log), marshal.dumps(log, 2)
 
@@ -536,7 +538,7 @@ class Runs:
         return first_difference(ours, theirs, self.words_of), ''
 
     def run(self, pool, parts, programs, has_original=True, reference=None):
-        """Runs these runs with each build and with the original. programs: the name of a build -> (its program, the command in front of it or an empty list).
+        """Runs each build and, if available, the original. programs: the name of a build -> (its program, the command in front of it or an empty list).
         Yields for each run its name, how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: [*runner, program] for name, (program, runner) in programs.items()}
         reference = next((program for program, _ in programs.values() if not program.endswith('.exe') and not has_long_addresses(program)),

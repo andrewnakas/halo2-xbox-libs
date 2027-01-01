@@ -1,5 +1,5 @@
 // What the programs of a console say about themselves: note writes a line of text, as printf does, and hands it to `tell`,
-// and with it what has changed in the memory of the libraries.
+// then asks for a check of the pool on 32-bit builds.
 #include "console.h"
 #include <stdarg.h>
 
@@ -55,7 +55,7 @@ void note(const char *format, ...)
 	tell_kept_memory();
 }
 
-// Notes bytes as hexadecimal digits, at most 200.
+// Notes up to 200 bytes as hexadecimal digits.
 void note_bytes(const char *what, const void *data, dword size)
 {
 	char text[2 * 200 + 1], *out = text;

@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 # messages, e_message in native/system/console/console.h
 CALL, ANSWER, COPY, WATCH, DONE, ASK, READ, WRITE, LOOK, DATA = range(10)
 MESSAGE, LONG_MESSAGE = struct.Struct('<II14I64s'), struct.Struct('<II14Q64s')      # with 32 and with 64 bits
-TIME_LIMIT = 100                                       # seconds that a program may take from one message to the next
+TIME_LIMIT = 100                                       # seconds to wait for the next part of a reply
 
 
 def tables_of_methods():
@@ -38,7 +38,7 @@ def tables_of_methods():
 def map_of(program, kernel, more=()):
     """What nm says of a program: its variables that the original has, too, as {name: (address, size)}; for each of its functions the address that stands for
     it on both sides; and the names of the variables that it only uses, because the game or another library has them. kernel: the names of the functions of
-    the kernel, in the order of KERNEL. more: (name, address) of variables that config/globals.csv does not have."""
+    the kernel, in the order of their slots starting at KERNEL. more: (name, address) of variables that config/globals.csv does not have."""
     return read_map(program, kernel, tuple(more), os.path.getmtime(program))
 
 
@@ -176,7 +176,7 @@ class NativeSide(Side):
         kinds = [('variables', pages), ('records', [LONGER] if self.is_whole else []), ('memory', hardware.memory_at), ('registers', hardware.registers_at),
                  ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at])]
         more = [f'{kind}:{address:x}-{address + size:x}' for kind, places in kinds for address, size in places]      # see map_memory in console.h
-        with tempfile.NamedTemporaryFile(dir=self.sample_folder or ('/dev/shm' if os.path.isdir('/dev/shm') else None)) as shared:         # memory, not a disk
+        with tempfile.NamedTemporaryFile(dir=self.sample_folder or ('/dev/shm' if os.path.isdir('/dev/shm') else None)) as shared:         # prefer shared memory when no sample folder is set
             if self.is_whole:
                 self.memory = WholeAddresses(command[-1], variables, {there: at for there, (at, _) in self.functions.items()}, pages, hardware,
                                              shared.fileno(), records_for)

@@ -1,5 +1,5 @@
-; Copies count bytes and returns to. The ranges may overlap, so this is memmove too, under both names: if to lies inside of the source it
-; copies downwards, from the last byte to the first, else upwards.
+; Copies count bytes and returns to. The ranges may overlap, so this is memmove too, under both names. If to starts after the
+; first byte of the source but still inside it, the copy goes downwards, from the last byte to the first, else upwards.
 ;
 ; Both ways have three parts. The heads copy one to three bytes, until the destination is aligned. Then come words of four bytes, with rep
 ; movsd, or by a jump table if they are fewer than 8. The tails copy the last bytes, up to three. The jump tables are between the code.

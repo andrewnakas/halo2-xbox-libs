@@ -18,7 +18,7 @@ void sound_goes_out(const short *samples, dword count)
 {
 	auto &block = g_blocks[g_block % k_blocks];
 
-	if (g_device == 0 || block.head.dwFlags & WHDR_INQUEUE)        // all blocks wait: the device is slower than the console, and loses this piece
+	if (g_device == 0 || block.head.dwFlags & WHDR_INQUEUE)        // drop this piece if there is no device or the next block is still queued
 		return;
 	memcpy(block.samples[g_filled], samples, count * sizeof(block.samples[0]));
 	g_filled = (g_filled + count) % k_block_size;

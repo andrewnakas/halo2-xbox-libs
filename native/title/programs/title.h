@@ -21,7 +21,7 @@ struct s_place { short x, y; };                        // on the screen, in pixe
 // ---- picture.cpp
 
 bool graphics_begin();                                 // makes the device
-void graphics_wait();                                  // until the display has shown a picture and goes back to the top: 60 times a second
+void graphics_wait();                                  // until the display has shown a picture and goes back to the top: about 59.94 times a second
 void graphics_draw(const s_place *own, const s_place *other);         // one picture. other: 0 = nobody is there yet
 void graphics_end();
 

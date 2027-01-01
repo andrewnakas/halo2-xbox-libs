@@ -27,7 +27,7 @@ void s_miniport::switch_on_and_read_clocks()
 	dword value = READ(registers, NV_PMC_ENABLE);
 	saved_enable = value;
 	if (value == 0)
-		WRITE(registers, NV_PMC_ENABLE, value);      // writes back the 0 that was just read: without effect, as in the original
+		WRITE(registers, NV_PMC_ENABLE, value);      // writes back the 0 that was just read
 	saved_interrupts = READ(registers, NV_PMC_INTR_EN_0);
 	WRITE(registers, NV_PMC_ENABLE, 0xffffffff);
 	read_clock(this, registers, NV_PRAMDAC_MPLL_COEFF, &clocks[0], &clock_rates[0]);
@@ -35,9 +35,9 @@ void s_miniport::switch_on_and_read_clocks()
 	read_clock(this, registers, NV_PRAMDAC_NVPLL_COEFF, &clocks[2], &clock_rates[2]);
 }
 
-// Claims the chip's instance memory from the kernel, clears it and divides it up: first the table of handles, then the states of the channels in the
-// queue, then the graphics engine's table of its channels. What is left goes to objects and to the states of the channels in the engine
-// (`next_instance`). Also keeps two settings of the memory controller for s_miniport::stop.
+// Claims the chip's instance memory from the kernel. Sets aside space for handles and the queue's channel states, clears the memory,
+// then reserves the graphics engine's channel table. What is left goes to objects and channel states in the engine (`next_instance`).
+// Also keeps two settings of the memory controller for s_miniport::stop.
 // @retail 0x401d96
 void s_miniport::claim_instance_memory()
 {

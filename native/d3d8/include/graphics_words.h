@@ -6,5 +6,5 @@
 #define __assume(condition) do { if (!(condition)) __builtin_unreachable(); } while (0)
 #endif
 
-// The faces of a cube. inlined.cpp only names this type before it uses it, which standard C++ allows for no enum.
+// The faces of a cube. The unscoped enum declaration in inlined.cpp needs a prior definition or a fixed underlying type.
 enum _D3DCUBEMAP_FACES { k_first_cube_face };

@@ -962,22 +962,22 @@ no_memory:
 _fft_make_joining_factors	endp
 	fill 4
 
-; Transforms both halves forward and joins them, for fft_forward_by_halves.
+; Computes the forward FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
 ; @asm 0x35d264 intel
 	blocks_l2 _fft_forward_halves, _fft_radix4_forward, _fft_forward_join_halves, 8
 	fill 14
 
-; Transforms both halves back and joins them, for fft_inverse_by_halves.
+; Computes the inverse FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
 ; @asm 0x35d3a4 intel
 	blocks_l2 _fft_inverse_halves, _fft_radix4_inverse, _fft_inverse_join_halves, 12
 	fill 14
 
-; Transforms 2048 elements and more forward, by halves.
+; Computes a forward FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
 ; @asm 0x35d4e4 intel
 	start_l2 _fft_forward_by_halves, _fft_forward_halves
 	fill 15
 
-; Transforms 2048 elements and more back, by halves.
+; Computes a inverse FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
 ; @asm 0x35d534 intel
 	start_l2 _fft_inverse_by_halves, _fft_inverse_halves
 	fill 15
@@ -1414,22 +1414,22 @@ no_memory:
 _fft_make_long_tables	endp
 	fill 10
 
-; Does one level of fft_forward_long, the vector seen as a matrix.
+; Computes a forward FFT by rows, then transforms four columns at a time in the work buffer.
 ; @asm 0x35db14 intel
 	blocks _fft_forward_matrix, _fft_radix4_forward, _fft_forward_halves, 8, 1
 	fill 15
 
-; Transforms a vector of order 11 and more forward.
+; Computes a forward FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
 ; @asm 0x35de04 intel
 	start_large _fft_forward_long, _fft_forward_by_halves, _fft_forward_matrix
 	fill 5
 
-; Does one level of fft_inverse_long, the vector seen as a matrix.
+; Computes a inverse FFT by rows, then transforms four columns at a time in the work buffer.
 ; @asm 0x35de74 intel
 	blocks _fft_inverse_matrix, _fft_radix4_inverse, _fft_inverse_halves, 12, 0
 	fill 15
 
-; Transforms a vector of order 11 and more back.
+; Computes a inverse FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
 ; @asm 0x35e164 intel
 	start_large _fft_inverse_long, _fft_inverse_by_halves, _fft_inverse_matrix
 	fill 5
@@ -1840,7 +1840,7 @@ _ippsFree@4	endp
 ; float *fft_make_real_factors(int order, const float *sine)
 ; Above order 3 they are in groups of 4 each, from k = 1 on. Returns 0 if there is no memory.
 ; Up to order 3 they are in pairs from k = 0 on, but nothing asks for these: ippsFFTInitAlloc_R_32f, the only caller, needs no factors there.
-; loop_three would not run even then, since it is for more than the 2 pairs that there are
+; loop_three needs at least four pairs. There are at most two for orders up to 3.
 ; @asm 0x35e764 intel
 	public _fft_make_real_factors
 _fft_make_real_factors	proc near

@@ -1,7 +1,7 @@
 // Finds the smallest or the largest element of a vector.
 //
-// The C version of src/xvoice/vector_extremes.asm. The count must be at least 1; for 0 the functions for float and short give the first
-// element all the same, as the original does, and those for double give 0.
+// The C version of src/xvoice/vector_extremes.asm. Pass a positive count to vector_extreme_float, vector_extreme_short and vector_extreme_double.
+// With zero count the first two give the first element and the last gives 0. The block search needs eight floats at a time.
 #include <stdint.h>
 #include <string.h>
 #include "signal.h"

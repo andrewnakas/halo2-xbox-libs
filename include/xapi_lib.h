@@ -100,9 +100,9 @@ typedef DWORD (WINAPI *thread_start)(void *);
 
 struct s_saved_d_drive                       // is after the header of the launch data, where the page has room (Pad)
 {
-	WORD valid;                              // 1 if the record is there
+	WORD valid;                              // bit 0 marks a saved mapping
 	WORD length;                             // bytes of the first of the two texts, with its 0
-	DWORD type;                              // of the launch data
+	DWORD type;                              // original launch type, even when the page says LDT_TITLE in place of LDT_NONE
 	char text[1];                            // 0x8: the target of drive D:, then the path of the program
 };
 CHECK_SIZE(s_saved_d_drive, 0xc);
@@ -196,7 +196,7 @@ CHECK_SIZE(s_segment_descriptor, 0x8);
 struct s_thread_notify                       // whoever wants to know when a thread begins or ends brings this record
 {
 	LIST_ENTRY entry;
-	void (WINAPI *routine)(BOOL create);
+	void (WINAPI *routine)(BOOL create);     // called under the list lock with TRUE at thread start and FALSE at exit
 };
 CHECK_SIZE(s_thread_notify, 0xc);
 
@@ -362,23 +362,23 @@ CHECK_SIZE(s_cache_partition, 0xc);
 
 struct s_cache_table                         // 0x200 bytes
 {
-	DWORD magic;
+	DWORD magic;                             // k_cache_table_magic
 	DWORD version;                           // k_cache_table_version
 	s_cache_partition entries[k_most_cache_partitions];   // 0x8, one for each partition
 	DWORD unknown_1f4;                       // nothing here uses it
-	DWORD end;                               // 0x1f8
+	DWORD end;                               // 0x1f8: k_cache_table_end
 	DWORD unknown_1fc;                       // nothing here uses it
 };
 CHECK_SIZE(s_cache_table, 0x200);
 
-struct s_time { DWORD low, high; };          // a time in two halves, so that it may begin at any multiple of 4 (FILETIME)
+struct s_time { DWORD low, high; };          // FILETIME in 100 ns units since 1601. Two halves allow 4-byte alignment
 CHECK_SIZE(s_time, 0x8);
 
 struct s_file_attributes                     // 0x24 bytes: what GetFileAttributesEx tells of a file (WIN32_FILE_ATTRIBUTE_DATA)
 {
 	DWORD attributes;
 	s_time created, accessed, written;       // 0x4
-	DWORD size_high, size;                   // 0x1c
+	DWORD size_high, size;                   // 0x1c: file length in bytes, high half first
 };
 CHECK_SIZE(s_file_attributes, 0x24);
 
@@ -405,7 +405,7 @@ extern "C"
 
 struct s_system_time                         // the parts of a time (SYSTEMTIME)
 {
-	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;
+	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;   // if year is 0, day picks the nth weekday (1 to 4, 5 for last)
 };
 CHECK_SIZE(s_system_time, 0x10);
 
@@ -416,7 +416,7 @@ struct s_time_zone                           // 0xac bytes
 	s_system_time standard_date;             // 0x44: when winter time begins, see RtlpCutoverTimeToSystemTime
 	LONG standard_bias;                      // 0x54: is added to `bias` in winter
 	WCHAR daylight_name[32];                 // 0x58
-	s_system_time daylight_date;             // 0x98: when summer time begins
+	s_system_time daylight_date;             // 0x98: when summer time begins, in local standard time. A zero month in either date disables both changes
 	LONG daylight_bias;                      // 0xa8: is added to `bias` in summer
 };
 CHECK_SIZE(s_time_zone, 0xac);
@@ -425,10 +425,10 @@ struct s_find_data                           // 0x140 bytes: a file that was fou
 {
 	DWORD attributes;
 	s_time created, accessed, written;       // 0x4
-	DWORD size_high, size;                   // 0x1c
+	DWORD size_high, size;                   // 0x1c: file length in bytes, high half first
 	DWORD reserved[2];
 	char name[MAX_PATH];                     // 0x2c
-	char short_name[14];                     // 0x130
+	char short_name[14];                     // 0x130: the search returns an empty string
 };
 CHECK_SIZE(s_find_data, 0x140);
 
@@ -438,7 +438,7 @@ struct s_find_content_data
 {
 	s_find_data file;
 	DWORD offering_low, offering_high;       // 0x140
-	DWORD kind_bits;                         // 0x148
+	DWORD kind_bits;                         // 0x148: all kinds from the file. One bit in common with the search mask suffices
 	char directory[MAX_PATH];               // 0x14c: its path, without a backslash at the end
 	WCHAR display_name[k_display_name_size];   // 0x250
 };

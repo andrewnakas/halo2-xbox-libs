@@ -25,7 +25,7 @@ void c_connections::delete_from_find(c_page *page)
 		own_find->delete_page(page);
 }
 
-// Enters a page in the same tables.
+// Adds the page to each available table, local first and shared second.
 // @retail 0x32f790
 void c_connections::insert_in_find(c_page *page)
 {

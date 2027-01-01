@@ -218,7 +218,7 @@ NTSTATUS wait_for(dword count, void *const *objects, bool all, const LARGE_INTEG
 	return g_thread->result;
 }
 
-// Waits as wait_for does. The interrupt level and the ways in which Windows can break off a wait do not count here.
+// Waits as wait_for does. The wait requires PASSIVE_LEVEL. The mode and alertable arguments are ignored.
 extern "C" NTSTATUS NTAPI KeWaitForMultipleObjects(ULONG count, PVOID objects[], WAIT_TYPE type, KWAIT_REASON, KPROCESSOR_MODE, BOOLEAN,
 	PLARGE_INTEGER limit, PKWAIT_BLOCK)
 {

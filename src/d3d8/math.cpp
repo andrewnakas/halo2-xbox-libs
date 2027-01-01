@@ -81,10 +81,10 @@ ASSEMBLY float __stdcall d3d_logarithm(float value)
 	}
 }
 
-extern float g_root_guess_a, g_root_guess_b;     // the two factors of the first step in the next function: 0.47 and 1.47
+extern float g_root_guess_a, g_root_guess_b;     // factors for the first refinement of the reciprocal square root
 
-// Returns about 1 / sqrt(value): a guess from the bits of the number, then two steps that make it better. The first one, guess * (1.47 - 0.47 * value
-// * guess * guess), is assembly because the compiler puts the same in C into another order.
+// Approximates the reciprocal square root with two refinements of an initial estimate. The first uses assembly to keep the compiler
+// from reordering the calculation.
 // @asm 0x3fcf80
 // @retail 0x3fcf80
 float __stdcall d3d_inverse_square_root(float value)
@@ -263,8 +263,8 @@ ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, con
 	result[place] = element;
 
 // Inverts a matrix. With `exact` the result is divided by the determinant, as exactly as d3d_inverse_square_root calculates. Without it only the sign
-// of the determinant counts, and the result is right up to a positive factor, which is enough for normals that the chip normalizes. Returns 0, or -1
-// if there is no inverse; `result` is not written then.
+// of the determinant counts, and the result is right up to a positive factor, which is enough for normals that the chip normalizes.
+// Returns 0 unless the computed determinant is zero. Then it returns 0xffffffff and leaves `result` alone.
 // @retail 0x3fd180
 dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exact)
 {
@@ -376,10 +376,10 @@ extern const float g_specular_offsets[k_specular_entries], g_specular_slopes[k_s
 #define k_entries_per_e 4.328084946f            // 3 / ln 2
 #define k_logarithm_of_64 4.158883095f          // to the base e
 
-// Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
-// below 1 by a formula. With them (x + offset) / (slope * x + offset + 1 - slope), or 0 where that is negative, is about x ^ power for x from
-// 0 to 1: for powers from 1.5 to 1,000 the difference is at most 0.04, for others it can be larger. The tables end at a power of about
-// 1,290, which is not checked.
+// Finds the chip's offset and slope for a specular highlight,
+// using a formula below power one and interpolation otherwise.
+// The chip approximates x raised to that power by (x + offset)
+// / (slope * x + offset + 1 - slope), clamped at zero.
 // @retail 0x3fd6b0
 void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {

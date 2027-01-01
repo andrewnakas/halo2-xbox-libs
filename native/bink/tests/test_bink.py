@@ -1,5 +1,5 @@
-"""The film decoder: made-up films (film_stream.py) are opened, decoded and copied to surfaces of all formats, as the game does it, and the sound is
-taken. The helper threads of the player take turns with it: such a turn is a call of the thread's function, see native/bink/program.c."""
+"""Compare Bink playback with the original. Follow copies from a film built by film_stream.py to play.
+The tests compare decoded pictures, surface copies, audio and system calls. Each helper thread runs one turn at a time."""
 import collections
 import struct
 
@@ -36,7 +36,7 @@ RAN_DRY = 0x5c                                     # s_track::ran_dry
 
 class Player:
     """The original player with what native/bink/program.c gives: the file, the clock, the time stamps, the helper threads, and an output that collects the
-    sound, or with ring_time one that also plays it."""
+    sound, or with ring_time one that simulates playback by counting bytes."""
 
     def __init__(self, o, data, ticks_each, seed, sound_room, settings):
         self.o, self.data, self.settings = o, data, settings
@@ -85,7 +85,7 @@ class Player:
     def tick_count(self, a):
         if self.settings.has_no_counter:
             self.ticks += self.ticks_each
-        return self.ticks // 1000
+        return self.ticks // MILLISECOND
 
     def answer_time_stamps(self):
         for address in instructions()['rdtsc']:
@@ -272,9 +272,11 @@ Settings = collections.namedtuple('Settings', 'start refusals memory has_no_coun
 def play(o, film, ticks_each, seed, sound_room, pitch, rows, flags, steps, settings):
     """What native/bink/program.c does with a case, with the original."""
     player = Player(o, film, ticks_each, seed, sound_room, settings)
-    name = o.allocate(len(film) + 4) if flags & IN_MEMORY else FILE if flags & IS_OPEN else o.place(b'film\0')      # as in the program: a word after the film
-    if flags & IN_MEMORY:                          # can be read
+    if flags & IN_MEMORY:
+        name = o.allocate(len(film) + 4)  # The player reads one more word after the film.
         o.write(name, film)
+    else:
+        name = FILE if flags & IS_OPEN else o.place(b'film\0')
     movies = [o.call(AT['movie_open'], name, flags, pops=8), 0]
     found, movie = [('the film is open', int(movies[0] != 0)), *player.take_sound()], movies[0]
     surface = o.place(b'\xcd' * (abs(pitch) * rows))
@@ -290,19 +292,16 @@ def play(o, film, ticks_each, seed, sound_room, pitch, rows, flags, steps, setti
             found.append(('picture', o.read(value('pictures', shown), size + value('color_width') * value('color_height') * 2)))
             found.append(('transparency', o.read(value('alphas', shown), size) if value('alphas') else b''))
             found.append(('mask', o.read(value('mask'), value('mask_size'))))
-        elif action == COPY:
+        elif action in (COPY, COPY_WHOLE):
             copy_flags, x, y, *part = parameters
-            found.append(('result of copying', o.call(AT['movie_copy_part'], movie, surface, pitch, rows, x, y, *part, copy_flags, pops=44)))
+            function, pops = ('movie_copy_part', 44) if action == COPY else ('movie_copy', 28)
+            found.append(('result of copying', o.call(AT[function], movie, surface, pitch, rows, x, y, *part, copy_flags, pops=pops)))
             found.append(('surface', o.read(surface, abs(pitch) * rows)))
         elif action == NEXT:
             o.call(AT['movie_next_frame'], movie, pops=4)
             found.append(('number of the frame', value('frame')))
         elif action == WAIT:
             found.append(('result of waiting', o.call(AT['movie_wait'], movie, pops=4)))
-        elif action == COPY_WHOLE:
-            copy_flags, x, y = parameters
-            found.append(('result of copying', o.call(AT['movie_copy'], movie, surface, pitch, rows, x, y, copy_flags, pops=28)))
-            found.append(('surface', o.read(surface, abs(pitch) * rows)))
         elif action == PAUSE:
             found.append(('result of a pause', o.call(AT['movie_pause'], movie, *parameters, pops=8)))
         elif action == TURN_SOUND_ON:
@@ -415,8 +414,8 @@ def copies(o, r, turn):
 
 @cases(24)
 def to_the_end(o, r, turn):
-    """Films as the game plays them: four speakers, the sound starts when the output is full, each picture waits until it is due, and the last one stays as
-    long as the others. In every second film the sound in the file comes too late, or the computer is too slow for some pictures or for all."""
+    """Films as the game plays them: four speakers. Sound starts when the output is full. Wait before each picture after the first and once after
+    the last. In every second film the sound in the file comes too late, or the computer is too slow for some pictures or for all."""
     trouble = ('none', 'late sound', 'none', 'slow for some pictures', 'none', 'too slow')[turn % 6]
     track = film_stream.Track(r, r.choice((22050, 44100)), r.choice((1, 2)), True, r.random() < 0.7, 0x20000, 0)
     film = new_film(o, r, r.choice('ih'), 48, 32, r.randrange(35, 60), 0, [track], r.choice(((30, 1), (2997, 100))),
@@ -436,7 +435,7 @@ def to_the_end(o, r, turn):
 
 @cases(144)
 def converters(o, r, turn):
-    """Each pixel format in each size, with colors and without, all blocks and only those that have changed. By the time stamps now one of
+    """Each pixel format at four sizes, with colors and without, all blocks or only those that have changed. By the time stamps now one of
     two ways is quicker, now the other."""
     surface, size, gray, still = SURFACES[turn % 9], (0, 3, 1, 4)[turn // 9 % 4], turn // 36 % 2, turn // 72
     wider, higher = SIZES[size]
@@ -457,7 +456,7 @@ WIDTHS = 8, 24, 160, 320, 640, 1280, 1920, 2560
 
 @cases(len(WIDTHS))
 def widths(o, r, turn):
-    """Films from one block of pixels to the widest pictures of their time. A film says how much of each kind of data a row of blocks has, and
+    """Films from one block wide to 2,560 pixels wide, all 16 pixels high. A film says how much of each kind of data a row of blocks has, and
     these numbers have more bits the wider its picture is."""
     film = new_film(o, r, 'i', WIDTHS[turn], 16, 3, film_stream.ALPHA, [])
     return run(o, f'{WIDTHS[turn]} pixels', film.packed(), 100, r.getrandbits(32), 0, 16, 1, film_stream.ALPHA | IN_MEMORY, steps_for(r, film, []))
@@ -475,8 +474,8 @@ def two_kinds(o, r, turn):
 
 @cases(24)
 def helper_threads(o, r, turn):
-    """Films that are read ahead, with sound that a helper thread hands over. Between two calls of the player each helper goes on for some rounds, and in every
-    second case it finds now and then that somebody else is at work. In others the sound runs dry, stops, or a second film is open, too."""
+    """Read ahead with or without a sound track and feeder. Give each helper up to two rounds before decoding a frame.
+    In every second case a helper may find somebody else at work. In others the sound runs dry, stops, or a second film is open, too."""
     tracks = [film_stream.Track(r, r.choice((11025, 22050)), 1, True, True, 40000, 0)] * (turn % 6 != 5)
     film = new_film(o, r, 'i', 80, 64, 14, 0, tracks, (3, 1))
     helpers, steps = (FEEDER, READER) if tracks and turn % 4 != 3 else (0,), []
@@ -490,7 +489,7 @@ def helper_threads(o, r, turn):
         if turn % 3 == 2 and frame in (2, 9):
             steps += [(OPEN, 0, 0), (HELPER, 0, 2), (CHOOSE, 1), (DECODE,), (NEXT,), (CHOOSE, 0), (HELPER, 0, 1), (CLOSE, 1)]
         steps += [(SET_BINS, 0, 1 + frame % 6), (SET_VOLUMES, frame % 2, 1 + frame % 6), (NEXT,)]
-    if turn % 3 == 2:                              # the first film goes, and the second one keeps both helpers, or only one of them
+    if turn % 3 == 2:                              # close the first film and try the first remaining helper, if any
         steps += [(OPEN, *((0, 0), (NO_READER, 0), (0, 1))[turn // 3 % 3]), (CLOSE, 0), (CHOOSE, 1), (HELPER, 0, 1), (DECODE,)]
     settings = Settings(wants_feeder=int(turn % 4 != 3), others=r.getrandbits(32) | 1 if turn % 2 else 0)
     return run(o, f'{len(film.packed())} bytes, {len(tracks)} tracks', film.packed(), 100, r.getrandbits(32), 0x3000, 16, 1, 0, steps, settings)
@@ -563,7 +562,7 @@ TRANSFORM = 0x371d60                               # rdft of Ooura's package, wh
 
 @cases(22)
 def transforms(o, r, turn):
-    """The Fourier transform of the sound, for all lengths up to that of the longest block. The decoder itself has none below 512."""
+    """The Fourier transform of the sound, for powers of two from 2 through 2,048. The decoder itself has none below 512."""
     count, sign = 2 << turn // 2, 1 - turn % 2 * 2
     data = struct.pack(f'<{count}f', *(r.uniform(-1000, 1000) for _ in range(count)))
     place, work, table = o.place(data), o.place(bytes(4 * 64)), o.place(bytes(4 * count + 4))

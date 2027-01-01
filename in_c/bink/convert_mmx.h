@@ -1,4 +1,4 @@
-// Fast picture converters for src/bink/convert.c. Each call converts two rows and advances the pointers it uses in g_place.
+// Fast picture converters for src/bink/convert.c. Each call converts two rows and updates g_place.
 // `fours` counts groups of four input pixels per row. Pass at least one group. The original eight-pixel loops require an even count.
 // Each pixel has its own brightness (Y). A two-by-two square shares one pair of color differences (U and V).
 // Y runs from black at 16 to white at 235. U and V are neutral at 128. See rgba5551_odd_mmx for its unusual alpha pointers.

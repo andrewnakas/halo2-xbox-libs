@@ -337,7 +337,6 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 					friends_forget_our_invitations(players[player].friends);
 					tell_friends_changed(this, player);
 				}
-				// send it
 				result = friends_send_message(reply, k_request_invite_answer, k_answer_room, friends_task, k_presence_server, 0);
 			}
 			else

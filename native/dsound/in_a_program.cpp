@@ -2,10 +2,10 @@
 // docs/NATIVE_GAME.md has a chapter on it. The made-up console of the folder console/ stands below the library, as it does below tune.cpp.
 //
 // The library belongs to a console on which one thing happens after the other. So a lock lets one thread of the program in at a time: begin with c_in_library.
-// The clock of the console goes on only while somebody takes sound out of the chip: take_sound, for the thread that feeds the sound card. Samples lie wherever
-// the program has them. The effects are a function of the program (echo), because the library has no code for them.
+// After an initial advance, take_sound moves the clock as it takes samples for the sound card. With 64 bits the samples need console memory.
+// The program supplies the effects in echo.
 //
-// The program says in words what it hears, and test_dsound.py has the same words.
+// The program says in words what it hears, and native/tests/sound_output.py has the same words.
 #pragma push_macro("long")        // the headers of the system need that of the compiler: see native/port.h
 #undef long
 #include <pthread.h>
@@ -278,7 +278,7 @@ int main()
 		kernel_pass_time(60 * 1000 * k_100ns_per_millisecond);
 	if (FAILED(DirectSoundCreate(0, &device, 0)))
 		give_up("there is no device");
-	// the library leaves room in each mix bin for the sounds that come together there, and so each is softer. Here only one plays at a time
+	// the library leaves room in each mix bin for the sounds that come together there, and so each is softer. Here the two streams play into separate bins
 	for (dword mixbin = 0; mixbin < k_mixbin_count; mixbin++)
 		IDirectSound_SetMixBinHeadroom(device, mixbin, 0);
 	g_taken = g_chip.frames;                      // the start has taken some time, too

@@ -153,8 +153,8 @@ HRESULT c_client::friends_take_list(s_friends_list *list, word count, dword vers
 		break; \
 	}
 
-// For friends_lists_run: takes a result in the reply that is for the user alone, not for the whole task. The user's list of messages is to be read
-// again, and unless that is all the result says, it becomes that of the user. A player whose user is no longer in the task is passed over.
+// For friends_lists_run. Marks the user's messages for another read. A result other than k_reply_fetch_messages replaces the user's
+// result unless it is already an error. A player whose user is no longer in the task is passed over.
 __forceinline void note_user_result(c_client *client, s_friends_task *task, const s_player *player, const s_lists_reply *reply)
 {
 	dword j;
@@ -397,7 +397,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 	default:
 		goto still_running;
 	}
-	// The ends: `finish` for a result that may be an error or not, `clean_up` for an error, `still_running` for a task that is to be called again.
+	// Both completion and failure go through `clean_up`. At `finish` any success means the task is still running.
 finish:
 	if (SUCCEEDED(result))
 		goto still_running;
@@ -463,7 +463,8 @@ HRESULT c_client::friends_make_task(s_friends_task **out, void *event, dword kin
 // `users` has to stay until the task ends: it reads the names of the players there, and enters what the server says about a user, unless that
 // one has an error already. Returns E_OUTOFMEMORY without memory; the lists that were made so far stay with the players. As in the original the
 // task itself is lost if there is no memory for its lists or for the request: it is cleaned up but not freed, and `*out` is 0, so that nobody
-// can close it.
+// can close it. If the task ends before it sets k_player_lists_fetched for a player, another attempt for that player clears the old
+// pointers before it allocates new lists.
 // @retail 0x3b839a
 HRESULT c_client::friends_lists_start(s_user *users, void *event, s_friends_task **out)
 {
@@ -596,7 +597,7 @@ HRESULT c_client::friends_change_players(const s_user *unused_old_users, s_user 
 					}
 					goto next;
 				}
-			// the others are gone: what they had is freed, and the message is made that friends_leave_run sends to the server
+			// for a departing player, free the lists and team data and prepare the message that friends_leave_run sends
 			if (old[i].messages != 0)
 			{
 				messages_free_list(i, old[i].messages);

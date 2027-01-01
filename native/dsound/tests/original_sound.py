@@ -1,6 +1,6 @@
-"""The original sound library in the emulator Unicorn. program.cpp and tune.cpp only know the public functions of the library, so here they are built
-around the original, with the same kernel (native/console); see native/tests/around_the_original.py. The made-up sound chip is even
-the same machine code on both sides: it runs outside of the emulator, which hands it each access to its registers and shares its memory."""
+"""The original sound library in the emulator Unicorn. The test builds program.cpp and tune.cpp around the original with the same kernel
+(native/console). See native/tests/around_the_original.py. Both sides build the same chip sources. The emulator shares memory with the host chip
+and passes register accesses to it."""
 import ctypes
 import functools
 import os
@@ -89,7 +89,7 @@ class WithSoundChip:
 
     def wait_for_chip(self):
         """In the copies of the sources each empty loop calls chip_wait in every round (native/build.py). The original has such loops, too: here the chip
-        goes on when one begins its second round."""
+        goes on at each return to the same loop head."""
         reader = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
         running = []                              # the loop that the original is in
 

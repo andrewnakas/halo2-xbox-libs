@@ -14,7 +14,7 @@
 //== atomic_compare_exchange
 	return __sync_val_compare_and_swap(address, expected, value);
 //== #define LOAD_CACHE_LINES
-// Loads each cache line of `size` bytes of memory; what `load` says of the way is left to the compiler.
+// When enabled, requests a prefetch at each cache-line step. The load argument is unused.
 #define LOAD_CACHE_LINES(address, size, load) \
 	if (g_heap_use_prefetch) \
 		for (; size > 0; size -= k_cache_line, address = (byte *)address + k_cache_line) \

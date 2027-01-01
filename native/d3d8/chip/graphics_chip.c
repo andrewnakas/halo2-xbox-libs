@@ -1,11 +1,11 @@
-// The made-up graphics chip: graphics_chip.h says how it is used. Begin with gpu_write, which gets what the library writes into the registers, and with run,
-// which reads the push buffer.
+// gpu_write handles register writes. Writing CHANNEL_PUT lets run_push_buffer read commands up to that address.
+// Follow step to execute and draw for the methods that need a reply. The chip logs commands without rendering pixels.
 #include <string.h>
 #include "graphics_chip.h"
 
 enum
 {
-	// registers of the whole chip and of its units
+	// Register offsets in bytes. See include/d3d8_miniport.h and include/d3d8_lib.h.
 	INTERRUPTS = 0x100, INTERRUPTS_ON = 0x140,
 	FIFO_INTERRUPTS = 0x2100, FIFO_HANDLES = 0x2210,
 	QUEUE_STATUS = 0x3214, RUNOUT_STATUS = 0x2400, QUEUE_PUT = 0x3240, QUEUE_GET = 0x3244,
@@ -31,8 +31,8 @@ enum
 // The interrupts of the units, each with its bit in INTERRUPTS.
 static const struct { uint32_t place, bit; } k_units[] = { { FIFO_INTERRUPTS, 0x100 }, { ENGINE_INTERRUPTS, 0x1000 }, { OVERLAY_INTERRUPTS, 0x10000 },
 	{ TIMER_INTERRUPTS, 0x100000 }, { DISPLAY_INTERRUPTS, 0x1000000 } };
-// What the first registers have when the power comes on: the kind of the chip, the size of the memory, the clocks.
-static const struct { uint32_t place, value; } k_at_first[] = { { 0x1800, 0x02a010de }, { 0x1808, 0xa1 }, { 0x10020c, 64 << 20 }, { 0x680500, 0x00011c01 },
+// Simulated startup values for PCI device and revision, 64 MB of memory and the NVPLL, MPLL and VPLL clock registers.
+static const struct { uint32_t place, value; } k_startup_registers[] = { { 0x1800, 0x02a010de }, { 0x1808, 0xa1 }, { 0x10020c, 64 << 20 }, { 0x680500, 0x00011c01 },
 	{ 0x680504, 0x0001c60d }, { 0x680508, 0x0001e304 } };
 
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
@@ -51,8 +51,8 @@ void gpu_start(s_gpu *gpu)
 	uint32_t i;
 
 	gpu->pictures = 1;
-	for (i = 0; i < COUNT(k_at_first); i++)
-		REGISTER(k_at_first[i].place) = k_at_first[i].value;
+	for (i = 0; i < COUNT(k_startup_registers); i++)
+		REGISTER(k_startup_registers[i].place) = k_startup_registers[i].value;
 }
 
 uint32_t gpu_size(void) { return sizeof(s_gpu); }
@@ -95,7 +95,7 @@ static uint32_t interrupts(s_gpu *gpu)
 	return bits;
 }
 
-static void run(s_gpu *gpu, uint32_t most);
+static void run_push_buffer(s_gpu *gpu, uint32_t word_limit);
 
 uint32_t gpu_interrupts(s_gpu *gpu) { return REGISTER(INTERRUPTS_ON) != 0 && interrupts(gpu) != 0; }
 
@@ -110,7 +110,7 @@ static void ask_for_processor(s_gpu *gpu)
 		gpu->interrupt();
 		gpu->running = before;
 		if (gpu->pace == 0)
-			run(gpu, 0);
+			run_push_buffer(gpu, 0);
 	}
 }
 
@@ -240,15 +240,15 @@ static void step(s_gpu *gpu, uint32_t word)
 
 static int is_idle(const s_gpu *gpu) { return gpu->get == gpu->put && gpu->left == 0; }
 
-// Reads on, at most so many dwords (0 = no limit), until all is read or something stops it.
-static void run(s_gpu *gpu, uint32_t most)
+// Read up to word_limit dwords. Zero lets the chip run until it catches up or has to wait.
+static void run_push_buffer(s_gpu *gpu, uint32_t word_limit)
 {
 	uint32_t count = 0;
 
 	if (gpu->running)                                             // the driver works for the chip just now
 		return;
 	gpu->running = 1;
-	while (!is_idle(gpu) && !gpu->stalled && !gpu->stopped && gpu->trouble == 0 && (most == 0 || count < most))
+	while (!is_idle(gpu) && !gpu->stalled && !gpu->stopped && gpu->trouble == 0 && (!word_limit || count < word_limit))
 	{
 		if (gpu->get == gpu->put)
 			give_up(gpu, "the push buffer ends within a command");
@@ -277,16 +277,16 @@ void gpu_retrace(s_gpu *gpu)
 	ask_for_processor(gpu);
 }
 
-// If the chip has nothing to do, or waits for the display itself, the display goes on too.
+// If the read pointer stays put, call the wait function or retrace on every second such look.
 void gpu_pass_time(s_gpu *gpu)
 {
-	uint32_t before = gpu->get;
+	uint32_t previous_get = gpu->get;
 
 	gpu->time += 1000;
 	if (gpu->running)
 		return;
-	run(gpu, gpu->pace);
-	if (gpu->get != before)
+	run_push_buffer(gpu, gpu->pace);
+	if (gpu->get != previous_get)
 		return;
 	if (gpu->wait != 0)
 		gpu->wait();
@@ -302,7 +302,7 @@ void gpu_finish(s_gpu *gpu)
 	{
 		get = gpu->get;
 		left = gpu->left;
-		run(gpu, 0);
+		run_push_buffer(gpu, 0);
 	}
 	while (!is_idle(gpu) && !gpu->stalled && !gpu->stopped && (gpu->get != get || gpu->left != left));
 }
@@ -346,7 +346,7 @@ uint32_t gpu_read(s_gpu *gpu, uint32_t place, uint32_t size)
 }
 
 // Puts a value into a register, which may be only a part of a dword.
-static void put(s_gpu *gpu, uint32_t place, uint32_t size, uint32_t value)
+static void write_register(s_gpu *gpu, uint32_t place, uint32_t size, uint32_t value)
 {
 	memcpy((uint8_t *)gpu->registers + place, &value, size);
 }
@@ -376,7 +376,7 @@ void gpu_write(s_gpu *gpu, uint32_t place, uint32_t size, uint32_t value)
 	case CHANNEL_PUT:
 		gpu->put = value;
 		if (place == CHANNEL_PUT)
-			run(gpu, gpu->pace);
+			run_push_buffer(gpu, gpu->pace);
 		return;
 	case WRITE_BUFFER:
 		value &= ~k_flush;                                        // is done at once
@@ -392,7 +392,7 @@ void gpu_write(s_gpu *gpu, uint32_t place, uint32_t size, uint32_t value)
 		}
 		break;
 	}
-	put(gpu, place, size, value);
+	write_register(gpu, place, size, value);
 	if (place == INTERRUPTS_ON && value != 0)
 		ask_for_processor(gpu);
 }

@@ -393,7 +393,7 @@ failed:
 	return 0;
 }
 
-// Starts a download with GET; see web_download_start.
+// Starts an HTTP GET, optionally requesting bytes from an offset if the file has not changed since the supplied time.
 // @retail 0x3b9856
 HRESULT c_client::web_download_get(const char *path, const char *headers, dword headers_size, const s_time *time, qword offset, s_web_request *request)
 {

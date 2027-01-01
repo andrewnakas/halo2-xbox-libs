@@ -15,11 +15,11 @@ typedef struct s_overlapped
 	union
 	{
 		size_t internal_high;                // 0x4: file: bytes that were moved
-		unsigned long flags;                 // socket: of the result: 0 or MSG_PARTIAL
+		unsigned long flags;                 // socket result, 0 or MSG_PARTIAL. An immediate stream read keeps the caller flags
 	};
 	union
 	{
-		unsigned long offset;                // 0x8: file: where in it the transfer begins
+		unsigned long offset;                // 0x8: file byte offset, low half
 		unsigned long bytes;                 // socket: how many have been received or sent
 	};
 	union
@@ -27,6 +27,6 @@ typedef struct s_overlapped
 		unsigned long offset_high;           // 0xc: file: the upper half of the offset
 		unsigned long status;                // socket: k_status_pending while it waits, then the result
 	};
-	void *event;                             // 0x10: is set at the end; 0 = none
+	void *event;                             // 0x10: set at completion, 0 for none. On files bit 0 suppresses the completion port notice
 } s_overlapped;
 CHECK_SIZE(s_overlapped, 0x14);

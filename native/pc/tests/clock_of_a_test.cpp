@@ -15,7 +15,7 @@ extern "C"
 	void __real_system_sleep(int64 time);
 	void __wrap_system_sleep(int64 time)
 	{
-		if (time <= 0)                                  // Windows takes a pause below 0 for one without an end
+		if (time <= 0)                                  // a negative delay can become a long unsigned wait on Windows
 			stop_with("the kernel wants to rest for no time, or for less", 0);
 		g_now += time;
 		if (time >= k_second)                           // so that a file that is written after a long time has another time on the disk of the PC, too

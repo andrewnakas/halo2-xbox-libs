@@ -5,7 +5,7 @@ from beside import Cases, cases
 
 @cases(1, program='gamepads')
 def gamepads(o, r, turn):
-    """The words of native/gamepads/program.cpp. They follow from what it does with the gamepads. The library takes 0.3 seconds to get to know a new one."""
+    """The words of native/gamepads/program.cpp. They follow from what it does with the gamepads. The first pad appears after ten 33 ms pictures."""
     return 'the program', b'', [('words', b'player 0 has a gamepad after 330 milliseconds\n'
                                           b'pressed: player 0, report 1, buttons 10 255, sticks 32767 -32768 100 -100\n'
                                           b'a second order at once is too early\n'

@@ -15,7 +15,7 @@ void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector
 	g_angles_function(mode, front, top, right, offset, distance, azimuth, elevation);
 }
 
-// Calls the chosen function for the volume that is left at a distance.
+
 // @retail 0x379dca
 void __stdcall sound_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count,
 	float distance, dword mute, long *volume)
@@ -23,7 +23,7 @@ void __stdcall sound_3d_distance_volume(float rolloff, float min_distance, float
 	g_distance_volume_function(rolloff, min_distance, max_distance, points, count, distance, mute, volume);
 }
 
-// Calls the chosen function for the volume that is left at an angle to a voice's cone.
+
 // @retail 0x379e01
 void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_volume, float angle, long *volume)
 {

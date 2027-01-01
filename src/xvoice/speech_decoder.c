@@ -80,7 +80,7 @@ HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out,
 			if (result < 0)
 				goto done;
 		}
-		// copies what there is
+
 		if (decoder->sample_read < decoder->sample_count)
 		{
 			if (count >= (dword)(decoder->sample_count - decoder->sample_read))
@@ -512,7 +512,7 @@ HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dwo
 		if (result != 0)
 			goto done;
 	}
-	// A new packet begins with its head; then all states go on to the next superframe
+	// A new packet begins with its head. The finished state has no case here.
 	switch (decoder->state)
 	{
 	case k_decoder_new_packet:

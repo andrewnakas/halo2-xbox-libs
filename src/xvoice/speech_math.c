@@ -7,7 +7,7 @@ double sqrt(double);
 double pow(double, double);
 #pragma intrinsic(fabs, cos, sqrt, pow)
 
-// Returns the magnitude of a number.
+
 // @retail 0x34b7dc
 double absolute(double value)
 {
@@ -21,7 +21,7 @@ double cosine(double value)
 	return cos(value);
 }
 
-// Returns pow(value, exponent) in double precision.
+
 // @retail 0x34b7ea
 double power(double value, double exponent)
 {
@@ -30,7 +30,7 @@ double power(double value, double exponent)
 	return result;
 }
 
-// Returns the square root of a number.
+
 // @retail 0x34b7f8
 double square_root(double value)
 {

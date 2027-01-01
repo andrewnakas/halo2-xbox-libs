@@ -29,7 +29,7 @@ enum
 	k_package_port = 7003,        // gives the parts of a packed file
 };
 
-// Sends a question to the port of a server, in one datagram, and waits for the answer. Returns its size, 0 if none has come after five seconds.
+// Sends a question to the port of a server, in one datagram, and waits for the answer. Returns its size or 0 on a receive error, including a five-second timeout.
 dword ask_server(word port, const void *question, dword size, void *answer, dword room);
 
 // ---- starting.cpp
@@ -42,15 +42,15 @@ void start_client();                                   // XOnlineStartup
 void stop_client();
 void note_digest(const char *what, const void *data, dword size);
 void make_data(byte *data, dword size);                // bytes without much order, DATA in runs_storage.py
-HRESULT run_task(void *task, void *event, dword most_seconds);      // until it has a result
+HRESULT run_task(void *task, void *event, dword most_seconds);      // until a nonzero result or the time limit
 void close_task(void *task);
 
-// The tasks that go on side by side, as in a game: `play` calls each of them once in a frame of 20 milliseconds, and notes when one has another result
-// than before. Without news of its own a task has the result 0, k_online_logged_on or k_online_idle; `news` is called when it says k_online_news.
+// The tasks that go on side by side, as in a game: `play` calls each of them once in a frame of 20 milliseconds, and notes a change to an error
+// or k_online_done. It calls `news` on k_online_news if a callback was supplied.
 void add_task(const char *name, void *task, void (*news)());
 void remove_task(void *task);
 void play(dword frames);
-HRESULT play_until_end(void *task);                    // plays until this task, one of these or another one, has ended; removes it. Returns its result
+HRESULT play_until_end(void *task);                    // removes the task first, then runs it until the result differs from 0 and k_online_news
 HRESULT finish(const char *what, HRESULT started, void *task_place);          // the same for the task of a request that was just started, with notes
 void close_request(void *task_place);                  // closes the task that is there, if there is one, and forgets it
 

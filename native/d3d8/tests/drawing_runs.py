@@ -20,7 +20,7 @@ run = runs_into(RUNS)                                  # its setup: see Graphics
 
 @run
 def programs(g):
-    """Vertex programs of all sizes, loaded to different places, and their constants, one by one, four at a time and many at once."""
+    """Vertex programs of 1 to 59 instructions, loaded to different places, and their constants, one by one, four at a time and many at once."""
     r = random.Random('programs')
     make_device(g)
     for turn in range(40):

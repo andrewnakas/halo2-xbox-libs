@@ -59,9 +59,9 @@ struct s_multibyte_data           // 0x220 bytes: a copy of the current code pag
 	int code_page;                // 0x4
 	int is_multibyte;             // 0x8
 	int locale;                   // 0xc
-	unsigned short case_info[k_shared_case_infos + 1];    // 0x10: the last one is not used
-	unsigned char kinds[k_characters + 1];                // 0x1c: of the characters -1..255
-	unsigned char cases[k_characters];                    // 0x11d
+	unsigned short case_info[k_shared_case_infos + 1];    // 0x10: first k_shared_case_infos words of g_code_page_case_info. The last slot is unused
+	unsigned char kinds[k_characters + 1];                // 0x1c: slot c + 1 holds the bits for character c, from -1 to 255
+	unsigned char cases[k_characters];                    // 0x11d: indexed directly by byte value
 };
 CHECK_SIZE(s_multibyte_data, 0x220);
 

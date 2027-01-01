@@ -82,10 +82,10 @@ short decoder_mode_bits(s_wmav_decoder *decoder, short mode)
 	return bits;
 }
 
-// Reads the line spectral frequencies of a whole superframe (joint_lsf) or of one frame, and puts them in order. The last
-// frame of a superframe is coded by itself, as the distance from the mean. The first two lie between the superframe before
-// and this last frame: `mixture` is what that gives (one frame after the other), and `correction`, which is subtracted, what
-// it misses (a pair for each frequency, one value for each of the two frames).
+// Reads the line spectral frequencies of a whole superframe (joint_lsf) or of one frame, and puts them
+// in order. A single frame or the last of a joint set is coded as the distance from the mean. In a joint
+// set the first two are predicted from the previous superframe and the last frame. From this prediction
+// (`mixture`, one frame after the other) the decoder subtracts `correction` (a pair for each frequency).
 // Returns k_wmav_need_data if bits are missing; k_wmav_fail for an order that is neither 10 nor 16, or for tables that do not
 // fit.
 // @retail 0x345625

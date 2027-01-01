@@ -1,15 +1,14 @@
-"""What the graphics chip is told, in words. METHODS says for each method of the chip's object for drawing what its values mean; the names are the public
-ones of nouveau and xemu, without their beginning NV097_. words_of turns an entry of the list (game.py) into lines."""
+"""Turn a graphics log entry into readable lines with words_of. METHODS lists the drawing commands and their arguments.
+The names follow nouveau and xemu with the NV097_ prefix removed."""
 import os
 import re
 import struct
 
 import entries
-from beside import VARIABLES
+from beside import ROOT, VARIABLES
 from graphics_console import SHARED
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
+# Method arguments use the chip's encodings. Many match OpenGL, including comparison functions 0x200 through 0x207.
 COMPARE = dict(enumerate(('never', 'if less', 'if equal', 'if less or equal', 'if greater', 'if not equal', 'if greater or equal', 'always')))
 CHOICES = {
     'yes': {0: 'no', 1: 'yes'},
@@ -130,8 +129,8 @@ READERS = {
     'stages': lambda value: f'{value & 15}' + (', factors for each' if value >> 12 & 1 else '') + (', from the first bit' if value >> 8 & 1 else ''),
     **{name: lambda value, choices=choices: choices.get(value, f'{value:#x}') for name, choices in CHOICES.items()}}
 
-# ---- the methods for drawing. In a line: the first method; how many values belong together; how often the block comes, and how many bytes after the last
-# one; the name; how the values are read; what they are. {} is the number of the block
+# Each row gives the first method in hex, values per block, block count, stride in bytes, name, reader and description.
+# table substitutes the zero-based block number for {}.
 
 METHODS = """
 0100 1 1 0    NO_OPERATION                 no_operation   for the driver
@@ -319,10 +318,10 @@ def table(text):
     """method -> (number of the block, how many values are left in it, name, reader, words)."""
     found = {}
     for line in text.strip().split('\n'):
-        first, size, times, step, name, reader, words = line.split(None, 6)
-        for block in range(int(times)):
+        first, size, count, stride, name, reader, words = line.split(None, 6)
+        for block in range(int(count)):
             for i in range(int(size)):
-                found[int(first, 16) + block * int(step) + 4 * i] = block, int(size) - i, name, READERS[reader], words.replace('{}', str(block))
+                found[int(first, 16) + block * int(stride) + 4 * i] = block, int(size) - i, name, READERS[reader], words.replace('{}', str(block))
     return found
 
 

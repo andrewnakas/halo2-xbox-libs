@@ -73,20 +73,19 @@ BUILDS['x86-64-windows-gcc'] = 'x86-64-windows', 'gcc'
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 OF_RANDOM_FAULTS = '--seed', '--count', '--fault'                 # options with a number, only for --random-faults
-FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
+FAULTS_AT_ONCE = 4                               # faults checked at once, even in a single library
 # The checks of clang for undefined behavior. The second option leaves out what the sources do on purpose and the options in build.py allow: a method that is
 # called without an object asks for that itself (null), numbers may stand at any address (alignment), a table has functions for several kinds of records
 # (function), and memcpy may get 0 for no bytes (nonnull-attribute)
 UNDEFINED = ['-fsanitize=undefined', '-fno-sanitize=null,alignment,function,nonnull-attribute']
-# The same together with the check of each access to memory. The program goes on after a fault, and a report names lines and all functions on the way there
+# Add AddressSanitizer. Ask it to continue after an error and save the stack for functions_at.
 BOTH_CHECKS = ['-fsanitize=address', '-fsanitize-recover=address', '-gline-tables-only', '-fno-omit-frame-pointer', *UNDEFINED]
 # The linker puts lists together out of variables of these libraries: with this option there are no gaps between them, and none of the variables is watched
 WITH_LISTS = 'xpp', 'voice', 'gamepads', 'title', 'pc', 'pc_steps', 'pc_runs'
 WITHOUT_GAPS = ['-mllvm', '-asan-globals=0']
 # In these libraries the checks have found faults that no other build shows. There the usual run has them, too, because they take less than ten seconds more
 ALWAYS_CHECKED = 'bink', 'libcmt', 'xpp', 'xvoice'
-# The builds that only run if somebody asks, as rows for --asked: the name of a row, the builds, and the options for the compilers. docs/NATIVE_TESTS.md says
-# what each is good for
+# Each --asked row names a group of builds and its compiler options. See docs/NATIVE_TESTS.md.
 ON_X86 = ['x86-32-clang', 'x86-32-gcc', 'x86-64-clang', 'x86-64-gcc']
 ASKED = [('other builds', ['x86-64-gcc', 'x86-64-windows-gcc', 'arm32-clang'], []), ('-O0', ON_X86, ['-O0']), ('-O3', ON_X86, ['-O3']),
          ('each calculation', ['x86-32-clang'], UNDEFINED), ('both checks', ['x86-64-clang'], BOTH_CHECKS)]
@@ -102,8 +101,7 @@ os.environ['RETAIL_XBE'] = EXECUTABLE           # the native programs take the v
 
 @functools.lru_cache(None)
 def wrong_executable():
-    """What is wrong with the file that should be the executable of the game, in the sentence that the programs say (native/values/executable_check.c), or an
-    empty string: also where no compiler can build that program."""
+    """Return the layout diagnostic, or an empty string on success or if neither compiler can run the check."""
     if build.missing('x86-32', 'clang') and build.missing('x86-32', 'gcc'):
         return ''
     check = os.path.join(os.path.dirname(build.build_to_compare_with('values')), 'executable_check')
@@ -121,8 +119,8 @@ def lacking(library):
     if not os.path.exists(EXECUTABLE):
         return (f'there is no file {NAMED}, which the variable RETAIL_XBE names' if NAMED
                 else 'the executable of the game is not there: set the variable RETAIL_XBE of the environment to the path of default.xbe from your own copy')
-    if wrong_executable():
-        return wrong_executable()
+    if problem := wrong_executable():
+        return problem
     # clang builds what helps the emulator: with floating point numbers, with chips, and a console around the original. zlib needs nothing of that
     for tool in [build.compiler_name('clang')] * (library != 'zlib') + ['lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
@@ -192,7 +190,7 @@ def what_stops(flags, chosen, words, others):
 
 
 def told(library, part, count, results):
-    """What there is to say about a part, as lines."""
+    """Format one group. List exact matches together and give each other result a separate line."""
     unit = tests_of(library).TESTS.unit
     equal = [name for name, (good, said) in results.items() if good and not said and name != 'original']
     lines = [f'{library + "." + part:36} {count:5} {unit:18} ' + ('equal: ' + ', '.join(equal) if equal else '')]
@@ -200,21 +198,20 @@ def told(library, part, count, results):
 
 
 def is_extra(library, name):
-    """Whether this build only runs if --on asks for it, so that the usual run stays as fast as it is: those of gcc with 64 bits, and on an ARM with 32 what has
-    its memory at the addresses of the console, the libraries that run on native/system and the title."""
+    """Return whether this target needs --on or --asked."""
     row = build.LIBRARIES[library]
     return name in ('x86-64-gcc', 'x86-64-windows-gcc') or name == 'arm32-clang' and bool(row.on_system or row.symbols)
 
 
 def builds_of(library, wanted, left_out=()):
-    """The builds of a library that shall run: those that were asked for, otherwise all that it is made for, but none of left_out and no extra ones."""
+    """Honor explicit targets. Otherwise omit unavailable Windows builds, extra builds and unsupported targets."""
     return [name for name in BUILDS if name in wanted or not wanted and name not in left_out and not is_extra(library, name)
             and not build.not_made_for(library, BUILDS[name][0])]
 
 
 def run_library(pool, compilers, library, parts, builds, options, with_original=True):
-    """Builds one library and runs its tests. Returns lines to print, how many cases or entries were compared, and what is not good. with_original: whether the
-    original runs beside it again, if it has to; a library that only computes always has its results."""
+    """Build each requested target. Return the report lines, number of cases or entries, and failures.
+    A second build can reuse the original answers cached by Cases.run."""
     lines, failed, programs, count = [], [], {}, 0
     reason = lacking(library)
     if reason:
@@ -235,24 +232,36 @@ def run_library(pool, compilers, library, parts, builds, options, with_original=
                 build.build_to_compare_with(other, pool=compilers)
         except RuntimeError as error:
             failed.append(str(error))
-    for part, size, results in tests.TESTS.run(pool, parts, programs, with_original and not reason) if programs else ():
+    if not programs:
+        return lines, count, failed
+    pending = set(parts)
+    if len(pending) != len(parts):
+        failed.append(f'{library} selected a run twice')
+    for part, size, results in tests.TESTS.run(pool, parts, programs, with_original and not reason):
+        if part not in pending:
+            lines.append(f'{library}.{part} DIFFERS: unexpected or repeated run')
+            failed.append(f'{library}.{part} was unexpected or repeated')
+            continue
+        pending.remove(part)
+        if not results:
+            results = {'test': (False, 'no build reported a result')}
         lines += told(library, part, size, results)
         failed += [f'{library}.{part}, {name}' for name, (good, _) in results.items() if not good]
         count += size
+    for part in sorted(pending):
+        lines.append(f'{library}.{part}: NOT RUN, no result')
+        failed.append(f'{library}.{part} did not run')
     return lines, count, failed
 
 
 def listen_to_checks(folder):
-    """Has the checks of the compilers (-fsanitize) write what they find into files in this folder: the tests do not show what a program prints. They must not
-    start a program of their own for the names of functions, because the threads of a console have too little room for that. And the program goes on afterwards,
-    as far as it was built for that (-fsanitize-recover)."""
+    """Save sanitizer reports for later. Console thread stacks are too small to launch the symbolizer."""
     for variable in ('UBSAN_OPTIONS', 'ASAN_OPTIONS'):
         os.environ[variable] = f'{os.environ.get(variable, "")}:symbolize=0:halt_on_error=0:exitcode=0:log_path={folder}/found'.strip(':')
 
 
 def functions_at(program, places):
-    """The functions of a program at these places, the innermost first, as (its name, its file and the line). A place is what a report has behind the name of
-    the program. A function that was put into another one stands there with it."""
+    """Map offsets to (function, source location), innermost first, including inlined calls."""
     said = subprocess.run(['addr2line', '-i', '-f', '-C', '-e', program, *places], capture_output=True, text=True).stdout.splitlines()
     copies = os.path.join('build', 'native', 'sources', '')
     for name, file in zip(said[::2], said[1::2]):
@@ -261,8 +270,7 @@ def functions_at(program, places):
 
 
 def places_in(report):
-    """What a report of the address sanitizer names, in a line each: the kind, and the first function of a library on the way there. Memory that was lost
-    has the functions that took it."""
+    """Report the first library frame for each sanitizer error or allocation site."""
     kinds = r'(ERROR: AddressSanitizer: \S+|(?:Direct|Indirect) leak)(.*?)(?=ERROR: |Direct leak|Indirect leak|SUMMARY: |\Z)'
     for what, frames in re.findall(kinds, report, re.S):
         found = re.findall(r'#\d+ 0x[0-9a-f]+ +\((.+?)\+(0x[0-9a-f]+)\)', frames)
@@ -273,8 +281,7 @@ def places_in(report):
 
 
 def what_checks_found(folder):
-    """What the checks have found: a dictionary from the line that names a place to the number of programs that have been there. What stands in
-    native/tests/known_findings.py, with the reason why it stays, is left out."""
+    """Count programs per diagnostic, excluding reports explained in native/tests/known_findings.py."""
     import known_findings
     count = collections.Counter()
     for name in os.listdir(folder):
@@ -300,8 +307,7 @@ def set_aside(program, library, number):
 def search_faults(pool, chosen):
     """Builds each library with each of its faults and runs its tests. Returns the exit code: 0 if each fault is found that this computer can build."""
     def finders(library, parts, program, processor):
-        """The parts that find the fault in this program. processor: for which it is built if that matters; then it has the name of that build, because the
-        results of some builds may differ in more than those of others."""
+        """Return groups that detect the fault. Use the target name to select its rounding limits."""
         name = next(name for name, of in BUILDS.items() if of == (processor[0], 'clang')) if processor else 'faulty'
         runner = build.PROCESSORS[processor[0]][2] if processor else []
         tests, programs = tests_of(library), {name: (program, runner)}
@@ -335,8 +341,7 @@ def compare_in_c():
 
 
 def show_reach(chosen, marks):
-    """Says for each folder of src/ that these libraries come from how many of its functions have run in the original, how many are listed as not reached, and
-    names the others. marks: what the emulators have written, see Reach in in_c/tests/original.py. Returns those that are listed and have run."""
+    """Print coverage by source folder. Return functions marked unreachable that ran anyway."""
     import not_reached
     import original
     wrong, folders = [], dict.fromkeys(build.LIBRARIES[library].folder or library for library in chosen if build.LIBRARIES[library].sources)
@@ -399,8 +404,7 @@ def rows_of(library):
 
 
 def run_rows(pool, compilers, library, parts):
-    """Runs a library in all rows of ASKED, one after the other, and prints a line for each as soon as it is done. Returns what run_library does, but no
-    lines."""
+    """Print each requested build group as it finishes. Return the total count and failures with no pending lines."""
     count, failed = 0, []
     for name, builds, options in rows_of(library):
         start = time.time()
@@ -412,8 +416,7 @@ def run_rows(pool, compilers, library, parts):
 
 
 def compare(pool, chosen, builds, options, asked=False):
-    """Builds and runs all that was chosen, and prints what each part comes to. Returns how much was compared, by its unit, and what is not good. asked: with
-    all rows of ASKED."""
+    """Print results in library order unless --asked prints each group as it finishes. Return totals by unit and a list of failures."""
     count, failed = {}, []
     wrong_executable()                                # it is asked here first, because the threads below ask at the same time
     left_out = [] if builds or asked else [name for name in WINDOWS if build.missing(*BUILDS[name])]
@@ -438,7 +441,21 @@ def compare(pool, chosen, builds, options, asked=False):
     return count, failed
 
 
+def show_run(chosen, words, options):
+    """Print one named run. On an ambiguous or missing name, list the matching runs that support --show."""
+    runs = [(library, part) for library, parts in chosen.items() for part in parts
+            if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
+    if len(runs) != 1:
+        named = [f'{library}.{part}' for library, parts in chosen.items() for part in parts if words and hasattr(tests_of(library).TESTS, 'show')]
+        sys.exit('--show takes the whole name of one run, of a library that has such runs'
+                 + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs
+                    else f'. With {" or ".join(words)} there are: {", ".join(named)}.' if named else '.'))
+    library, part = runs[0]
+    return 0 if tests_of(library).TESTS.show(part, build.build(library, options=options)) else 1
+
+
 def main(words):
+    """Choose the game-free checks before loading tests that read the executable."""
     options = [word.split('=', 1)[1] for word in words if word.startswith('--option=')]
     words = [word for word in words if not word.startswith('--option=')]
     builds = [words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] == '--on']
@@ -466,21 +483,18 @@ def main(words):
         import without_the_game
         return without_the_game.run(words, builds)
     chosen = chosen_parts(words)
-    reason = what_stops(flags, chosen, words, builds + options)
-    if reason:
+    if reason := what_stops(flags, chosen, words, builds + options):
         sys.exit(reason)
     if '--random-faults' in flags:
         import random_faults
         return 0 if all([random_faults.search(library, *faults) for library in dict.fromkeys(words)]) else 1
     if '--show' in flags:
-        runs = [(library, part) for library, parts in chosen.items() for part in parts
-                if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
-        if len(runs) != 1:
-            named = [f'{library}.{part}' for library, parts in chosen.items() for part in parts if words and hasattr(tests_of(library).TESTS, 'show')]
-            sys.exit('--show takes the whole name of one run, of a library that has such runs'
-                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs
-                        else f'. With {" or ".join(words)} there are: {", ".join(named)}.' if named else '.'))
-        return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
+        return show_run(chosen, words, options)
+    return run_comparisons(chosen, flags, builds, options)
+
+
+def run_comparisons(chosen, flags, builds, options):
+    """Start workers before the compiler threads. Collect coverage and compiler diagnostics after the comparisons."""
     os.makedirs(build.OUT, exist_ok=True)
     if '--reach' in flags:
         import original

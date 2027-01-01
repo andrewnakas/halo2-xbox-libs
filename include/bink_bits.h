@@ -10,8 +10,8 @@ typedef struct s_bits
 {
 	u32 bits;                      // 0x0: what was read but not used, the next bit lowest
 	const u32 *from;               // 0x4: the next word
-	u32 left;                      // 0x8: how many bits of `bits` are left
-	const u32 *start;              // 0xc: the first word
+	u32 left;                      // 0x8: how many bits of `bits` are left, 0 to 31
+	const u32 *start;              // 0xc: the first word. The sound decoder counts bytes up to `from`, including a partly used word
 } s_bits;
 CHECK_SIZE(s_bits, 0x10);
 

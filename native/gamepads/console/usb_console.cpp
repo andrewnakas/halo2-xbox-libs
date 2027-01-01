@@ -141,7 +141,7 @@ extern "C"
 
 	void *__stdcall XMemAlloc(unsigned long size, unsigned long) { return ExAllocatePoolWithTag(size, k_program_tag); }
 	void __stdcall XMemFree(void *memory, unsigned long) { ExFreePool(memory); }
-	void __stdcall XAutoPowerDownResetTimer() {}       // somebody plays, so the console does not switch itself off: a PC does not do so anyway
+	void __stdcall XAutoPowerDownResetTimer() {}       // the simulation has no automatic shutdown timer
 }
 
 // The library cuts some memory into pieces itself. Its tests ask here what is in them (`asked` in native/build.py), a program does not need to.

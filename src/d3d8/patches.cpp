@@ -47,9 +47,9 @@ void __stdcall d3d_run_patches(s_patch *patch)
 	while ((dword)(next + 1) > 1);      // neither 0 nor -1
 }
 
-// Prints a text for the debugger, with numbers and other texts put in as by printf. As in the original a text of 260 characters or more is cut to
-// 260 and has no 0 at its end then, so that the debugger prints on until it finds one after the buffer; and a percent sign in the finished text is
-// taken for a format once more.
+// Formats a debugger message in 260
+// bytes and passes the result to
+// the debugger as a format string.
 // @retail 0x403320
 void __cdecl d3d_debug_print(const char *format, ...)
 {

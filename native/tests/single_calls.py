@@ -172,7 +172,7 @@ def value_of(text):
 
 @functools.lru_cache(None)
 def texts_by_address():
-    """The source of each function, by its address in the original."""
+    """Text from each @retail address to the next marker or the end of the file."""
     found = {}
     for path in glob.glob(os.path.join(ROOT, 'src', '*', '*.c*')):
         with open(path, encoding='utf-8') as file:
@@ -207,8 +207,8 @@ def ranges_of(make):
 
 
 def at_the_borders(r, make, address, times):
-    """Yields arguments in which one number, by itself or in an array of floats, is one of borders_of, or lies just beside it. It stays between the numbers that
-    the function gets otherwise, so that all arguments still fit each other."""
+    """Choose a boundary in the sampled range. Clamp integers to that range. A float may vary by one percent from the boundary.
+    In an array, set one or more elements to the boundary itself."""
     ranges = ranges_of(make)
     choices = [(place, border) for place, (low, high) in ranges.items() for border in borders_of(address) if low <= border <= high]
     for _ in range(times if choices else 0):

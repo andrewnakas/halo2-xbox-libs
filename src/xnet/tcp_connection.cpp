@@ -101,7 +101,7 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 				tcp_break(socket, NET_ERROR(WSAECONNRESET));
 				return;
 			}
-			if (flags & k_tcp_syn)    // a new SYN: the other side has lost the connection. An old one is left out
+			if (flags & k_tcp_syn)    // an in-window SYN breaks the connection. A SYN clipped off the front is ignored
 			{
 				if (sequence != first)
 					return;
@@ -389,7 +389,7 @@ void c_stack::tcp_connected(s_socket *socket, const s_tcp_fields *tcp)
 
 // Takes a SYN for a listening socket: makes a socket for the connection and answers. False only if the options are damaged: then
 // the caller sends a reset. If there is no room for one more connection or no memory, the result is true, too, but the SYN is
-// left without an answer, and the other side will repeat it.
+// left without an answer. The other side may try again.
 // @retail 0x3deee1
 long c_stack::tcp_accept(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword options_size)
 {
@@ -495,7 +495,7 @@ __forceinline long send_last(c_stack *stack, s_socket *socket, byte next_state)
 }
 
 // Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If the direction to
-// receive is closed while there is data that was not read yet, the whole connection is broken, and unless `quiet` is set that is
+// receive is closed with unread bytes before the first gap, the whole connection is broken, and unless `quiet` is set that is
 // an error. Returns 0 or a status; without memory for the FIN the direction to send stays open.
 // @retail 0x3de405
 long c_stack::tcp_shutdown(s_socket *socket, long how, long quiet)
@@ -553,7 +553,7 @@ long c_stack::tcp_send_fin(s_socket *socket)
 }
 
 // Takes a FIN: the other side has nothing more to send. Ends a waiting receive request and goes to the next state. If data in
-// front of the FIN is still missing, it is ignored; the other side will repeat it.
+// front of the FIN is still missing, the FIN is ignored until the other side sends it again.
 // @retail 0x3ddca2
 void c_stack::tcp_receive_fin(s_socket *socket, dword sequence)
 {

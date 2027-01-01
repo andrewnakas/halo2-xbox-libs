@@ -9,4 +9,4 @@ bool sound_start();
 void sound_step(dword hertz);     // plays this note from now on, 0 = none. To be called again and again: the library has no thread of its own
 void sound_end();
 void loudspeaker_start();         // from now on the sound device of the PC plays what the kernel hands to sound_goes_out (pc.h)
-void loudspeaker_end();           // comes back when all has been heard
+void loudspeaker_end();           // waits for queued audio to finish

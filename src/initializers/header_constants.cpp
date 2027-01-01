@@ -1,6 +1,6 @@
-// Sets constants of the game that the executable has more than once, because a header defines them for each source that includes it or
-// because several sources define the same: the octree of the placements, turns in radians, the delay of sound, the golden ratio. Those of
-// the field of view are in field_of_view.cpp.
+// Sets constants of the game that the executable has more than once. These include the octree of the placements, turns in radians,
+// the delay of sound and the golden ratio.
+// Those of the field of view are in field_of_view.cpp.
 // A copy that the game reads has a name that says what for. The other copies have a number, and nothing outside of this file reads them;
 // nor does anything read the quarter of a turn and the corners of the icosahedron.
 // Begin with set_placement_octree_leaf_radius: in the octree the game reads two constants of copy 3.
@@ -47,14 +47,14 @@ void set_octree_leaf_scale_1()
 	g_octree_leaf_scale_1 = k_octree_leaf_scale;
 }
 
-// Sets copy 1 of half the diagonal of a leaf's face.
+// Stores copy 1 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x376370
 void set_octree_leaf_half_face_diagonal_1()
 {
 	g_octree_leaf_half_face_diagonal_1 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_1);
 }
 
-// Sets copy 1 of the search radius.
+// Stores copy 1 of half the width of the octree search cube in world units.
 // @retail 0x376390
 void set_octree_search_radius_1()
 {
@@ -75,14 +75,14 @@ void set_octree_leaf_scale_2()
 	g_octree_leaf_scale_2 = k_octree_leaf_scale;
 }
 
-// Sets copy 2 of half the diagonal of a leaf's face.
+// Stores copy 2 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x3764a0
 void set_octree_leaf_half_face_diagonal_2()
 {
 	g_octree_leaf_half_face_diagonal_2 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_2);
 }
 
-// Sets copy 2 of the search radius.
+// Stores copy 2 of half the width of the octree search cube in world units.
 // @retail 0x3764c0
 void set_octree_search_radius_2()
 {
@@ -103,7 +103,7 @@ void set_octree_leaf_scale_3()
 	g_octree_leaf_scale_3 = k_octree_leaf_scale;
 }
 
-// Sets copy 3 of half the diagonal of a leaf's face.
+// Stores copy 3 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x376590
 void set_octree_leaf_half_face_diagonal_3()
 {
@@ -131,14 +131,14 @@ void set_octree_leaf_scale_4()
 	g_octree_leaf_scale_4 = k_octree_leaf_scale;
 }
 
-// Sets copy 4 of half the diagonal of a leaf's face.
+// Stores copy 4 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x376670
 void set_octree_leaf_half_face_diagonal_4()
 {
 	g_octree_leaf_half_face_diagonal_4 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_4);
 }
 
-// Sets copy 4 of the search radius.
+// Stores copy 4 of half the width of the octree search cube in world units.
 // @retail 0x376690
 void set_octree_search_radius_4()
 {
@@ -159,7 +159,7 @@ void set_octree_leaf_scale_5()
 	g_octree_leaf_scale_5 = k_octree_leaf_scale;
 }
 
-// Sets copy 5 of half the diagonal of a leaf's face.
+// Stores copy 5 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x3766f0
 void set_octree_leaf_half_face_diagonal_5()
 {
@@ -180,14 +180,14 @@ void set_octree_leaf_scale_6()
 	g_octree_leaf_scale_6 = k_octree_leaf_scale;
 }
 
-// Sets copy 6 of half the diagonal of a leaf's face.
+// Stores copy 6 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x376960
 void set_octree_leaf_half_face_diagonal_6()
 {
 	g_octree_leaf_half_face_diagonal_6 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_6);
 }
 
-// Sets copy 6 of the search radius.
+// Stores copy 6 of half the width of the octree search cube in world units.
 // @retail 0x376980
 void set_octree_search_radius_6()
 {
@@ -208,14 +208,14 @@ void set_octree_leaf_scale_7()
 	g_octree_leaf_scale_7 = k_octree_leaf_scale;
 }
 
-// Sets copy 7 of half the diagonal of a leaf's face.
+// Stores copy 7 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x376fd0
 void set_octree_leaf_half_face_diagonal_7()
 {
 	g_octree_leaf_half_face_diagonal_7 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_7);
 }
 
-// Sets copy 7 of the search radius.
+// Stores copy 7 of half the width of the octree search cube in world units.
 // @retail 0x376ff0
 void set_octree_search_radius_7()
 {
@@ -236,14 +236,14 @@ void set_octree_leaf_scale_8()
 	g_octree_leaf_scale_8 = k_octree_leaf_scale;
 }
 
-// Sets copy 8 of half the diagonal of a leaf's face.
+// Stores copy 8 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x377190
 void set_octree_leaf_half_face_diagonal_8()
 {
 	g_octree_leaf_half_face_diagonal_8 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_8);
 }
 
-// Sets copy 8 of the search radius.
+// Stores copy 8 of half the width of the octree search cube in world units.
 // @retail 0x3771b0
 void set_octree_search_radius_8()
 {
@@ -264,14 +264,14 @@ void set_octree_leaf_scale_9()
 	g_octree_leaf_scale_9 = k_octree_leaf_scale;
 }
 
-// Sets copy 9 of half the diagonal of a leaf's face.
+// Stores copy 9 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x377630
 void set_octree_leaf_half_face_diagonal_9()
 {
 	g_octree_leaf_half_face_diagonal_9 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_9);
 }
 
-// Sets copy 9 of the search radius.
+// Stores copy 9 of half the width of the octree search cube in world units.
 // @retail 0x377650
 void set_octree_search_radius_9()
 {
@@ -292,14 +292,14 @@ void set_octree_leaf_scale_10()
 	g_octree_leaf_scale_10 = k_octree_leaf_scale;
 }
 
-// Sets copy 10 of half the diagonal of a leaf's face.
+// Stores copy 10 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x378760
 void set_octree_leaf_half_face_diagonal_10()
 {
 	g_octree_leaf_half_face_diagonal_10 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_10);
 }
 
-// Sets copy 10 of the search radius.
+// Stores copy 10 of half the width of the octree search cube in world units.
 // @retail 0x378780
 void set_octree_search_radius_10()
 {
@@ -320,14 +320,14 @@ void set_octree_leaf_scale_11()
 	g_octree_leaf_scale_11 = k_octree_leaf_scale;
 }
 
-// Sets copy 11 of half the diagonal of a leaf's face.
+// Stores copy 11 of the distance from the center of a leaf face to a corner in world units.
 // @retail 0x378840
 void set_octree_leaf_half_face_diagonal_11()
 {
 	g_octree_leaf_half_face_diagonal_11 = HALF_FACE_DIAGONAL(g_octree_leaf_radius_11);
 }
 
-// Sets copy 11 of the search radius.
+// Stores copy 11 of half the width of the octree search cube in world units.
 // @retail 0x378860
 void set_octree_search_radius_11()
 {
@@ -378,14 +378,14 @@ void set_vector_full_turn_radians()
 	g_vector_full_turn_radians = k_full_turn_radians;
 }
 
-// Sets copy 4 of a full turn.
+// Stores copy 4 of a full turn in radians.
 // @retail 0x3772b0
 void set_full_turn_4()
 {
 	g_full_turn_4 = k_full_turn_radians;
 }
 
-// Sets copy 3 of half a turn.
+// Stores copy 3 of half a turn in radians.
 // @retail 0x377290
 void set_half_turn_3()
 {
@@ -399,28 +399,28 @@ void set_quarter_turn()
 	g_quarter_turn = k_pi / 2.0f;
 }
 
-// Sets copy 5 of a full turn.
+// Stores copy 5 of a full turn in radians.
 // @retail 0x377572
 void set_full_turn_5()
 {
 	g_full_turn_5 = k_full_turn_radians;
 }
 
-// Sets copy 4 of half a turn.
+// Stores copy 4 of half a turn in radians.
 // @retail 0x377561
 void set_half_turn_4()
 {
 	g_half_turn_4 = k_pi;
 }
 
-// Sets copy 6 of a full turn.
+// Stores copy 6 of a full turn in radians.
 // @retail 0x377810
 void set_full_turn_6()
 {
 	g_full_turn_6 = k_full_turn_radians;
 }
 
-// Sets copy 5 of half a turn.
+// Stores copy 5 of half a turn in radians.
 // @retail 0x3777f0
 void set_half_turn_5()
 {
@@ -450,35 +450,35 @@ void set_sound_delay_per_unit()
 	g_sound_delay_per_unit = k_sound_delay_per_unit;
 }
 
-// Sets copy 2 of the delay of sound.
+// Stores copy 2 of the sound travel time in milliseconds per world unit.
 // @retail 0x377890
 void set_sound_delay_per_unit_2()
 {
 	g_sound_delay_per_unit_2 = k_sound_delay_per_unit;
 }
 
-// Sets copy 3 of the delay of sound.
+// Stores copy 3 of the sound travel time in milliseconds per world unit.
 // @retail 0x377f10
 void set_sound_delay_per_unit_3()
 {
 	g_sound_delay_per_unit_3 = k_sound_delay_per_unit;
 }
 
-// Sets copy 4 of the delay of sound.
+// Stores copy 4 of the sound travel time in milliseconds per world unit.
 // @retail 0x377f90
 void set_sound_delay_per_unit_4()
 {
 	g_sound_delay_per_unit_4 = k_sound_delay_per_unit;
 }
 
-// Sets copy 5 of the delay of sound.
+// Stores copy 5 of the sound travel time in milliseconds per world unit.
 // @retail 0x377fb0
 void set_sound_delay_per_unit_5()
 {
 	g_sound_delay_per_unit_5 = k_sound_delay_per_unit;
 }
 
-// Sets copy 6 of the delay of sound.
+// Stores copy 6 of the sound travel time in milliseconds per world unit.
 // @retail 0x377fd0
 void set_sound_delay_per_unit_6()
 {
@@ -497,28 +497,28 @@ extern s_point g_icosahedron_corners[12];
 // Sets one corner of g_icosahedron_corners.
 #define SET_CORNER(i, a, b, c) g_icosahedron_corners[i].x = a; g_icosahedron_corners[i].y = b; g_icosahedron_corners[i].z = c;
 
-// Sets copy 1 of the golden ratio.
+// Stores (1 + sqrt(5)) / 2 as the first golden ratio constant.
 // @retail 0x3784e0
 void set_golden_ratio_1()
 {
 	g_golden_ratio_1 = k_golden_ratio;
 }
 
-// Sets a second constant to the value of the first. set_golden_ratio_1 has run by then: it is in front of this in g_cpp_initializers.
+// Copies the first golden ratio constant after set_golden_ratio_1 initializes it.
 // @retail 0x3784c0
 void set_golden_ratio_1_again()
 {
 	g_golden_ratio_1_again = g_golden_ratio_1;
 }
 
-// Sets copy 2 of the golden ratio.
+// Stores (1 + sqrt(5)) / 2 as the second golden ratio constant.
 // @retail 0x378a80
 void set_golden_ratio_2()
 {
 	g_golden_ratio_2 = k_golden_ratio;
 }
 
-// Sets a second constant to the value of the first. Here too, set_golden_ratio_2 has run by then.
+// Copies the second golden ratio constant after set_golden_ratio_2 initializes it.
 // @retail 0x378910
 void set_golden_ratio_2_again()
 {

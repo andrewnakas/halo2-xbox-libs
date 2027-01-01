@@ -74,7 +74,7 @@ word concealment_create(s_concealment **out)
 	return 0;
 }
 
-// Frees the state of conceal_frame. Returns 0.
+// Releases the saved noise spectrum and concealment state, leaving the caller's pointer unchanged.
 // @retail 0x33cd80
 word concealment_free(s_concealment **concealment)
 {

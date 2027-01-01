@@ -46,7 +46,10 @@ def lease(t):
     # 20 minutes are too few to be kept on the disk, so after the new start it asks from the beginning
     t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE, SAME_LEASE, 'still in use: 0')
     # DHCP option 55 requests the mask, routers and name servers. Option 61 identifies the Ethernet client.
-    for _, frame in t.packets('a', lambda f: f[34:38] == b'\0D\0C'):
+    packets = t.packets('a', lambda f: f[23] == 17 and f[34:38] == b'\0D\0C')
+    if len(packets) != 6:
+        raise Failed(f'expected six DHCP packets from port 68 to 67, got {len(packets)}')
+    for _, frame in packets:
         options = dhcp_options(frame[42:])
         if options.get(55) != bytes([1, 3, 6]) or options.get(61) != b'\x01' + mac(1):
             raise Failed('wrong parameter list or client identifier')
@@ -56,7 +59,8 @@ def lease(t):
 
 @run
 def lease_ends(t):
-    """The server falls silent. From the half of the lease on the console asks for more time, each time after half of what is left, at last everybody.
+    """The server falls silent. Halfway through the lease the console asks for more time. Retries halve the time to rebinding or expiry,
+    subject to a minimum interval and the deadline. At rebinding the console asks everybody.
     When the 20 minutes are over it has no address anymore."""
     t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], silent_from=60 * SECOND))
     t.console('a')
@@ -117,19 +121,22 @@ def echo_request(size):
 
 @run
 def tested_address(t):
-    """The test of a fixed address, as in the settings of the console: is it free, is the router there. Only then the console answers a ping."""
+    """Echo replies preserve the identifier, sequence and data (RFC 792) up to the local limit of 64 data bytes."""
     neighbor, router = Neighbor('neighbor', mac(9), '192.0.2.9'), Neighbor('router', mac(0xfe), '192.0.2.254')
     t.world.add_machine(neighbor)
     t.world.add_machine(router)
     t.console('a')
     t.world.run(15)
-    for size in (32, 64, 65, 100):          # those with more than 64 bytes get no answer
+    sizes = (0, 1, 32, 63, 64)
+    for size in (*sizes, 65, 100):
         frame = neighbor.frame(mac(1), IP, ip_packet(neighbor.address, to_bytes('192.0.2.1'), 1, echo_request(size)))
         t.world.send('neighbor', 0, frame, t.world.time)
     t.run(60)
     answers = t.packets('a', lambda frame: frame[12:14] == b'\x08\x00' and frame[23] == 1)
-    if [data[38:42 + size] for (_, data), size in zip(answers, (32, 64))] != [echo_request(size)[4:] for size in (32, 64)] or len(answers) != 2:
-        raise Failed(f'{len(answers)} answers to four pings, two of them too long')
+    replies = [frame[34:14 + int.from_bytes(frame[16:18], 'big')] for _, frame in answers]
+    expected = [struct.pack('>HH', 7, 1) + bytes(range(size)) for size in sizes]
+    if [r[4:] for r in replies] != expected or any(r[:2] != b'\0\0' or checksum(r) for r in replies):
+        raise Failed(f'wrong echo replies, sizes {[len(r) - 8 for r in replies]}')
 
 
 @run
@@ -182,7 +189,7 @@ def ppp_plain_password(t):
 
 @run
 def ppp_server_gone(t):
-    """The server falls silent: the console asks for a sign of life, and gives the connection up after 100 seconds."""
+    """The server goes silent at 100 seconds. The console checks for signs of life and loses its address between minutes three and four."""
     t.world.add_machine(PppServer(mac(80), {'player': 'made up'}, NAMES, silent_after=100 * SECOND))
     t.console('a', program='ppp')
     t.run(500)
@@ -312,8 +319,8 @@ def long_stream(t):
 
 @run
 def stream_when_counters_wrap(t):
-    """The clock of milliseconds starts over at 0 after 49.7 days; here it does so in the middle of the stream. And the console that has taken the connection
-    closes first."""
+    """The clock of milliseconds starts over at 0 after 49.7 days; here it wraps during the wait after the stream closes.
+    The console that accepted the connection closes first."""
     t.world.fate('b', '......L....')
     t.two(program='stream_ended_by_first', first_tick=0xffffffff - 1500)
     t.run(300)
@@ -322,11 +329,30 @@ def stream_when_counters_wrap(t):
 
 
 @run
+def unanswered_syn(t):
+    """A peer that answers ARP alone leaves connect waiting until the 30 second deadline."""
+    t.world.add_machine(Neighbor('quiet', mac(9), '192.0.2.1'))
+    t.console('b', 1, program='stream')
+    t.run(150)
+    t.expect('b', 'connect: error 10060', 'still in use: 0')
+    syns = t.packets('b', lambda f: f[12:14] == b'\x08\x00' and f[23] == 6 and f[47] & 2)
+    ends = [time for time, who, kind, text in t.world.log if who == 'b' and kind == 'N' and 'connect: error' in text]
+    if not syns or not ends or abs(ends[0] - syns[0][0] - 30 * SECOND) > SECOND / 5:
+        raise Failed(f'SYN times {[time for time, _ in syns]}, timeout {ends}')
+
+
+@run
 def one_way_stream(t):
-    """Only one console sends, 40,000 bytes, and the other one reads late: every second full packet is confirmed at once, until the window is closed. It
-    opens when the program reads."""
+    """The receive window rounds up to whole segments. A late reader still gets all 40,000 bytes."""
     t.two()
     t.run(100)
+    # RFC 2988 gives means 8, 9, 8 ticks and deviations 4, 5, 5.75. The log uses eighths and quarters.
+    t.expect('a', 'RTT 8: 64 16 24', 'RTT 16: 72 20 29', 'RTT 1: 64 23 31')
+    for name, window in (('a', 13040), ('b', 14344)):
+        syns = t.packets(name, lambda f: f[12:14] == b'\x08\x00' and f[23] == 6 and f[47] & 2)
+        # MSS option 2, length 4, 1304 bytes. The two buffers request 10 segments and 10 segments plus one byte.
+        if not syns or any(f[46] >> 4 != 6 or f[54:58] != b'\x02\x04\x05\x18' or int.from_bytes(f[48:50], 'big') != window for _, f in syns):
+            raise Failed(f'{name} advertised {[f[46:58].hex() for _, f in syns]}')
     t.expect('a', 'select: 1', '40000 bytes received', 'still in use: 0')
     t.expect('b', '40000 bytes sent', 'closes: 0', 'still in use: 0')
 
@@ -468,11 +494,25 @@ def back_again(t):
 
 @run
 def names(t):
-    """Names of a made-up name server. One question is lost, one is answered as if it had been another one, and the second name server is not there."""
-    t.world.add_machine(NameServer(mac(53), {**NAMES, 'mistake.example': ['192.0.2.3']}, silent=['silence.example'], mistaken=['mistake.example']))
+    """RFC 1035 compression pointers use 14 bits. The last alias starts past byte 255 of the reply."""
+    long_name = '.'.join(['x' * 55] * 4)
+    names = {**NAMES, 'alias.example': long_name, long_name: 'console.example', 'mistake.example': ['192.0.2.3']}
+    t.world.add_machine(NameServer(mac(53), names, silent=['silence.example'], mistaken=['mistake.example']))
     t.console('a')
     t.world.fate('a', '...L..............')
     t.run(120)
+    # Each new question gets its own ID, even when the name server stays silent.
+    queries = t.packets('a', lambda f: f[12:14] == b'\x08\x00' and f[23] == 17 and f[36:38] == b'\0\x35')
+    if len({f[42:44] for _, f in queries}) < 5:
+        raise Failed('fewer than five DNS transaction IDs')
+    replies = [frame[42:] for _, frame in t.packets('name server') if frame[54:69].lower() == b'\x05alias\x07example\0']
+    if not replies:
+        raise Failed('no reply to Alias.Example')
+    for reply in replies:
+        # The second CNAME points to the long name at 43. Both address records point to its target at 280.
+        pointers = [reply[at:at + 2] for at in (268, 297, 313)]
+        if reply[280:297] != b'\x07console\x07example\0' or pointers != [struct.pack('>H', 0xc000 | at) for at in (43, 280, 280)]:
+            raise Failed('wrong DNS compression pointer in the reply to Alias.Example')
     t.expect('a', 'console.example: status 0, 2 addresses, 192.0.2.1', 'Alias.Example: status 0, 2 addresses, 192.0.2.1',
              'nobody.example: status 11001, 0 addresses', 'silence.example: status 10060, 0 addresses', 'mistake.example: status 10060, 0 addresses', 'no..name: 10014')
 
@@ -491,16 +531,17 @@ def waits(t):
 
 @run
 def options(t):
-    """The options of sockets, and the calls that no other run uses."""
+    """Reuse can be turned off and a zero send buffer request leaves one byte on either socket."""
     t.console('a')
     t.run(60)
     t.expect('a', *(f"address of '{text}': 192.0.2.1" for text in ('192.0.2.1', ' 0300.0.0x201 ', '192.513', '0xC0000201')),
              "address of '0': 0.0.0.0", *(f"address of '{text}': 255.255.255.255" for text in ('1..2', '0x', '1.2.3.4.5')))
     # Four bytes for the send timeout. The receive timeout has room for just the low byte of 800.
-    t.expect('a', 'getsockopt 20 of the datagrams: 0, size 1, 55555501',
+    t.expect('a', 'getsockopt 4 of the datagrams: 0, size 4, 1', 'getsockopt 20 of the datagrams: 0, size 1, 55555501',
              'getsockopt 1005 of the datagrams: 0, size 4, 2bc', 'getsockopt 1005 of the stream: 0, size 4, 2bc',
              'getsockopt 1006 of the datagrams: 0, size 1, 55555520', 'getsockopt 1006 of the stream: 0, size 1, 55555520',
              'getsockopt 1008 of the datagrams: 0, size 4, 2', 'getsockopt 1008 of the stream: 0, size 4, 1',
+             'reset datagrams: reuse 0, send 1', 'reset stream: reuse 0, send 1',
              "13 bytes sent, received 'in two pieces'", 'a part of a datagram: -1, error 10040', 'sendto after that: -1, error 10058',
              'recv after that: -1, error 10058', 'type 0 with protocol 6: 1', 'type 0 with protocol 17: 1',
              'type 1 with protocol 17: 0', 'type 2 with protocol 6: 0', 'still in use: 0')

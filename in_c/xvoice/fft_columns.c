@@ -26,7 +26,7 @@ void fft_columns_to_rows(s_vector source, s_complex *dest, const s_complex *fact
 	}
 }
 
-// Puts four rows of `count` elements back as the first four columns of the matrix.
+// Puts four rows of `count` elements back as four adjacent columns starting at dest.
 void fft_rows_to_columns(s_vector dest, const s_complex *source, int stride, int count)
 {
 	int row, column;

@@ -53,7 +53,7 @@ void wide_odd_16_mmx(u32 fours)
 	convert_color_rows(&k_wide_format, fours, 1);
 }
 
-// Converts two rows without colors, by the table g_gray_16. Nothing calls it.
+// Converts two rows without colors, by the table g_gray_16. Only the tests call it.
 // Stands for 0x3f4890.
 void gray_16_table(u32 fours)
 {

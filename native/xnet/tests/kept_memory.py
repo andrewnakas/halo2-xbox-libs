@@ -7,8 +7,7 @@ NOT_SET = 0
 
 
 def pairs_of(data):
-    numbers = struct.unpack(f'<{len(data) // 4}I', data)
-    return dict(zip(numbers[::2], numbers[1::2]))
+    return dict(struct.iter_unpack('<II', data))
 
 
 class Consoles:
@@ -25,14 +24,14 @@ class Consoles:
         return True
 
     def target(self, name, word):
-        """Where an address leads to: a place in the pool, or 'the program', or None if the word is no address."""
+        """Where an address leads to: a place in the pool, or 'the program', or None if the word lies outside both ranges."""
         pool, first, end = self.places[name]
         return word - pool if 0 <= word - pool < POOL_SIZE else 'the program' if first <= word < end else None
 
 
 def are_left_over(name, x, y, consoles):
-    """Whether two words can be half of an address, in memory that the library uses once more, and in the other half what it has written there since: then they
-    are equal in that half. Of the other one the highest bytes have to be those of an address on both sides, or the lowest have to lead to the same place."""
+    """Checks for one, two or three bytes left from an address. The other bytes must match. High bytes must fit the address ranges in both logs.
+    Low bytes must match after subtracting the pool bases."""
     places = [of_log.places[name] for of_log in consoles]
     for bits in 8, 16, 24:
         low = (1 << bits) - 1
@@ -45,8 +44,8 @@ def are_left_over(name, x, y, consoles):
 
 
 def differs(name, ours, theirs, consoles):
-    """Compares two entries of a console. Returns the first place in the pool that has another word, or None. Two addresses are equal if both lead to the same place
-    of the pool, or both to the program. ours, theirs: the bytes; consoles: those of the two logs."""
+    """Compares two entries of a console. Returns the first difference left after the address checks, or None. Two addresses are equal if both
+    lead to the same place of the pool, or both to the program. ours, theirs: the bytes; consoles: those of the two logs."""
     if all([of_log.begins(name, data) for of_log, data in zip(consoles, (ours, theirs))]):
         return None
     a, b = pairs_of(ours), pairs_of(theirs)

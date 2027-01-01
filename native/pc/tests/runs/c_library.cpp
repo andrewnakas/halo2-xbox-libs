@@ -135,8 +135,8 @@ void memory_of_c()
 }
 
 // Compares a result with that of the console, which comes from test_libcmt.py. Ends the program if it is further away than it may be: all builds could have the
-// same fault. The step is the smallest one from a `double` to the next. Where a `long double` has no more than its 53 bits, as on an ARM with 32 bits and in
-// what gcc builds (native/include/rounding.h), some hundred steps are allowed.
+// same fault. The step is the smallest one from a `double` to the next. Clang allows one step when long double has more than 53 bits.
+// Otherwise the test allows 500 steps.
 static void compare_result(const char *name, double result, int64 of_the_console)
 {
 #ifdef __clang__

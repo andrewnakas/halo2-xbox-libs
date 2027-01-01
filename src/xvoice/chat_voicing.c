@@ -15,9 +15,9 @@ double log10(double);
 #define k_high_end 160.0f              // and in which it uses any at all: up to 2500 Hz
 #define k_unused_peak_limit 54.4f      // peaks_add_differences does not look at it
 
-extern const float g_line_shape[k_line_half * 2]; // what a pure tone looks like in the spectrum: a line, 1 in the middle
+extern const float g_line_shape[k_line_half * 2]; // shape of a pure tone, centered at k_line_half
 
-// Returns how well a pitch explains the spectrum: 1 if there is nothing but its harmonics. Those up to place `band` count.
+// Returns how well a pitch explains the spectrum. A perfect fit approaches 1. Harmonics up to place `band` count.
 // Around each, half way to its neighbors, the spectrum is compared with the shape that a pure tone has there; what is left over,
 // as a share of the energy, counts against the pitch. The result is 1 less the mean of these shares.
 // @retail 0x356040
@@ -142,9 +142,9 @@ float voicing_correct(float peak, float voicing, float previous_voicing, float p
 	return result;
 }
 
-// Refines the pitch and estimates voicing from the lower peaks of the spectrum. It uses five harmonics or all the harmonics
-// up to k_low_end, whichever is more. It uses no peaks above k_high_end. The `count` peaks must be in order of frequency.
-// The function changes their heights.
+// Refines the pitch and estimates voicing from the lower peaks of the spectrum. The cutoff is an eighth of a
+// spacing above the fifth harmonic or the last one up to k_low_end, whichever is higher. It never exceeds
+// k_high_end. The `count` peaks must be in order of frequency. The function changes only the heights it uses.
 // `state` holds this function's estimate for the previous frame, before voicing_correct adjusts it. A higher estimate
 // lowers the threshold for staying voiced. Both `state` and `voicing` get the new estimate.
 // @retail 0x349e70
@@ -212,7 +212,7 @@ void voicing_find(float *state, float *envelope, float *pitch, float *voicing, f
 	*voicing = result;
 }
 
-// Divides a vector by `scale` (by 1 if that is 0) and takes the fourth roots.
+// Estimates fourth roots after dividing by scale (1 if zero), giving a small positive result even for zero input.
 // @retail 0x357960
 void vector_compress(const float *in, int count, float scale, float *out)
 {

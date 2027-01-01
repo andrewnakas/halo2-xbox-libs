@@ -132,11 +132,11 @@ dword __stdcall asf_copy_from_header(s_stream *stream, dword position, dword siz
 		texts->name##_size = stream->name##_size; \
 	}
 
-// Copies the five texts of the header (UTF-16). The caller sets the size of each of its buffers in bytes, 0 for a text that it does not
-// want, and gets the size of the text; with a null buffer it gets the size alone. A text that is longer than the buffer is cut, without a
-// zero at its end; the size is then still that of the whole text. An empty text becomes one zero character, for which the buffer must have
-// two bytes. If the file has no texts all sizes become 0, and the buffers stay as they are. Returns 0, or k_asf_read_failed if a text
-// cannot be read.
+// Copies the five texts of the header (UTF-16). A buffer size of 0 skips that text. For each
+// nonzero size the caller gets the whole size in bytes, even with a null buffer. A text that is
+// longer than the buffer is cut, without a zero at its end. An empty text becomes one zero
+// character, for which the buffer must have two bytes. If the file has no texts all sizes become
+// 0, and the buffers stay as they are. Returns 0, or k_asf_read_failed if a text cannot be read.
 // @retail 0x388205
 dword __stdcall asf_get_texts(s_stream *stream, s_texts *texts)
 {
@@ -538,7 +538,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 			list->items[i].value = (byte *)malloc(list->items[i].value_size);
 			if (list->items[i].value == 0)
 				return k_asf_no_memory;
-			// the value
+
 			total = list->items[i].value_size;
 			if (total > k_piece_size)
 			{

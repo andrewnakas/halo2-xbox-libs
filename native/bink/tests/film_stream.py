@@ -1,9 +1,6 @@
-"""Writes made-up films for the film decoder (src/bink), bit by bit: the header, sound tracks of both kinds, transparency, brightness and colors, in the
-versions f to i of the format, with every type of block and every way to pack a list. The numbers in them are random. Where the decoder reads bits
-that decide how many more there are, such as those of a block's coefficients, the writer follows it step by step and chooses each bit by chance.
-
-A picture is in planes, a plane in blocks of 8x8 pixels, and nine lists hold the values for the blocks of a row; src/bink/README.md and lists.c explain
-these words. The bits begin with the lowest one of the first byte."""
+"""Build test films for test_bink.py. Film.packed writes a header, sound tracks and frames in formats f through i.
+A frame has separate planes for brightness, color and optional transparency. Nine lists describe each row of 8x8 blocks.
+The writer chooses bits as the decoder would read them. See src/bink/lists.c and block_reader.c."""
 import math
 import struct
 
@@ -15,23 +12,23 @@ TYPES, DOUBLED_TYPES, COLORS, PATTERNS, MOTION_X, MOTION_Y, FIRST_VALUES, FIRST_
 TYPE_REPEATS = {12: 4, 13: 8, 14: 12, 15: 32}                                       # symbols that repeat the last type of a block
 LIST_EXTRA, MOST_RUNS = 512, 48
 NOT_COSINE, IS_COSINE, BITS_16, STEREO = 0x80000000, 0x10000000, 0x40000000, 0x20000000        # of the type of a track
+# src/bink/track_decoder.c supplies the Bark band edges in Hz and the run lengths in groups of eight lines.
 BAND_STARTS = (0, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000,
                15500)
-RUNS_OF_LINES = (2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 64)           # in groups of eight
+RUNS_OF_LINES = (2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 64)
 
 
 class Bits:
-    """Bits that are collected as a text of 0 and 1, the first one first."""
+    """Write numbers low bit first. Pad each completed stream to a 32-bit word."""
 
     def __init__(self, r):
-        self.r, self.parts, self.size = r, [], 0
+        self.r, self.parts = r, []
 
     def put(self, value, count):
         self.code(format(value, f'0{count}b')[::-1] if count else '')
 
     def code(self, bits):
         self.parts.append(bits)
-        self.size += len(bits)
 
     def chance(self, share=0.5):
         """Puts a bit that is 1 with this chance, and returns it."""
@@ -432,7 +429,7 @@ class Film:
         self.keys = [i == 0 or r.random() < 0.15 for i in range(frames)]
 
         def sound_before(track, i):
-            """How many blocks of a track the file has in front of its frame i: all that is heard until `lead` seconds after that picture comes."""
+            """Count blocks before frame i, including the lead up to the end of the film. Count none before frame zero."""
             seconds = min(i * rate[1] / rate[0] + lead, frames * rate[1] / rate[0]) if i else 0
             return math.ceil(seconds * track.rate * track.channels * 2 / track.block_bytes)          # 2 bytes for each sample
         self.frames = [self.frame(is_key, [None if lead is None else sound_before(track, i + 1) - sound_before(track, i) for track in tracks])

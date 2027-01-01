@@ -266,8 +266,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	distance_back = k_pi;
 	step = distance_back / steps;
 	// 2. Step by step from angle 0 to the last step in front of pi. `before` is the value at the last step, `here` at this one, `reference` the
-	// one where the search for this root began: if the sign of `here` differs from it, the root lies between the last two steps. The next root
-	// belongs to the other polynomial, whose search begins at the last step. Each step has a row of the table: the cosines of the angle's
+	// one where the search for this root began. A change of sign or a zero product starts the search within this interval. The next root
+	// belongs to the other polynomial. Its search begins at this step. Each step has a row of the table: the cosines of the angle's
 	// multiples, 5 floats (20 bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16. The two branches do the same, one for each order.
 	if (order == 10)
 	{
@@ -436,7 +436,7 @@ HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
 }
 
-// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. Errors as in encoder_quantize_lsf.
+// Resets the previous spectral frequencies to the mean for this sample rate, rejecting mismatched tables or order.
 // @retail 0x3437f1
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 {

@@ -23,7 +23,7 @@
 	include math_errors.inc
 
 _TEXT	segment para public 'CODE'
-; Does the work of asin for calls from compiled code: takes the argument from st and returns the result there.
+; Returns the inverse sine of st in radians. A value outside [-1, 1] causes a domain error.
 ; @asm 0x373014
 	public __CIasin
 __CIasin	proc near

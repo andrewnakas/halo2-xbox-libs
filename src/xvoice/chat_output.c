@@ -18,7 +18,7 @@ static __forceinline void samples_round(const float *in, int count, short *out)
 	}
 }
 
-// Gives out the samples that were held back by the last call.
+// Rounds the saved floating-point samples to 16-bit values at the start of the next output frame.
 // @retail 0x34b370
 void output_give_held(const float *in, int count, short *out)
 {

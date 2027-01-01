@@ -25,8 +25,8 @@ struct s_peer_body                // the request that tells whom to watch
 CHECK_SIZE(s_peer_body, 0x32);
 #pragma pack(pop)
 
-// Returns the number of the web method that a request belongs to. `service` is the place of its server in g_online_message_services:
-// k_presence_server, k_notification_server, else the one for teams.
+// Returns the number of the web method that a request belongs to. `server` indexes g_online_message_services.
+// It selects the presence method for k_presence_server, the notification method for k_notification_server and the teams method otherwise.
 // @retail 0x3a5ce4
 HRESULT c_client::message_get_method(long server, long message)
 {
@@ -300,7 +300,7 @@ int __cdecl online_compare_peer_slots(const void *left, const void *right)
 	return order;
 }
 
-// Sorts the slots for presence_get_latest.
+// Sorts watched players by descending order number, breaking ties by game and then by player.
 // @retail 0x3a6264
 void c_peer_list::sort()
 {

@@ -8,7 +8,7 @@ enum { k_guard_size = 16, k_guard_byte = 0xfd, k_new_byte = 0xcd, k_free_byte = 
 static s_console_memory g_memory;
 dword g_allocations_left, g_locked_pages;
 
-// Counts down the allocations that a test allows. Returns false when there is no memory anymore.
+// Counts down the allocations that a test allows. Returns false when the count reaches zero.
 static bool memory_is_left()
 {
 	if (g_allocations_left == 0)

@@ -8,8 +8,8 @@
 struct s_device_type
 {
 	unsigned long current;        // 0x0: the slots that have a device now
-	unsigned long changed;        // 0x4: those in which one was put in or taken out since the title has looked
-	unsigned long previous;       // 0x8: those that had one when it looked
+	unsigned long changed;        // 0x4: insertions and removals since XGetDeviceChanges, including exchanges
+	unsigned long previous;       // 0x8: slots occupied at the last XGetDeviceChanges
 };
 CHECK_SIZE(s_device_type, 0xc);
 

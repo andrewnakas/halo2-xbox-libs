@@ -30,7 +30,7 @@ static int32_t take_overlap(s_channel *channel)
 // Writes interleaved left and right samples up to `fall_begin`. On entry *count is the request per channel. On return it is the number written.
 // Returns 0. Read forward to the midpoint, then backward. Before `rise_end`, fade in the new block and add the previous block's fading tail.
 // Stands for stereo_write_samples_16 (0x38ea85). The original processes the overlap in groups of 16 samples.
-// The game requests whole groups. This version also handles a partial group.
+// If a partial group remains in the overlap, the original calls write_samples with the count so far. This version writes the remainder.
 int stereo_write_samples_16(s_codec *codec, int16_t *to, int16_t *count)
 {
 	int position = codec->channels[0].position, first = position, end = position + *count, i;

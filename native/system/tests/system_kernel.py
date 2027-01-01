@@ -2,8 +2,8 @@
 function with its name and says what that has to do. It gets the arguments as whole numbers and returns what the function returns. The same kernel serves the
 original and the library built for a PC, so both see the same time, the same addresses and the same answers.
 
-One thread runs at a time, until it waits for something. When none can run, the time passes: a tick of a millisecond after the other, each with what the
-chips and the timers do in it. Interrupts and deferred procedures run on the stack of the thread that stopped last."""
+One thread runs at a time, until it waits for something. Time advances in milliseconds. Without an active chip it can skip to the next
+deadline. Interrupts and deferred procedures run on the stack of the thread that stopped last."""
 import inspect
 import struct
 
@@ -159,7 +159,7 @@ class SystemKernel:
         self.memory.write(address, struct.pack(f'<{len(values)}I', *(value & 0xffffffff for value in values)))
 
     def free(self, address):
-        """Takes memory back. What was not given out is noted, not forgiven: the native library would do it alone."""
+        """Takes memory back. An unknown address adds a note to the log."""
         if self.blocks.pop(address, None) is None:
             self.tell(('note', f'memory is given back that was not taken: {address:08x}'))
 
@@ -210,7 +210,7 @@ class SystemKernel:
         return self.setup.get('protection', 4)
 
     def MmSetAddressProtect(self, address, size, protection):
-        """Changes that for some pages."""
+        """Accepts the request. Queries still return the configured protection."""
 
     # ---- interrupts, their levels, and deferred procedures
 
@@ -220,7 +220,7 @@ class SystemKernel:
         return 0x30 + line
 
     def KeInitializeInterrupt(self, interrupt, routine, context, vector, level: BYTE, mode, shared: BYTE):
-        """Fills in the kernel's record of an interrupt: `routine` is called with it and with `context`, at this level."""
+        """Fills in the kernel's record of an interrupt: `routine` is called with it and with `context`, at DEVICE_LEVEL."""
         self.memory.write(interrupt, struct.pack('<IIIIBBBB', routine, context, vector, level, 0, shared, mode & 0xff, 0) + bytes(0x5c))
 
     def KeConnectInterrupt(self, interrupt):
@@ -248,11 +248,11 @@ class SystemKernel:
         return self.set_irql(DISPATCH_LEVEL)
 
     def KfRaiseIrql(self, level: BYTE):
-        """Raises the level to that of an interrupt: that one does not come now. Returns the old level."""
+        """Sets the requested level and returns the old one. Interrupt dispatch does not check it."""
         return self.set_irql(level)
 
     def KfLowerIrql(self, level: BYTE):
-        """Goes back to a lower level. What has waited for that runs now."""
+        """Lowers the level. Deferred work runs below DISPATCH_LEVEL."""
         self.set_irql(level)
         self.run_deferred()
 
@@ -315,7 +315,7 @@ class SystemKernel:
             self.console.note_changes()
 
     def timer_runs_out(self, timer):
-        """Signals a timer, starts it anew if it has a period, and has its deferred procedure run."""
+        """Signals a timer, starts it anew if it has a period, and queues its deferred procedure if it has one."""
         del self.timers[timer]
         self.memory.write8(timer + INSERTED, 0)
         self.memory.write32(timer + STATE, 1)
@@ -357,7 +357,7 @@ class SystemKernel:
         self.memory.write(time, struct.pack('<Q', self.now))
 
     def KeStallExecutionProcessor(self, microseconds):
-        """Waits without letting anybody else run."""
+        """Returns without advancing the simulated clock."""
 
     # ---- waiting
 
@@ -497,7 +497,7 @@ class SystemKernel:
         return handle
 
     def ObReferenceObjectByHandle(self, handle, kind, thing):
-        """The object behind a handle, which stays as long as somebody holds it. Fails if the handle is none."""
+        """Looks up the object without counting references. Fails if the handle is unknown."""
         self.memory.write32(thing, self.handles.get(handle, 0))
         return status.SUCCESS if handle in self.handles else status.INVALID_HANDLE
 
@@ -531,7 +531,7 @@ class SystemKernel:
         return self.console.side.read(buffer, length) if length else b''
 
     def request(self, major, device, buffer, stack):
-        """Makes a request and hands it to the driver; the thread waits for its end. stack: the 16 bytes that say what it is about."""
+        """Hands the request to the driver. Returns the request and the event the caller waits for. stack: the 16 bytes that say what it is about."""
         size = IRP_SIZE + STACK_LOCATION_SIZE
         irp = self.new_block(size + 0x10, bytes(size + 0x10))
         place, event = irp + IRP_SIZE, irp + size
@@ -593,7 +593,7 @@ class SystemKernel:
         self.memory.write32(self.memory.read32(irp + IRP_EVENT) + STATE, 1)
 
     def IoMarkIrpMustComplete(self, irp):
-        """This request has to end before the console may restart: it changes something on a disk."""
+        """The test accepts the request without delaying a restart."""
 
     def IoInvalidDeviceRequest(self, device, irp):
         """The function for all kinds of requests that a driver does not know."""

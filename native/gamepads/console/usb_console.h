@@ -18,5 +18,5 @@ void gamepads_start();                                 // switches the console o
 void gamepads_pass_time(dword milliseconds);           // the console goes on. A program that has a real clock calls it with what has gone by since the last time
 void gamepads_wait_for(void (*work)(void *), void *argument);          // calls the function on a thread of the console, which goes on until it is over
 void gamepad_plug(dword slot, bool is_there);          // puts a gamepad into the port of a player, 0 to 3, or takes it out
-void gamepad_press(dword slot, const s_gamepad_data *data);            // the gamepad reports it, if it is not what it has reported last
+void gamepad_press(dword slot, const s_gamepad_data *data);            // a change from the last input marks a report as pending
 void gamepad_motors(dword slot, word *left, word *right);              // how fast the motors shall run, 0 to 65535

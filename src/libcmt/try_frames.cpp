@@ -59,7 +59,7 @@ extern "C" __declspec(naked) void __cdecl _SEH_prolog()
 	}
 }
 
-// Closes the frame that _SEH_prolog has opened, at the end of the function.
+// Unlinks a function's __try frame and restores the saved registers before returning.
 // @asm 0x32061f
 extern "C" __declspec(naked) void __cdecl _SEH_epilog()
 {

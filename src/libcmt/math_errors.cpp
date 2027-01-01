@@ -157,7 +157,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 {
 	unsigned long code = note_cause(record, flags);
 	note_unit_state(record, control);
-	// the function, its first argument and its result; the caller has filled in the second argument
+	// the function, its first argument and its result. The caller marks the second argument as valid only for two arguments.
 	record->Operation = operation;
 	record->Operand1.OperandValid = 1;
 	record->Operand1.Format = _FpFormatFp64;
@@ -289,8 +289,8 @@ extern "C" int __cdecl _errcode(unsigned int flags)
 	return kind;
 }
 
-// Asks the program's matherr about an error, and sets errno if matherr returns 0. Restores the control word. Returns the result, which
-// matherr may have changed. If the function has no name in the table, matherr is not asked.
+// Restores the control word and asks matherr if the function has a name. If it has none or matherr returns 0, _set_errno
+// handles domain errors, poles and overflows. Returns the result, which matherr may have changed.
 // @retail 0x3248f7
 extern "C" double __cdecl _umatherr(int kind, int operation, double first, double second, double result,
 	unsigned int control)

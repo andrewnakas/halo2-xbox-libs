@@ -113,7 +113,6 @@ EXPORTED void answer()
 #endif
 }
 
-// Begins a new answer.
 EXPORTED void begin_answer()
 {
 	g_outbox.size = sizeof(g_outbox.next_time);

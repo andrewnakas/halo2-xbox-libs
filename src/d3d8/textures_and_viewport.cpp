@@ -13,7 +13,7 @@ struct s_report              // written by the graphics chip at the end of a vis
 {
 	dword time_low, time_high;    // nanoseconds
 	dword pixels;            // that were visible
-	dword status;            // k_report_open until then
+	dword status;            // set to k_report_open unless commands are being recorded
 };
 CHECK_SIZE(s_report, 0x10);
 
@@ -222,9 +222,9 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 	}
 }
 
-// Sets the part of the target that is drawn to, with its right and lower edge cut to the target. With null the old viewport stays. In both cases the
-// scissors are taken away and projection and viewport are sent again. As in the original a viewport that begins to the right of the target or below
-// it is not noticed: its width or height, which has no sign, becomes huge.
+// Sets the viewport and clips its right and bottom edges to the target.
+// Its origin must be inside the target. Null keeps the old viewport.
+// Both paths clear the scissors, update the projection and send the viewport.
 // @retail 0x3f8100
 void __stdcall D3DDevice_SetViewport(const s_viewport *viewport)
 {
@@ -285,7 +285,6 @@ void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 		release_internal_reference(old);
 	}
 	device->textures[stage] = texture;
-	// no texture
 	if (texture == 0)
 	{
 		push_dword *push = begin_push(device);
@@ -352,7 +351,7 @@ void __stdcall D3DDevice_SetPalette(dword stage, s_resource *palette)
 	}
 }
 
-// Returns the place for the result of a visibility test and marks it as open, but not while commands are recorded. Memory is taken for
+// Returns the place for the result of a visibility test. Marks it as open unless commands are being recorded. Memory is taken for
 // k_reports_in_block results at a time. Returns null if there is no memory.
 // @retail 0x3f8570
 s_report *__stdcall d3d_find_report(dword index)
@@ -371,10 +370,10 @@ s_report *__stdcall d3d_find_report(dword index)
 	return report;
 }
 
-// Ends counting the visible pixels; the chip writes the number to result `index`. Returns E_OUTOFMEMORY if there is no memory
-// for it. As in the original the number of the next fence is noted before begin_push, which may have to make room and then
-// sets that very fence in front of the command. D3DDevice_GetVisibilityTestResult does not send the command on in this case,
-// and a title that does nothing but ask for the result waits forever.
+// Ends the pixel count and queues a report at the given index, returning
+// E_OUTOFMEMORY if no slot is available. The fence number is saved before
+// begin_push. If the command buffer needs more room, that fence can
+// precede the report and polling alone may leave the report pending.
 // @retail 0x3f85d0
 HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 {
@@ -382,16 +381,16 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 	if (report == 0)
 		return E_OUTOFMEMORY;
 	s_device *device = g_current_device;
-	report->time_low = device->time;       // until the chip writes the time there: the number of the next fence, which is to come after the command
+	report->time_low = device->time;       // the next fence number until the chip writes the time here
 	push_dword *push = begin_push(device);
 	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, SHORT_ADDRESS(report) & k_physical_bits | k_get_report_pixel_count);
 	device->put = push + 3;
 	return 0;
 }
 
-// Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far, k_error_test_not_finished is
-// returned; if no fence was set since the end of the test, one is set, and the chip may read up to it. The test must have been ended before: if
-// no memory was taken for this number, the function reads at an address near 0. `time` gets two dwords, the low one first; it may be null.
+// Returns the visible pixel count and optional chip time in nanoseconds, low
+// word first, for a test that has ended. A pending test returns k_error_test_not_finished
+// and sets a fence if the saved fence number still matches the next one.
 // @retail 0x3f8630
 HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, dword *time)
 {
@@ -412,7 +411,7 @@ HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, 
 	return 0;
 }
 
-// Declares a piece of memory as a tile, which the chip reads and writes faster; null frees the tile.
+// Declares a piece of memory as a tile, which the chip reads and writes faster. A null tile or null memory frees the tile.
 // @retail 0x3f8690
 void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 {
@@ -436,8 +435,8 @@ void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 	}
 }
 
-// Limits drawing to up to eight rectangles, or with `exclusive` to what is outside of them. Without rectangles the viewport is
-// the limit. More than eight are not refused; they would be written past the end of the device's list.
+// Limits drawing to the inside or outside of up to eight
+// rectangles, using the viewport when none are supplied.
 // @retail 0x3f8760
 void __stdcall D3DDevice_SetScissors(dword count, dword exclusive, const s_rectangle *rectangles)
 {
@@ -528,7 +527,7 @@ HRESULT __stdcall D3DDevice_PersistDisplay()
 	}
 	if (device->reference_count == 0)
 		return E_FAIL;
-	// the copy, when the last picture is on the screen
+	// wait for the next flip slot to clear before copying the front buffer
 	s_miniport *miniport = &device->miniport;
 	wait_for_flip(miniport);
 	s_surface *surface = device->front_buffer;

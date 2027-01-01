@@ -90,7 +90,7 @@ static __forceinline void forget_buffers(s_wmav_encoder *encoder)
 	encoder->time_stamps = 0;
 }
 
-// Copies the format into the encoder.
+// Copies the main format fields and reads the filter order, prediction kind and mean kind from the flags.
 static __forceinline void take_format(s_wmav_encoder *encoder, const s_wmav_format *format)
 {
 	encoder->channels = format->channels;
@@ -114,7 +114,7 @@ static __forceinline void take_format(s_wmav_encoder *encoder, const s_wmav_form
 	encoder->mean_kind = (word)((format->flags >> k_wmav_mean_bit) & 1);
 }
 
-// Takes the settings of the post filter out of the format's flags. Returns k_wmav_fail if they name no length for its steps.
+// Takes post filter settings from the flags. Returns k_wmav_fail without a step length only if enabled and not filtering by part.
 static __forceinline HRESULT take_post_filter(s_wmav_encoder *encoder, const s_wmav_format *format)
 {
 	if (format->flags & k_wmav_flag_post_filter)
@@ -243,7 +243,7 @@ static __forceinline HRESULT set_up_prediction(s_wmav_encoder *encoder, const s_
 	return k_wmav_ok;
 }
 
-// Sets whether speech without voice and silence count as loud as music for the rate control: only in one of the music modes.
+// Sets whether silence and unvoiced speech use the music levels for bit allocation. Only one music mode does this.
 static __forceinline void choose_levels(s_wmav_encoder *encoder)
 {
 	if (encoder->mode == k_wmav_music_mode_2)
@@ -302,8 +302,8 @@ static __forceinline void start_parts(s_wmav_encoder *encoder, const s_wmav_rate
 // Gives a new encoder its format, buffers and start values. Returns k_wmav_fail for a null pointer or an encoder that was set up before,
 // which stays as it is; k_wmav_bad_format for a format that speech_check_format does not accept; k_wmav_no_memory if a buffer cannot be
 // allocated, but k_wmav_fail for the first three; k_wmav_fail also if the steps of the post filter, the mode codes or the rate control
-// make no sense. As in the original `ready` is set before the format is tested and the buffers are allocated: after an error in these steps
-// a second try fails too, and speech_encoder_delete, which is all that is left then, frees a wrong address (see there).
+// make no sense. The encoder sets ready before checking the format or allocating buffers, so an error in those steps
+// prevents a second attempt.
 // @retail 0x337f67
 HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 {
@@ -490,11 +490,9 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	return k_wmav_ok;
 }
 
-// Frees an encoder and its buffers. For `encoder` itself null is allowed, and buffers that are missing are left out, but for two,
-// and in modes with music for two more. As in the original `superframes` and `time_stamps`, and with music part_energies and
-// part_types, are moved back to the start of their blocks before the test for null, so if they were never allocated a wrong
-// address near the end of the address space is freed. time_stamps is the last buffer that speech_encoder_set_up allocates, so
-// this happens to every encoder whose set-up has not come to its end, for example because memory ran out.
+// Releases the buffers and the encoder after setup, doing nothing for a null encoder.
+// The superframe and timestamp pointers allow one preceding entry. For part energies
+// and types in music modes, deletion backs up by (part_analysis_count + 1) / 2 entries.
 // @retail 0x338e15
 void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 {

@@ -6,8 +6,8 @@
 const dword k_long_stream = 150000;    // bytes each way: more than fits into the window at once
 static byte stream_byte(dword role, dword i) { return (byte)(i * 7 + (i >> 8) + role * 100); }
 
-// Sends `bytes` bytes and receives as many, both at the same time, with a socket whose calls do not wait. Returns true if the stream did not end
-// before that.
+// Sends `bytes` bytes and receives as many, both at the same time, with a socket whose calls do not wait. Returns true when both counts are reached.
+// A timeout or an error from select or recv ends the exchange early.
 bool exchange(dword handle, dword bytes)
 {
 	dword on = 1, sent = 0, received = 0, wrong = 0;
@@ -70,10 +70,12 @@ void end_stream(dword handle, bool close_first)
 }
 
 // Makes a stream: the first console waits for the other one, which connects. Returns the socket, 0 after an error. `address`: of the first one.
-dword make_stream(e_protection protection, dword address)
+dword make_stream(e_protection protection, dword address, dword receive_size)
 {
 	dword handle = open_socket(SOCK_STREAM, first() ? 6000 : 0, protection);
 	s_socket_address other;
+	if (receive_size)
+		set_option(handle, SO_RCVBUF, receive_size);
 	if (!first())
 	{
 		other = place(address, 6000);
@@ -120,20 +122,35 @@ void stream_ended_by_first() { stream_between(k_short_stream, true); }
 // long_stream: so many bytes that both sides have to wait for each other.
 void long_stream() { stream_between(k_long_stream, false); }
 
+// RFC 2988 weights the latest error by 1/4 and the latest round trip by 1/8.
+static void round_trips()
+{
+	s_socket sample = {};
+	const dword ticks[] = { 8, 16, 1 };
+	for (dword i = 0; i < 3; i++)
+	{
+		sample.measured_time = g_network_stack->time - ticks[i];
+		g_network_stack->tcp_measure_round_trip(&sample);
+		note("RTT %u: %u %u %u", ticks[i], sample.round_trip, sample.round_trip_variation, sample.repeat_delay);
+	}
+}
+
 // one_way_stream: the second console only sends, in large pieces, and closes. The first one only receives, and begins with that late.
 void one_way_stream()
 {
 	static char data[4000];
 	start_here();
 	Sleep(first() ? 0 : 500);
-	dword handle = make_stream(_plain, k_first_console), bytes = 0;
+	if (first())
+		round_trips();
+	dword handle = make_stream(_plain, k_first_console, first() ? 13040 : 13041), bytes = 0;
 	if (handle != 0 && !first())
 	{
 		for (long taken = 1; bytes < 40000 && taken > 0; bytes += MAX(taken, 0))
 			taken = send(handle, data, MIN(sizeof(data), 40000 - bytes), 0);
 		note("%u bytes sent", bytes);
 		result_of("closes", shutdown(handle, SD_SEND));
-		Sleep(5000);              // most of it still has to go out
+		Sleep(5000);              // allows time for queued data to go out
 	}
 	else if (handle != 0)
 	{

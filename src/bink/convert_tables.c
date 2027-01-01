@@ -28,7 +28,7 @@ extern u32 g_green_lost[2];
 extern u32 g_red_lost[2];
 
 static s32 g_light_times_4[256];           // the level of each brightness, times four; nothing reads it
-static u32 g_blue_16_twice[768 + 4];       // the same for two pixels; nothing reads these three
+static u32 g_blue_16_twice[768 + 4];       // the blue part repeated in two pixels. Nothing reads these three tables.
 static u32 g_green_16_twice[768 + 4];
 static u32 g_red_16_twice[768];
 static u32 g_parts_32[768];                // for -256 to 511: the number, limited to 0 to 255; for -258 see BLUE_16 in convert_body.h
@@ -39,7 +39,7 @@ static u32 g_gray_16_twice[256];           // two gray pixels of 16 bits; nothin
 // convert_set_surface.
 #define LEVEL(i) (((i) - 16) * 32173 / 32768)
 
-// Tests whether the processor has a time stamp counter, by using it.
+// Records 1 if the processor can read the timestamp counter and -1 if the instruction raises an exception.
 // @retail 0x3eaab0
 static void test_time_stamp(void)
 {
@@ -55,7 +55,7 @@ static void test_time_stamp(void)
 	}
 }
 
-// Sets where the parts of a 16-bit pixel are and how many bits they lose, and the numbers for gray with MMX, each as two words
+// Sets where the parts of a 16-bit pixel are and how many bits they lose, and the numbers for gray with MMX, each as four words
 // of 16 bits:
 //   scale        the upper half of its product with (brightness - 16) is the level: 31 for white (235), or 15 if a part has only 4
 //                bits, and more for a higher brightness
@@ -93,8 +93,8 @@ static void test_time_stamp(void)
 // Fills the tables that the converters for the pixel format `surface` (k_surface_...) need, if they are not filled already. Any
 // number that is not a format with 16 bits means the tables for 32 bits. The slow converters use those for single pixels.
 //
-// Two things are odd. As in the original the slow converters for 32 bits make all but white about a sixth darker than the MMX
-// converters do: the edges of a picture whose place or size is no multiple of 4 pixels are darker than the rest. The table of
+// As in the original, for brightness from 17 to 234 the slow 32-bit converters scale the part above black by about 0.98.
+// MMX uses about 1.164. Edges drawn by the slow converters can look darker. The table of
 // gray 16-bit pixels is, as in the original, only filled the first time, for the format of that time, even if that has 32 bits,
 // so that it is wrong for each one that has its colors in other places; and its entries for white are 255, which is all of the blue and
 // some or all of the green in 16 bits, but no red.

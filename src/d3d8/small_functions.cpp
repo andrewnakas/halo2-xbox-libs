@@ -1,15 +1,14 @@
 // Room in the push buffer, single vertices, some render states, constants of the vertex programs, and stipples: small public functions that the
-// executable has twice, at a place of their own, for calls from other libraries and from this one, and in line in the game's functions. The linker
-// puts a function in place of its call if it is short enough and its source is compiled without /Ob1. The other sources have /Ob1, because the
-// library's own calls stay calls.
+// executable has both as separate functions and in line in the game. This file, inlined.cpp and palette.cpp omit /Ob1 so that the linker
+// can put short functions in place of calls. The other files use /Ob1.
 // @flags /O2 /Gz
 #include "d3d8_lib.h"
 
 extern "C"
 {
 
-// Makes room for half a segment at least, and returns the place to write to; while commands are recorded see d3d_make_space. The functions in
-// assembly call it.
+// Asks for at least half a segment and returns the write position. A fence can take part of that space. While recording see
+// d3d_make_space. The functions in assembly call it.
 // @retail 0x3fac20
 push_dword *__stdcall D3DDevice_MakeSpace()
 {
@@ -43,7 +42,7 @@ void __stdcall D3DDevice_SetVertexData4f(int index, float a, float b, float c, f
 	device->put = push + 5;
 }
 
-// Sets two short integers of a vertex element.
+// Sends two signed 16-bit components of a vertex element, with the first in the low half of the pair.
 // @retail 0x3fb330
 void __stdcall D3DDevice_SetVertexData2s(dword index, short a, short b)
 {
@@ -54,7 +53,7 @@ void __stdcall D3DDevice_SetVertexData2s(dword index, short a, short b)
 	device->put = push + 2;
 }
 
-// Sets four bytes of a vertex element.
+// Sends four bytes for a vertex element in low-to-high order, without the color setter's red and blue swap.
 // @retail 0x3fb380
 void __stdcall D3DDevice_SetVertexData4ub(dword index, byte a, byte b, byte c, byte d)
 {
@@ -95,8 +94,8 @@ void __stdcall D3DDevice_End()
 	end_drawing(device);
 }
 
-// Sets the depth test: 0 = off, 1 = by z, 2 = by w. Without a depth buffer it stays off in the chip. A change from or to w
-// changes the projection too.
+// Sets the depth test. 0 turns it off, 1 tests z and 2 tests w. Without a depth buffer it stays off in the chip. The projection
+// is updated if either the old or the new test uses w.
 // @retail 0x3f54f0
 void __stdcall D3DDevice_SetRenderState_ZEnable(dword value)
 {

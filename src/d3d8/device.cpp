@@ -131,11 +131,11 @@ extern s_registers *g_chip_registers;      // nothing reads it
 
 #define k_notifier_size 32       // bytes
 
-// Starts the device: notifiers and push buffer, the driver with its objects for the chip, buffers, video mode, first states; then clears depth
-// and stencil. Returns 0 or an error code; the caller cleans up after a failure (s_device::close). As in the original the result of
-// s_miniport::start is not looked at: if the driver could not be started, the chip is used all the same. And if the push buffer gets its memory
-// but the list of its segments does not, `put` is set while the chip has not been started: close then waits for a fence through registers that
-// are not there.
+// Opens the device, sets up notifications and the push buffer and starts
+// the graphics driver. Creates the buffers, selects a video mode, sets
+// the initial drawing state and clears depth and stencil if there is a
+// depth buffer. Returns zero or an error from allocation or mode selection.
+// Driver startup failure goes unreported. The caller closes the device on failure.
 // @retail 0x3fbc10
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters)
 {
@@ -216,9 +216,9 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	return 0;
 }
 
-// Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that
-// failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of. As in the original the buffers of streams that were set
-// directly (d3d_set_direct_streams) are not given back: the title has to go back to the usual sources first.
+// Waits for the chip, frees device resources and stops the chip. The caller also
+// uses this to clean up after a failed start. Buffers bound as direct streams keep
+// their references unless the game restores ordinary stream sources before closing.
 // @retail 0x3fc530
 void s_device::close()
 {
@@ -410,17 +410,16 @@ __forceinline dword back_buffer_format(dword multisample, dword format)
 
 #define k_width_without_tiles 1920      // see below
 
-// Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or uses those that the title
-// brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be
-// missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. As in the original that goes
-// wrong if there is memory for the back buffer but not for the rest: each buffer has only the one reference it was made with then, because a
-// second one, for the title, is added at the end. So d3d_free_buffers gives up the last one and passes their headers, which are part of the
-// device, to XMemFree. There may be two back buffers at most, which is not checked.
+// Creates the front, back and optional depth buffers with their
+// tiles. If the game supplies buffers, the device copies only their
+// headers. The game then supplies the front buffer and all back
+// buffers together and may omit depth. At most two back buffers
+// fit. Returns zero on success or E_OUTOFMEMORY on allocation
+// failure. The caller still has to release partial allocations.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {
-	// how many buffers: the back buffers and the front buffer. If every swap is a copy, only the first is drawn into, and the others are pictures to
-	// be shown
+	// how many buffers, including the front one. With separate pictures the first holds the scene and the others receive copies for display.
 	dword back_buffer_count = parameters->back_buffer_count < 1 ? 1 : parameters->back_buffer_count;
 	dword color_format = d3d_linear_format(parameters->format);
 	dword depth_format = d3d_linear_format(parameters->depth_format);

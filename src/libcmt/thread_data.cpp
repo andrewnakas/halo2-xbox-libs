@@ -16,7 +16,7 @@ CHECK_SIZE(s_exception_action, 0xc);
 enum
 {
 	k_error_numbers = 45,         // entries of g_error_numbers
-	k_first_access_error = 19, k_last_access_error = 36,    // errors of the system that all become EACCES
+	k_first_access_error = 19, k_last_access_error = 36,    // errors that become EACCES unless listed in g_error_numbers
 	k_first_format_error = 188, k_last_format_error = 202,  // ... ENOEXEC
 	DISPATCH_LEVEL = 2,           // interrupt level at which a thread cannot wait anymore
 	k_bug_not_at_this_level = 10  // the kernel stops the console with this number (IRQL_NOT_LESS_OR_EQUAL)

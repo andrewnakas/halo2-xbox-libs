@@ -109,8 +109,8 @@ HRESULT c_client::datagram_get_result(s_datagram *task, const void **data, dword
 	return task->result;
 }
 
-// Fills in the head of a task, which the caller has cleared. The caller adds body, reply and the tag of the memory. The event is set, so
-// that the task is called and sends the request.
+// Fills in the head of a task, which the caller has cleared. The caller supplies body, reply and the memory tag. Signals the event
+// if one was supplied, so the task can send the request.
 // @retail 0x3c661e
 void c_client::service_task_init(s_service_task *task, s_service_name *service, void *event)
 {

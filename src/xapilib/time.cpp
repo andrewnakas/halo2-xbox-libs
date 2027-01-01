@@ -88,7 +88,7 @@ extern "C" DWORD WINAPI GetTickCount(void)
 	return KeTickCount;
 }
 
-// Turns a time into a date. Always returns TRUE.
+// Converts a file time in 100 ns units since 1601 to calendar fields including the weekday and milliseconds.
 // @retail 0x3314b8
 BOOL WINAPI FileTimeToSystemTime(const s_time *file_time, s_system_time *system_time)
 {
@@ -181,7 +181,7 @@ __forceinline void choose_year(WORD &year, BOOLEAN &same_month, const s_system_t
 }
 
 // Finds the `wanted_week`-th `weekday` of a month, or the last one if there are not so many, and returns its day in the month. Before
-// the call `wanted` is the first day of the month and `time` the same as a time; both are changed on the way.
+// the call `wanted` is the first day of the month and `time` the same as a time. Only the loop over weeks updates `time`.
 __forceinline SHORT find_day(TIME_FIELDS &wanted, LARGE_INTEGER &time, WORD weekday, SHORT wanted_week)
 {
 	TIME_FIELDS actual;

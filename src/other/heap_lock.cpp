@@ -4,8 +4,8 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Makes the lock of a heap; no thread has it yet. If `needed` is false the heap claims no locks, but for that of a page table
-// that grows: the heap belongs to one thread, or its callers see to it that only one works on it at a time.
+// Makes the lock of a heap. No thread has it yet. If `needed` is false the caller must serialize access. Growing a page table
+// still takes a lock, and the shared table has its own locks.
 // @symbol ??0c_thread_safe@@QAE@_N@Z 0x32ec10
 c_thread_safe::c_thread_safe(bool needed)
 {

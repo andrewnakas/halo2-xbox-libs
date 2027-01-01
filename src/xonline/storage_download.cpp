@@ -44,7 +44,7 @@ struct s_file_head                // 0x94 bytes: what the server puts in front o
 	byte unknown_00[8];           // nothing here looks at it
 	s_time first_detail;          // 0x8: first of two eight-byte outputs. The game reads neither.
 	byte unknown_10[9];           // nothing here looks at it
-	byte field_19;                // 0x19: must be 0 for a cabinet. The block check only tests packing.
+	byte field_19;                // 0x19, must be 0 for a cabinet. The block check ignores this byte.
 	long packing;                 // 0x1a: k_packing_..
 	byte unknown_1e[0x86 - 0x1e]; // nothing here looks at it
 	s_time second_detail;         // 0x86: second eight-byte output of storage_download_get_result
@@ -71,14 +71,14 @@ HRESULT c_client::storage_limit_run(s_limit_task *task)
 	return k_online_done;
 }
 
-// Cleans up the package (callback when the request of an installation is closed).
+// Closes package files and requests and clears installation state when the download request closes.
 // @retail 0x3c6b0b
 void c_client::storage_download_close(s_install *task)
 {
 	package_close(task);
 }
 
-// Ends the two tasks that complete a request (cleanup function of storage_file_request_run).
+// Closes the server lookup and team lookup tasks that prepare a storage request.
 // @retail 0x3c6b10
 void c_client::storage_file_request_close(s_file_request *task)
 {
@@ -135,11 +135,9 @@ void __stdcall online_storage_get_folder_time(dword facility, const char *path, 
 // Returns k_storage_bad_text if the name cannot be converted or the path is too long, E_OUTOFMEMORY, or the error of a step; then nothing
 // runs.
 //
-// The caller's flags are not used. As in the original the clean-up after an error does not test whether there is a task: without
-// memory for it, the four bytes at 0x29fb0, which are code of the game, are taken for task->file_request, a task that has to be ended.
-// As in the original an error between package_init and web_download_start frees the task without package_clean_up, and the event that
-// package_init has made for a caller without one stays open. As in the original a folder of 511 characters without a backslash at its
-// end is one too long for `path`: what follows it overwrites the zero at its end.
+// The caller's flags are not used. A supplied folder must fit in `path` with a trailing backslash and a zero.
+// An error between package_init and web_download_start frees the task without package_clean_up, and the event that
+// package_init has made for a caller without one stays open.
 // @retail 0x3c6c13
 HRESULT c_client::storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
 {

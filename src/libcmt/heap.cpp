@@ -1,7 +1,7 @@
 // Memory from the process heap: new and delete, malloc, calloc, realloc, free. Begin with malloc. The heap itself is in
 // src/xapilib/heap_blocks.cpp.
 //
-// Nobody sets g_heap_kind, so it is 0: then malloc rounds a size up to a multiple of 16 bytes, 0 to 16, while calloc and realloc ask for
+// Unless g_heap_kind is _heap_of_system, malloc rounds up to a multiple of 16 bytes, 0 to 16. Normally calloc and realloc ask for
 // the size as it is, calloc for 1 byte in place of 0. A realloc of null is a malloc. With _heap_small_blocks a heap for small blocks
 // would be asked first. That heap is not linked in. What is left of it: realloc, _msize and free take its lock, do nothing under it and go
 // on with the process heap, and calloc and realloc round the size up to a multiple of 16, too.

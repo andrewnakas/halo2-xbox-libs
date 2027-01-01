@@ -398,23 +398,23 @@ next_8	macro
 _TEXT	segment para public 'CODE'
 
 	forward
-; Transforms a vector forward, from two arrays to two others.
+; Computes an unscaled forward FFT of separate real and imaginary arrays through the index table.
 ; @asm 0x3629e0
 	split_fft_ordered _fft_split_radix4_forward_to
 
 	align 16
-; Transforms a vector forward, in place.
+; Computes an unscaled forward FFT of separate real and imaginary arrays in place from bit-reversed input.
 ; @asm 0x363450
 	split_fft_in_place _fft_split_radix4_forward
 
 	inverse
 	align 16
-; Transforms a vector back, from two arrays to two others.
+; Computes an unscaled inverse FFT of separate real and imaginary arrays through the index table.
 ; @asm 0x364070
 	split_fft_ordered _fft_split_radix4_inverse_to
 
 	align 16
-; Transforms a vector back, in place.
+; Computes an unscaled inverse FFT of separate real and imaginary arrays in place from bit-reversed input.
 ; @asm 0x364ae0
 	split_fft_in_place _fft_split_radix4_inverse
 

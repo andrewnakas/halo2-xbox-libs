@@ -95,7 +95,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 		if (path[directory->Length - 1] != '\\')
 			path[directory->Length] = '\\';
 		else
-			directory->Length--;             // this shortens the caller's own record; the two callers give names without a backslash
+			directory->Length--;             // this shortens the caller's own record. Both calls here pass a global directory
 		strcpy(path + directory->Length + 1, name);
 		set_path(&attributes, &path_string, path, 0);
 		status = NtCreateFile(&handle, k_read_directory | FILE_GENERIC_WRITE, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, k_share_read_write,

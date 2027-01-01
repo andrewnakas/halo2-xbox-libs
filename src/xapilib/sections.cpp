@@ -45,7 +45,7 @@ BOOL WINAPI XFreeSectionByHandle(HANDLE section)
 	return TRUE;
 }
 
-// Loads a section by its name, as XLoadSectionByHandle does. Returns its address, or 0 on failure.
+// Loads an executable section by name and returns its address, or 0 if lookup or loading fails.
 // @retail 0x2d57d3
 extern "C" void *WINAPI section_load(const char *name)
 {

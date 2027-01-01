@@ -88,11 +88,11 @@ HRESULT c_client::client_start(dword *heap_size)
 	return 0;
 }
 
-// Ends the tasks of all cache files and closes the files, before the library ends or another program starts. Waits for the disk; a file that
-// still counts as busy is saved first, as far as that works. Errors are not reported, and the pointers to the closed tasks stay. True if
-// there was no task, at work or not, for the files with friends, blocked users, names of titles or new content; that is not checked. As in
-// the original the branch for content_started 0 would take the truth value content_task->has_record for a task and close that; the program
-// never gets there, because content_start sets content_started together with content_task.
+// Closes the cache tasks and files before the library ends or another program starts. Waits for the disk and tries to save busy files.
+// Errors are not reported, and the pointers to the closed tasks stay. Returns false if it closes a task for friends, blocked users, title
+// names or new content, even an idle one. With content_started clear it would also treat content_task->has_record as a task pointer.
+// content_start claims content_task first. Once that succeeds it sets content_started before it initializes the task
+// and tries to open the file.
 // @retail 0x3a0a96
 long c_client::client_flush_files()
 {

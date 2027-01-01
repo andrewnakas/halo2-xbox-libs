@@ -64,7 +64,7 @@ def folder_and_back(t):
 
 @run
 def folder_and_a_slow_disk(t):
-    """The same, but the hard disk takes a second and a half longer for each transfer, so that the library has to wait for it."""
+    """The same, but the hard disk takes a second and a half longer to complete each overlapped transfer, so that the library has to wait for it."""
     t.name, t.common['disk_delay'] = 'folder_and_back', 1500
     folder_and_back(t)
 

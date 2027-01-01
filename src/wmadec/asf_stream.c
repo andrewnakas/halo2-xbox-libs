@@ -159,8 +159,8 @@ dword __stdcall asf_create(s_stream **out, void *reader)
 	return 0;
 }
 
-// Copies what the file object wants to know of the header. Returns 0, or k_asf_unsupported if the sample rate is none of the seven
-// below; `info` then has only the version and the channels.
+// Copies the stream format and packet range. An unknown sample rate leaves only the version and channel count
+// in the output and returns k_asf_unsupported. A null argument returns k_asf_bad_argument.
 // @retail 0x38812a
 dword __stdcall asf_get_info(s_stream *stream, s_stream_info *info)
 {
@@ -208,7 +208,7 @@ dword __stdcall asf_seek(s_stream *stream, dword time)
 	if (stream->duration > 0)
 	{
 		index = time / (stream->duration / stream->packet_count);     // ms for each packet
-		if (index != 0 && (index & 0xf) == 0)            // never a multiple of 16; the reason is not known
+		if (index != 0 && (index & 0xf) == 0)            // skip positive multiples of 16 for an unknown reason
 			index++;
 	}
 	// the time that it tells
@@ -247,9 +247,9 @@ dword __stdcall asf_seek(s_stream *stream, dword time)
 // else the decoder takes the stream for damaged. After bad data the decoder is reset, the rest of the payload is given up, and the same
 // call goes on with the next one.
 //
-// Returns 0, but there are not always samples then: none if the data has run out for the moment, where the next call goes on at the same
-// place, and none after another error of the decoder, which is reset then. Returns k_asf_end at the end of the stream, k_asf_failed if a
-// superframe cannot be begun, else what asf_next_payload returns.
+// Returns 0 even if there are no samples. If data runs out the next call can resume at the same place. A lost
+// superframe is skipped without a reset. Other block decoding errors reset the decoder. Returns k_asf_end at
+// the end of the stream, k_asf_failed if a superframe cannot be begun, else what asf_next_payload returns.
 // If the data runs out in the last packet, that counts as the end of the stream, even if it would still come.
 //
 // So a packet that is not there has two results. If the decoder misses it while it fetches data the call returns 0, and the next call looks
@@ -442,8 +442,8 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 // it comes the result is 0 instead of k_data_new_superframe, so that the decoder does not learn that a superframe begins, and loses it or
 // takes its header for sound. As in the original an ordinary payload that follows on a compressed one is only found and brings nothing in
 // this call; the next call brings its data, but if it is in the last packet asf_decode_block takes the empty call for the end of the
-// stream, and that sound is not heard. As in the original the reader expects a size byte at the start of each
-// sub-payload.
+// stream, and that sound is not heard. As in the original the reader takes the
+// size byte of each sub-payload without checking whether the read succeeded.
 // @retail 0x388777
 long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *copy)
 {
@@ -573,7 +573,7 @@ dword __stdcall asf_open(s_stream *stream)
 			return k_asf_bad_protection;
 		stream->is_protected = 1;
 	}
-	// the last packet and the first one
+
 	stream->last_packet = stream->data_start;
 	if (stream->packet_count > 0)
 		stream->last_packet = (stream->packet_count - 1) * stream->packet_size + stream->data_start;

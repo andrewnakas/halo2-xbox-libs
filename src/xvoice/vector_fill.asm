@@ -965,7 +965,7 @@ _stream_copy_bytes	endp
 	nop
 
 ; Clears bytes and returns `dest`, like clear_bytes, but what is written in blocks of 8 bytes and more at a multiple of 8 goes around the cache
-; by `movntq`. The three fills below differ from theirs in the same way.
+; by `movntq`. Smaller writes use ordinary stores.
 ; void *stream_clear_bytes(byte *dest, int bytes)
 ; @asm 0x35c682
 	public _stream_clear_bytes

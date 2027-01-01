@@ -54,7 +54,7 @@ NUMBERS(int32_t, g_pitch_distances, 89, 0x43b338)
 NUMBERS(float, g_pitch_window, 146, 0x418620)
 NUMBERS(float, g_line_shape, 224, 0x43a670)
 
-// ---- chat_cycle.c and chat_cepstrum.c
+// ---- chat_cycle.c and chat_filter.c
 NUMBERS(float, g_spline_weights, 256, 0x43b4f0)
 NUMBERS(float, g_cepstrum_scale, 44, 0x43a5c0)
 

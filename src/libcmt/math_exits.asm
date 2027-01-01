@@ -167,7 +167,7 @@ not_finite:
 	ret
 __fload_withFB	endp
 
-; Tests the double at [esp + 4] and returns the same flags and the same eax as __fload_withFB, but loads nothing.
+; Tests the stack double. Infinity or NaN sets the zero flag and puts the high 32 bits in eax. Otherwise eax holds the exponent bits.
 ; @asm 0x32800c
 	public __checkTOS_withFB
 __checkTOS_withFB	proc near

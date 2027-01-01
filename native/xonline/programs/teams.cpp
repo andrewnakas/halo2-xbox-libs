@@ -1,6 +1,6 @@
 // The program about teams. The player makes a team, once with a text that the server does not allow, asks two others to join, and looks at the lists of the
-// teams and of the members. A round is registered with the teams of the player. Then a member gets other rights and leaves, the player says yes to another
-// team that has asked, and the own team is deleted. Begin with teams.
+// teams and of the members. A round is registered with the teams of the player. Then Anna gets new rights and the player removes Carla.
+// The player accepts another team's invitation and deletes the first team. Begin with teams.
 #include "made_up_service.h"
 
 // The record of a team as the game gets it; the library has it only in teams_results.cpp.
@@ -129,7 +129,7 @@ void teams()
 	{
 		s_member_properties rights = { 3, 2, { 1, 2 } };
 		static const qword k_round[2] = { 0x1234567801020304LL, 5 };
-		play(100);                                     // until the messages are there
+		play(100);                                     // allow time for the messages to arrive
 		try_lengths();
 		make_team("a forbidden word");
 		make_team("always forward");

@@ -1,7 +1,7 @@
 // The time of the console, which is that of the PC, and what happens by itself while it goes on: the chips and the timers. Begin with kernel_idle.
 //
-// A real console breaks off whatever runs when a chip or a timer wants something. Here that waits until the running thread waits, asks for the time or gives
-// back a lock: these call do_due_work. Only KeTickCount goes on without any call, because programs look at it in loops.
+// A real console breaks off whatever runs when a chip or a timer wants something. Here waits, date queries and some lock releases call do_due_work.
+// It runs only at PASSIVE_LEVEL and never recursively. Only KeTickCount goes on without any call, because programs look at it in loops.
 #include "parts.h"
 
 static int64 g_start;                                   // system_time() when the console was switched on
@@ -9,7 +9,7 @@ bool g_does_due_work;
 extern "C" { volatile DWORD KeTickCount; }              // milliseconds since the start; starts over after 49.7 days
 
 // Each look at the time also brings KeTickCount up to date: so whoever goes on or is called because a time is over sees that by both. Two threads of the PC call
-// this. The number never goes back.
+// this. The count advances modulo 2^32.
 int64 kernel_time()
 {
 	const int64 time = system_time() - g_start;
@@ -57,8 +57,8 @@ void kernel_idle()
 
 	if (next == k_no_time)
 		stop_with("all threads wait for something that never comes", threads_count());
-	// One look at the clock for the question and for the length of the pause: between two looks the time could pass `next`, and Windows takes a pause
-	// below 0 for one without an end
+	// One look at the clock for the question and for the length of the pause: between two looks the time could pass `next`, and a negative delay
+	// could turn into a long unsigned wait on Windows
 	const int64 now = kernel_time();
 	if (next > now)
 		system_sleep(next - now);

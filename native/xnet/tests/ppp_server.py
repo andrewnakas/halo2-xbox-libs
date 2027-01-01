@@ -102,7 +102,7 @@ class PppServer(Machine):
         return []
 
     def options(self, protocol, code, number, data):
-        """Each side asks for its options until the other one agrees. The server asks for its own whenever the console has asked."""
+        """Each side asks for its options until the other one agrees. The server includes its own request until the console agrees."""
         answers, agreed, had = [], self.agreed[protocol], set(self.agreed[protocol])
         if code == REQUEST:
             better = [(kind, self.gives[kind]) for kind, value in options_of(data) if protocol == ADDRESSES and value != self.gives[kind]]

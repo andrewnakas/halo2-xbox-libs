@@ -29,7 +29,7 @@ extern "C" int __cdecl tolower(int c)
 	return IS_CLASS(c, _UPPER) ? c + ('a' - 'A') : c;
 }
 
-// Returns the capital letter of a small letter, any other character as it is. `c` as for tolower.
+// Uppercases a lowercase byte and leaves other bytes and EOF unchanged.
 // @retail 0x3218be
 extern "C" int __cdecl toupper(int c)
 {

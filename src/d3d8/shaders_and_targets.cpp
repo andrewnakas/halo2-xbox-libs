@@ -625,7 +625,6 @@ ASSEMBLY void __stdcall d3d_end_mmx_and_stop()
 	__asm int 3
 }
 
-// Copies `count` dwords into the push buffer.
 __forceinline void copy_dwords(push_dword *to, const dword *from, dword count)
 {
 	memcpy((void *)to, from, count * 4);
@@ -903,7 +902,7 @@ void __stdcall D3DDevice_SetRenderTargetFast(s_surface *target, s_surface *depth
 	}
 	device->depth_buffer = depth;
 	push_dword *push = begin_push(device);
-	dword data = target->data;      // both addresses are sent twice here too
+	dword data = target->data;      // each address supplied is sent twice here too
 	push_1(push, METHOD(1, NV097_SET_SURFACE_COLOR_OFFSET), data);
 	push_1(push + 2, METHOD(1, NV097_SET_SURFACE_COLOR_OFFSET), data);
 	if (depth == 0)

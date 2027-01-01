@@ -1,4 +1,4 @@
-// Calls that make no sense on a PC. Each says so in one line of the log, and gives an answer with which the library that asks can go on.
+// Calls that make no sense on a PC. Most log a message and let the caller continue.
 #include "parts.h"
 
 static NTSTATUS not_here(const char *what)

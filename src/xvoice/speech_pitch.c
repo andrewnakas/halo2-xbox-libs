@@ -19,7 +19,7 @@ double sqrt(double);
 #define k_longest_searched_lag 0.015                      // seconds; the codec itself has lags up to k_longest_lag_seconds
 #define k_smallest_energy 1e-5f                           // stands for 0 in front of a logarithm
 #define k_smallest_sum 1e-6f                              // and in front of a division
-#define k_most_correlation 0.9999f                        // of two pieces that are not the same samples
+#define k_most_correlation 0.9999f                        // limit in the second search except at the longest lag in each neighborhood
 // limits of part_classify, in dB unless they say parts
 #define k_least_level_range 15.0f                         // the levels of speech and of noise are at least this far apart
 #define k_silence_energy 30.0f                            // a part with less is silence by itself
@@ -29,8 +29,8 @@ double sqrt(double);
 extern const s_low_pass g_low_pass_8k, g_low_pass_11k, g_low_pass_16k, g_low_pass_22k;
 
 // Follows the level of speech and the level of noise, in dB, with one more part of the input, whose mean square is `power`.
-// The noise level is the smallest smoothed power of about 1.5 seconds. The speech level is set only once here, from the
-// largest smoothed power, when the first 1.5 seconds are nearly over; after that part_classify moves it.
+// The noise level comes from the smallest smoothed power in the ring. One part before the first 1.5 seconds end, this
+// function sets the speech level from the largest smoothed power. part_classify can move it before and after that.
 // @retail 0x33e163
 void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 {
@@ -73,8 +73,8 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 			extreme = analysis->energies[i];
 	analysis->minimum = extreme;
 	analysis->noise_level = 10.0f * (float)log10(extreme * analysis->frame_samples / analysis->parts);
-	// 4. Once, one part before the 1.5 seconds are full: the first speech level. The places of the ring that no part has filled get the
-	// smallest value; the next part fills the one that is left out here (wanted - 1)
+	// 4. One part before 1.5 seconds are full, set the speech level from the largest smoothed power.
+	// Fill unused places with the smallest value except for wanted - 1, which gets the next part.
 	if (analysis->energies_seen == wanted - 1)
 	{
 		for (i = wanted; i < analysis->energy_count; i++)
@@ -255,7 +255,7 @@ static __forceinline void find_lag_range(const s_wmav_part *part, int step, int 
 	__asm mov edi, edx \
 	__asm jle one_lag
 
-// Lists the highest peaks among the values of the first search, the highest first, with their lags in samples. A peak is a value from which the curve
+// Lists the highest positive peaks of the first search, highest first, with lags in samples. A peak is a value from which the curve
 // turns down: `peaks` receives these as they are and 0 for all others. The first lag counts too if the curve goes down from it, the last one if the
 // curve does not go down to it.
 static __forceinline void list_highest_peaks(s_wmav_part *part, const float *values, float *peaks, int lag_low, int lag_high, int step)
@@ -332,7 +332,7 @@ static __forceinline void find_neighborhood(const s_wmav_part *part, int i, int 
 }
 
 // Adds the squares of two pieces of `compared` samples, a lag apart, to their energies: the early piece begins the samples, the late one ends them.
-// The `overlap` samples that lie in both are squared only once. `square` is a variable of the caller, because of the compiler: docs/STEERED.md.
+// The overlap is squared just once only when it exceeds one sample. The caller supplies `square` for the compiler (docs/STEERED.md).
 static __forceinline void add_energies(const float *sample, int size, int compared, int overlap, int lag, float *early_energy, float *late_energy,
 	float *square)
 {
@@ -873,7 +873,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	analysis->active_count = 0;
 	analysis->last_energy = 30.0f;
 	analysis->noise_crossings = 0.1f;
-	// The ring for the noise level: a little more than the 1.5 seconds that pitch_track_energy_levels looks at
+	// The ring for the noise level holds about 1.52 seconds. Only the startup estimate uses a shorter range.
 	analysis->energy_count = (int)(parts_per_sample * (samples_per_second * 1.52f) + 0.2f);
 	analysis->energies = speech_allocate(analysis->energy_count * sizeof(float));
 	if (analysis->energies == 0)
@@ -935,7 +935,7 @@ void part_analyze(s_wmav_pitch_analysis *analysis, const float *samples, s_wmav_
 	if (magnitudes < k_smallest_sum)
 		magnitudes = k_smallest_sum;
 	part->peakiness = (float)sqrt(mean) / (1.0f / count * magnitudes);
-	// the pitch
+
 	pitch_low_pass(samples, analysis->filtered, analysis->filtered_count, count, analysis->samples_per_second);
 	pitch_find_candidates(analysis->filtered, analysis->decimated, analysis->filtered_count, part);
 }

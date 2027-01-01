@@ -1,5 +1,5 @@
-// What all programs of the runs share: they start and stop the network, make sockets, and note what they see. Begin with run_program at the end, which finds a
-// program by the name of the run. programs.h says what such a program is, and which file has which.
+// What all programs of the runs share: they start and stop the network, make sockets, and note what they see. Begin with run_program at the
+// end, which finds the program named in the setup. programs.h says what such a program is, and which file has which.
 #include "console.h"
 #include "win32_values.h"
 #include "programs.h"
@@ -142,7 +142,7 @@ void start_here()
 
 // ---- sockets
 
-// Makes a socket for datagrams or for a stream, and gives it a port, 0 = any that is free. Returns its handle.
+// Makes a socket and tries to bind it. Port 0 asks for a free port. Returns the socket even if binding fails, or INVALID_SOCKET if creation fails.
 dword open_socket(long type, word port, e_protection protection)
 {
 	dword handle = socket(AF_INET, type, 0);
@@ -248,7 +248,7 @@ static const s_program g_programs[] = {
 	{ 0, 0 },
 };
 
-// Runs the program that has the name of the run. This is the thread of the game; it ends with the program.
+// Runs the program named in the setup. This is the thread of the game; it ends with the program.
 void run_program(void *)
 {
 	const s_program *const lists[] = { g_programs, g_more_programs };

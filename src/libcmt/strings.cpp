@@ -30,7 +30,7 @@ extern "C" int __cdecl _strnicmp(const char *a, const char *b, size_t count)
 	return 0;
 }
 
-// Compares two strings without regard to case. Returns what _strnicmp returns.
+// Compares strings ignoring case. Returns zero for a match, negative if a sorts first and positive if b sorts first.
 // @retail 0x3205a1
 extern "C" int __cdecl _stricmp(const char *a, const char *b)
 {

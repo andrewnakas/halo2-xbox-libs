@@ -19,7 +19,7 @@ extern const int g_pitch_distances[k_pitch_count];
 
 // Scores a pitch by matching harmonics to spectral peaks. Each harmonic owns the interval halfway to its neighbors.
 // Weight each peak by 1 + cos(phase), from 2 at the harmonic to 0 at the boundary. Keep the highest weighted level p.
-// With m the level at the rounded harmonic bin, accumulate p*m/2 - 3*m*m/8 and apply `scale` to the total.
+// For level m at the rounded harmonic bin, sum p*m and m*m separately from k_tiny. Scale half the first sum minus 3/8 of the second.
 // `distance` is the harmonic spacing in 1/4096 bins. Multiplying a bin by `times_64` maps it into peak units
 // because (512 / pitch) * (pitch * 64) = 32768.
 static float rate(int distance, int times_64, const int *peaks, const float *levels, int count, float scale)
@@ -51,7 +51,7 @@ static float rate(int distance, int times_64, const int *peaks, const float *lev
 	return (products * 0.5f - squares * 0.375f) * scale;
 }
 
-// Scores a pitch period in samples. Pass a period above 1/128 sample. The codec uses 8 to 160 samples.
+// Scores a pitch period in samples. Use the codec's range of 8 to 160 samples.
 // Round the period separately to 128ths for harmonic spacing and 64ths for peak phase.
 // Supply increasing peak indices ending in 0x7fff. This marker ends the search. The code ignores `peak_count`.
 // `levels` must cover all actual peaks and all bins below `count`.

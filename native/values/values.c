@@ -17,7 +17,7 @@ enum
 	k_at_base = 0x104,                 // where in it: the address of the header in memory
 	k_at_section_count = 0x11c,
 	k_at_sections = 0x120,             // the address of the table
-	k_base = 0x10000,                  // every game lies there
+	k_base = 0x10000,                  // base address required by this reader
 	k_most_sections = 64,
 	k_room_for_texts = 0x4000,         // bytes, for all texts together
 };
@@ -31,8 +31,8 @@ typedef struct s_section               // 0x38 bytes: as the file has it
 } s_section;
 _Static_assert(sizeof(s_section) == 0x38, "s_section");
 
-// Six section starts that the libraries expect. Each is the address of a function in
-// config/functions.csv: the first one of the sound library, the music decoder, the online library, the network, the films and the devices.
+// Six section starts that the libraries expect. The first five are function addresses in config/functions.csv.
+// The last is listed in config/functions_upstream.csv.
 static const unsigned int k_known_sections[] = { 0x379c60, 0x3873a0, 0x3a0620, 0x3ccfe0, 0x3e0400, 0x4086c0 };
 
 static const char k_damaged[] = "%s is damaged, because it does not have all of %s: copy it from your own copy of the game once more.";
@@ -85,7 +85,6 @@ static int has_section(const s_section *section)
 	return section->size_in_file == 0 || end > section->place && read_at(end - 1, &last, 1);
 }
 
-// Tells whether a section begins at this address.
 static int section_begins_at(unsigned int address)
 {
 	for (unsigned int i = 0; i < g_section_count; i++)
@@ -152,13 +151,13 @@ static char *read_text(unsigned int address)
 
 // ---- the variables
 
-// Returns the next multiple of `size`.
+// Rounds up to a multiple of `size`. An exact multiple stays unchanged.
 static unsigned int round_up(unsigned int number, unsigned int size)
 {
 	return (number + size - 1) / size * size;
 }
 
-// Reads a member of a record, by its letter in the form: from an address of the executable to its place here. Returns 0 if the executable does not have it.
+// Reads a number or copies a text. Leaves an 'a' address in place. Returns 0 on a read or copy failure.
 static int read_member(char kind, unsigned int from, char *to, unsigned int size)
 {
 	unsigned int address;
@@ -211,7 +210,7 @@ static int read_records(const s_value *value)
 	return 1;
 }
 
-// Fills one variable in. Returns 0 with a sentence if that is not possible.
+// Fills one variable unless it was calculated. Returns 0 with a sentence on failure.
 static int read_value(const s_value *value)
 {
 	if (value->is_calculated)
@@ -230,7 +229,7 @@ static const char *open_and_look(const char *path)
 	switch (open_executable(path, &g_executable, g_path))
 	{
 	case _opening_good:
-		setvbuf(g_executable, NULL, _IONBF, 0);        // so each value goes straight into its variable, and no copy of it is left
+		setvbuf(g_executable, NULL, _IONBF, 0);        // keep the file stream from buffering a copy of the values
 		return read_sections() ? NULL : g_what_is_wrong;
 	case _opening_unnamed:
 		return "This program takes numbers from your own copy of the game: set the variable RETAIL_XBE of the environment to the path of its file default.xbe.";

@@ -8,8 +8,8 @@
 
 extern "C"
 {
-	extern int g_default_file_mode;     // _O_BINARY: files are binary unless they are opened as text; 0, as here: the other way round
-	extern int g_withheld_permissions;  // _S_.., what a new file may not get; 0 here
+	extern int g_default_file_mode;     // _O_BINARY makes files binary by default. Otherwise they default to text.
+	extern int g_withheld_permissions;  // _S_.., what a new file may not get
 
 	// the base library has these handles as pointers, the C library as numbers of the same length
 	intptr_t __stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security,

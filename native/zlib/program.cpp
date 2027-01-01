@@ -1,6 +1,6 @@
-// Packs or unpacks what the test sends, with the two entries of src/zlib/one_call.cpp. A case: 1 to pack or 0 to unpack, the level, the room for the
-// result in bytes, whether the library gets functions for its memory (else it calls calloc and free), and the data. The answer: the result, what
-// the library has left in the place for the length, all of the room, and g_left_behind. A case that begins with 2 goes piece by piece, see run_pieces.
+// The zlib test driver reads one request at a time from standard input. See tests/test_zlib.py and message.h.
+// For 0 (unpack) or 1 (pack), main writes status, length, the whole output buffer and the allocation balance.
+// For 2, run_pieces reports each deflate and inflate step as well as the packed and unpacked bytes.
 #include "message.h"
 #define NO_DUMMY_DECL                     // zlib.h leaves it to deflate.h to say what is in the state
 #include "one_call.h"
@@ -33,99 +33,104 @@ static void release(voidpf owner, voidpf block)
 	free(block);
 }
 
-// Gives the stream the next piece: so many bytes of `data`, of which `taken` have been used, but no more than there are, and room for so many bytes at `to`.
-static void give_piece(z_stream *stream, unsigned char *data, uint32_t size, uint32_t taken, uint32_t count, unsigned char *to, uint32_t room)
+// Offer up to count unread bytes and room bytes of output. The caller chooses where output begins.
+static void give_piece(z_stream *stream, unsigned char *data, uint32_t size, uint32_t count, unsigned char *to, uint32_t room)
 {
-	stream->next_in = data + taken;
-	stream->avail_in = count < size - taken ? count : size - taken;
+	stream->next_in = data + stream->total_in;
+	stream->avail_in = count < size - stream->total_in ? count : size - stream->total_in;
 	stream->next_out = to;
 	stream->avail_out = room;
 }
 
-// Packs data piece by piece with the functions of zlib itself, and unpacks the result piece by piece. The message: the level, the bits of the window
-// (negative: without header and checksum), how much memory the state gets, the strategy, whether zlib is to find out what kind of data it is, the data, for
-// each step of packing the bytes of input, the flush and the room for output, and for each step of unpacking the input, the room and the flush. After the last step the
-// rest comes with much room. If zlib refuses to pack with such numbers, it is asked whether it would unpack with this window, and then gets a stream for which it
-// needs a dictionary.
+// Each step gives input bytes, flush mode and output space. Unpacking swaps the last two fields.
+// After the requested steps, try up to five times to finish with all remaining input and space.
+static void run_steps(z_stream *stream, bool packing, unsigned char *data, uint32_t size, unsigned char *out, uint32_t room,
+	const uint32_t *steps, uint32_t count)
+{
+	for (uint32_t i = 0; i < count + 5; i++)
+	{
+		uint32_t input = size, space = room - stream->total_out;
+		int flush = Z_FINISH;
+
+		if (i < count)
+		{
+			const uint32_t *step = steps + 3 * i;
+			uint32_t limit = step[packing ? 2 : 1];
+
+			input = step[0];
+			flush = (int)step[packing ? 1 : 2];
+			if (space > limit)
+				space = limit;
+		}
+		give_piece(stream, data, size, input, out + stream->total_out, space);
+		int status = packing ? deflate(stream, flush) : inflate(stream, flush);
+		put_number(status);
+		put_number(stream->avail_in);
+		put_number(stream->avail_out);
+		// Stop at stream end. Only unpacking stops on errors other than Z_BUF_ERROR.
+		if (status == Z_STREAM_END || (!packing && status < 0 && status != Z_BUF_ERROR))
+			break;
+	}
+}
+
+// If deflate rejects the settings, try the same window with a stream that requests a preset dictionary.
+static void try_dictionary(z_stream *stream, unsigned char *out)
+{
+	// RFC 1950 header with FDICT set and dictionary checksum 0x81726354. Feed one byte per call.
+	static unsigned char header[] = { 0x78, 0xbb, 0x81, 0x72, 0x63, 0x54, 0, 0 };
+
+	for (uint32_t i = 0; i < sizeof(header); i++)
+	{
+		give_piece(stream, header, sizeof(header), 1, out, 1);
+		put_number(inflate(stream, Z_SYNC_FLUSH));
+		put_number(stream->adler);
+	}
+	inflateEnd(stream);
+}
+
+// Read the deflate settings and type detection flag, then three blocks of data, packing steps and unpacking steps.
+// A negative window size selects a raw stream without a header or checksum.
 static void run_pieces(void)
 {
 	int level = (int)take_number(), window_bits = (int)take_number(), memory_level = (int)take_number(), strategy = (int)take_number();
-	uint32_t is_unknown = take_number(), size, step_count, unpack_count, room, packed_size, i;
+	uint32_t detect_type = take_number(), size, step_count, unpack_count, packed_size = 0;
 	unsigned char *data = take_block(&size), *packed, *unpacked;
 	uint32_t *steps = (uint32_t *)take_block(&step_count), *unpack_steps = (uint32_t *)take_block(&unpack_count);
-	z_stream stream;
-	int result;
+	z_stream stream = {};
 
 	step_count /= 3 * sizeof(uint32_t);
 	unpack_count /= 3 * sizeof(uint32_t);
-	room = 2 * size + 1000 + 20 * step_count;
+	uint32_t room = 2 * size + 1000 + 20 * step_count;
 	packed = (unsigned char *)calloc(room, 1);
 	unpacked = (unsigned char *)calloc(size + 1, 1);
-	memset(&stream, 0, sizeof(stream));
 	stream.zalloc = allocate;
 	stream.zfree = release;
 	stream.opaque = k_owner;
-	// packing
-	result = deflateInit2_(&stream, level, Z_DEFLATED, window_bits, memory_level, strategy, ZLIB_VERSION, sizeof(stream));
-	put_number(result);
-	if (result == Z_OK)
-	{
-		if (is_unknown)
-			((deflate_state *)stream.state)->data_type = Z_UNKNOWN;
-		for (i = 0; result != Z_STREAM_END && i < step_count + 5; i++)
-		{
-			uint32_t left = room - stream.total_out;
 
-			if (i < step_count)
-				give_piece(&stream, data, size, stream.total_in, steps[3 * i], packed + stream.total_out, steps[3 * i + 2] < left ? steps[3 * i + 2] : left);
-			else
-				give_piece(&stream, data, size, stream.total_in, size, packed + stream.total_out, left);
-			result = deflate(&stream, i < step_count ? (int)steps[3 * i + 1] : Z_FINISH);
-			put_number(result);
-			put_number(stream.avail_in);
-			put_number(stream.avail_out);
-		}
+	int pack_status = deflateInit2_(&stream, level, Z_DEFLATED, window_bits, memory_level, strategy, ZLIB_VERSION, sizeof(stream));
+	put_number(pack_status);
+	if (pack_status == Z_OK)
+	{
+		if (detect_type)
+			((deflate_state *)stream.state)->data_type = Z_UNKNOWN;
+		run_steps(&stream, true, data, size, packed, room, steps, step_count);
 		put_number(((deflate_state *)stream.state)->data_type);
 		packed_size = stream.total_out;
 		put_number(deflateEnd(&stream));
 		put_block(packed, packed_size);
+	}
 
-		// unpacking
-		put_number(result = inflateInit2_(&stream, window_bits, ZLIB_VERSION, sizeof(stream)));
-		for (i = 0; result >= 0 && result != Z_STREAM_END && i < unpack_count + 5; i++)
-		{
-			uint32_t left = size + 1 - stream.total_out;
-
-			if (i < unpack_count)
-				give_piece(&stream, packed, packed_size, stream.total_in, unpack_steps[3 * i], unpacked + stream.total_out,
-					unpack_steps[3 * i + 1] < left ? unpack_steps[3 * i + 1] : left);
-			else
-				give_piece(&stream, packed, packed_size, stream.total_in, packed_size, unpacked + stream.total_out, left);
-			result = inflate(&stream, i < unpack_count ? (int)unpack_steps[3 * i + 2] : Z_FINISH);
-			put_number(result);
-			if (result == Z_BUF_ERROR)
-				result = Z_OK;                // no more input or no more room than before: the next step brings some
-			put_number(stream.avail_in);
-			put_number(stream.avail_out);
-		}
+	int unpack_status = inflateInit2_(&stream, window_bits, ZLIB_VERSION, sizeof(stream));
+	put_number(unpack_status);
+	if (pack_status == Z_OK)
+	{
+		if (unpack_status >= 0 && unpack_status != Z_STREAM_END)
+			run_steps(&stream, false, packed, packed_size, unpacked, size + 1, unpack_steps, unpack_count);
 		put_block(unpacked, stream.total_out);
 		put_number(inflateEnd(&stream));
 	}
-	else
-	{
-		// the head of a stream that asks for a dictionary with this checksum
-		static unsigned char s_wants_dictionary[] = { 0x78, 0xbb, 0x81, 0x72, 0x63, 0x54, 0, 0 };
-
-		put_number(result = inflateInit2_(&stream, window_bits, ZLIB_VERSION, sizeof(stream)));
-		for (i = 0; result == Z_OK && i < sizeof(s_wants_dictionary); i++)
-		{
-			give_piece(&stream, s_wants_dictionary, sizeof(s_wants_dictionary), stream.total_in, 1, unpacked, 1);
-			put_number(inflate(&stream, Z_SYNC_FLUSH));
-			put_number(stream.adler);
-		}
-		if (result == Z_OK)
-			inflateEnd(&stream);
-	}
+	else if (unpack_status == Z_OK)
+		try_dictionary(&stream, unpacked);
 	put_number(g_left_behind);
 	free(data);
 	free(steps);

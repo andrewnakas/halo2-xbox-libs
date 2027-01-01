@@ -151,7 +151,7 @@ class FileSystem:
         return path
 
     def find_volume(self, path):
-        """Returns the volume, the partition if only that is meant, the names behind it, and the path without links."""
+        """Returns the volume, partition, remaining names and resolved path. A newly recognized volume comes back with None for the partition."""
         path = self.follow_links(path)
         small = path.lower()
         for name, volume in self.volumes.items():
@@ -271,8 +271,8 @@ class FileSystem:
     # ---- reading and writing
 
     def transfer(self, handle, event, io, buffer, size, offset, move):
-        """Has `move`, read_bytes or write_bytes, carry out a call of NtReadFile or NtWriteFile: now, or later if the file was opened for that and the setup
-        has a `delay`. Returns the status."""
+        """Has `move`, read_bytes or write_bytes, carry out a call of NtReadFile or NtWriteFile: now, or later for overlapped calls with a delay.
+        A read at or past the end completes at once. Returns the status."""
         opened = self.opened(handle)
         if opened is None:
             return status.INVALID_HANDLE
@@ -341,8 +341,9 @@ class FileSystem:
         self.tell(('note', f'{opened.path} gets {len(data)} bytes at {place}: {few}'))
 
     def NtReadFile(self, handle, event, routine, context, io, buffer, size, offset):
-        """Reads from a file. `io` gets the status and the number of bytes. Without `offset` it goes on where the last one has ended. If the file was opened for
-        overlapped calls it may return STATUS_PENDING; at the end the event is set then, or without one the file itself counts as signaled."""
+        """Reads from a file. `io` gets the status and the number of bytes. Without an offset it uses the file position. Only synchronous calls
+        advance it. If the file was opened for overlapped calls it may return STATUS_PENDING; at the end the event is set then, or without one
+        the file itself counts as signaled."""
         return self.transfer(handle, event, io, buffer, size, offset, self.read_bytes)
 
     def NtWriteFile(self, handle, event, routine, context, io, buffer, size, offset):
@@ -350,7 +351,7 @@ class FileSystem:
         return self.transfer(handle, event, io, buffer, size, offset, self.write_bytes)
 
     def NtFlushBuffersFile(self, handle, io):
-        """Writes to the disk what is still in memory."""
+        """Checks the file handle. Writes already go to the in-memory disk."""
         return status.SUCCESS if self.opened(handle) else status.INVALID_HANDLE
 
     # ---- what is known of a file
@@ -376,8 +377,8 @@ class FileSystem:
         return status.SUCCESS
 
     def NtSetInformationFile(self, handle, io, information, size, kind):
-        """Changes something of an open file: times and attributes (4), whether it is deleted when it is closed (13), the position (14), how much room is kept
-        for it (19), where it ends (20)."""
+        """Changes something of an open file: times and attributes (4), whether it is deleted when it is closed (13), the position (14), and
+        where it ends (20). A request to reserve space (19) succeeds without changing the file."""
         opened = self.opened(handle)
         if opened is None:
             return status.INVALID_HANDLE

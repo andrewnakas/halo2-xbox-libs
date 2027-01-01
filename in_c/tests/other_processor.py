@@ -87,7 +87,7 @@ def argument(kind, i):
 
 def write_calls(path, source, first):
     """Writes a C file with the functions of `source` and one function more for each that takes its arguments out of a message. Leaves out those with
-    a parameter that no message has (`argument`) or a result of 80 bits, which no test calls directly. Returns the names of the others."""
+    a parameter that no message has (`argument`) or a long double result, which no test calls directly. Returns the names of the others."""
     names, lines = [], [f'#include "{source}"', f'#include "{HERE}/other_processor.h"']
     for name, (result, types) in prototypes(source).items():
         taken, parts = 0, []

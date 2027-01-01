@@ -41,7 +41,7 @@ static void search()
 	close_request(&task);
 }
 
-// Asks for the names of three games until they are there. The first question for a name only notes that it is wanted.
+// Asks twice for the names of three games. The first request for an unknown name marks it as wanted.
 static void ask_for_names()
 {
 	static const dword k_titles[] = { 0x12345678, 0x11112222, 0x12349999 };
@@ -66,7 +66,7 @@ static void send_feedback(dword about, dword kind, const wchar *text)
 	close_request(&task);
 }
 
-// Asks twice, gives feedback, and asks for the names of games. Then the library begins anew, and has the names from the disk.
+// Searches twice, asks for the names of games, then gives feedback. After a restart the library reads the known names from disk.
 void questions()
 {
 	if (start_signed_in(k_services, 3))

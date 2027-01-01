@@ -32,7 +32,7 @@ __forceinline HRESULT c_client::start_file_list(s_package *package, dword size)
 		package->key, sizeof(package->key), size, package->output, sizeof(package->output), &package->head.files_digest, package->event, &package->files);
 }
 
-// Cleans up the package (callback when the request is closed).
+// Closes the package's files and requests and clears its state when the download request closes.
 // @retail 0x3b201f
 void c_client::package_close(s_install *task)
 {

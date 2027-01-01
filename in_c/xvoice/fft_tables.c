@@ -1,5 +1,5 @@
-// The tables of the Fourier transforms, and the way a transform of 2048 and more numbers is cut into smaller ones that fit the cache (nothing in
-// this program has so many). The library's allocation of memory is here, too.
+// Fourier transform tables and memory allocation. The library splits transforms of 2048 or more complex numbers into smaller ones.
+// The tests exercise these long transforms. The chat codec uses shorter ones.
 //
 // The C version of src/xvoice/fft_tables.asm. fft_make_long_tables makes the turns of a long transform, fft_long runs one. Both look in
 // g_column_orders whether the vector is halved (fft_halves) or taken as a matrix (fft_matrix).
@@ -326,7 +326,7 @@ static s_real_factor *allocate_real_factors(int order, int *count, int *first)
 
 // Makes the factors for fft_recombine_real: p = cos(2*pi*k/n) / 2 and q = 1/2 - sin(2*pi*k/n) / 2 with n = 2^order. Returns null if there is no
 // memory.
-// Stands for fft_make_real_factors (0x35e764). Only orders above 3 are asked for.
+// Stands for fft_make_real_factors (0x35e764). The real transform requests this table above order 3.
 s_real_factor *fft_make_real_factors(int order, const float *sine)
 {
 	int quarter, first, i;
@@ -345,7 +345,7 @@ s_real_factor *fft_make_real_factors(int order, const float *sine)
 }
 
 // Makes the factors for fft_recombine_real_to: p = cos(2*pi*k/n) and q = -sin(2*pi*k/n). Returns null if there is no memory.
-// Stands for fft_make_spectrum_factors (0x35e994). Only orders above 3 are asked for.
+// Stands for fft_make_spectrum_factors (0x35e994). The real transform requests this table above order 3.
 s_real_factor *fft_make_spectrum_factors(int order, const float *sine)
 {
 	int quarter, first, i;

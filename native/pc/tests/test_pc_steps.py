@@ -3,7 +3,7 @@ each by a game in Python that calls the library, and what comes of each call has
 compared with it.
 
 Compared are, step by step: the calls of the game with their arguments, the results, what the library has written into the memory of the game, the functions
-of the game that it calls, and how much time has passed. What the library asks of the kernel is the same, too, but is not looked at: only what comes of it.
+of the game that it calls, and how much time has passed. The comparison omits calls to the kernel.
 
 Three kinds of numbers differ, and are not compared by themselves. A handle, an address of memory or the number of a thread has to stand for the same one on the
 other side each time (Comparison.same). The times of files are those of the PC's disk. And how much of the memory and of the disk is free is another matter
@@ -192,8 +192,9 @@ class Steps:
         return [f'{library}.{run}' for library in (OWN, *LIBRARIES) for run in tests_of(library).parts if f'{library}.{run}' not in NOT_ON_A_PC]
 
     def run(self, pool, parts, programs, has_original=True):
-        """Plays these runs on the made-up kernel and with each program. Yields for each run its name, how many entries it has, and what is to say of each.
-        The program `right`, which run_tests.py has beside one with a fault, is not needed: the made-up kernel stands for it."""
+        """Plays shared runs on both kernels and PC-only runs on the PC kernel. Windows skips `other`. Yields for each run its name, how many
+        entries it has, and what is to say of each. The program `right`, which run_tests.py has beside one with a fault, is not needed: the
+        made-up kernel stands for it."""
         programs = {kind: program for kind, program in programs.items() if kind != 'right'}
         reference = {library: build.build_to_compare_with(library) for library in LIBRARIES}
         shape = next((program for program, _ in programs.values() if not program.endswith('.exe')), None) or build.build('pc_steps')

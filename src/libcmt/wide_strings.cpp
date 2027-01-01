@@ -142,8 +142,7 @@ extern "C" wchar_t *__cdecl wcsstr(const wchar_t *text, const wchar_t *part)
 	return 0;
 }
 
-// Compares at most `count` characters of two strings without regard to case. Returns what _wcsicmp returns for these characters: 0 if they
-// are the same, also for a `count` of 0.
+// Compares up to count wide characters, folding A through Z only in the C locale. Returns the first difference or zero.
 // @retail 0x321d77
 extern "C" int __cdecl _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t count)
 {

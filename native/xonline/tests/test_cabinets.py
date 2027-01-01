@@ -33,8 +33,7 @@ def unpack(t, packer, success=True):
 
 @run
 def packages_of_repeats(t):
-    """A packed file without long matches, so that the code for them is empty. Behind each block that is not packed the next one goes on with the distances that are
-    written in front of its bytes."""
+    """A repeating file with both short and long matches. After each plain block the next block uses the distances stored before the plain bytes."""
     plain = repeating_file(2 * 0x8000 + 1000)
     packer = Packer(plain, [(VERBATIM, 12000), (PLAIN, 3000), (VERBATIM, 9000), (PLAIN, 2001), (ALIGNED, 20000), (PLAIN, 500), (VERBATIM, len(plain) - 46501)],
                     calls=False)

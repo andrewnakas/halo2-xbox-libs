@@ -211,7 +211,7 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket
 	return result;
 }
 
-// Fills in the task that connects a socket.
+// Sets up a task to poll the given socket for connection success or failure without starting the connection.
 // @retail 0x3c23ea
 void c_client::socket_connect_init(long socket, void *event, s_socket_transfer *transfer)
 {

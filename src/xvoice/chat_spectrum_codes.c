@@ -102,7 +102,7 @@ void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 		spectrum[i] = residual[i] + mean[i];
 }
 
-// Turns the numbers of spectrum_quantize back into the 12 spectrum parameters. `count` is always 12.
+// Reconstructs 12 spectrum parameters in pairs, using voicing to select the predictors and the first code book.
 // @retail 0x347eb0
 void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 {

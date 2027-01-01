@@ -11,7 +11,7 @@ extern "C" int __cdecl abs(int);
 #define k_loud_after_silence 600       // after a quiet frame
 #define k_loud_after_voice 800         // after a loud one
 #define k_silence_limit 200            // ms of silence that still belong to the spurt
-#define k_max_spurt_time 30000         // ms, then a new spurt begins
+#define k_max_spurt_time 30000         // ms, checked with > before counting the next frame
 
 // A voice mail begins like a wave file: "RIFF" with its size, "WAVE", "fmt " with the 0x40 bytes of s_mail_wave_header, "data" with
 // its size.
@@ -111,9 +111,9 @@ HRESULT c_chat_encoder::open()
 	return result;
 }
 
-// Returns true if somebody speaks: a sample of the packet is loud, or one was in the last 200 ms. Counts the spurts: one ends
-// with a pause or as soon as it is longer than 30 seconds. As in the original the first ten frames of an encoder count as voice even
-// if all is quiet, because silence_time begins at 0: so 200 ms of silence are sent at the beginning.
+// Counts a loud frame and up to 200 ms of silence as speech, including silence at startup.
+// The spurt counter advances when speech ends or when the previous frame took the spurt past 30 seconds.
+// A frame that still counts as speech then starts the next spurt.
 // @retail 0x336ea6
 BOOL c_chat_encoder::detect_voice(byte *data)
 {
@@ -441,7 +441,7 @@ HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 	if (*(DWORD *)in != sizeof(s_mail_wave_header))
 		goto done;
 	in += 4;
-	// the format
+
 	header = (s_mail_wave_header *)in;
 	if (header->tag != WAVE_FORMAT_WMAVOICE9 || header->bits != k_sample_bytes * 8 || header->channels != 1)
 		goto done;

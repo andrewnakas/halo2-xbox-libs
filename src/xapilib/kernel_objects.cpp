@@ -82,7 +82,7 @@ extern "C" HANDLE WINAPI CreateEventA(void *security, BOOL manual, BOOL set, con
 	return finish_create(status, handle);
 }
 
-// Sets an event, so that threads that wait for it go on. Returns FALSE on failure, with the reason as the last error.
+// Sets an event. An automatic reset lets one waiter go on. Returns FALSE on failure, with the reason as the last error.
 // @retail 0x2d61cb
 extern "C" BOOL WINAPI SetEvent(HANDLE event)
 {
@@ -135,10 +135,10 @@ extern "C" BOOL WINAPI ReleaseMutex(HANDLE mutex)
 	return win32_result(NtReleaseMutant(mutex, 0));
 }
 
-// Waits for an object, at most for a number of milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0 if the object
-// was signaled, STATUS_TIMEOUT, STATUS_ABANDONED if the thread that owned a mutex has ended, or STATUS_USER_APC if an asynchronous
-// call ended the wait. Only an `alertable` wait can end that way. Each time that such a wait is alerted (STATUS_ALERTED), it starts
-// over with the whole time, so it can last longer than `milliseconds`.
+// Waits for an object for the given number of milliseconds. Each STATUS_ALERTED restarts the full timeout in an alertable wait.
+// Returns WAIT_FAILED on failure, 0 for a signaled object, STATUS_TIMEOUT when time runs out or STATUS_ABANDONED when a mutex
+// owner has exited without releasing the mutex. An asynchronous call can end an alertable wait with STATUS_USER_APC.
+// Repeated alerts can make the total wait longer than the requested timeout.
 // @retail 0x2d62e4
 extern "C" DWORD WINAPI WaitForSingleObjectEx(HANDLE object, DWORD milliseconds, BOOL alertable)
 {
@@ -231,7 +231,7 @@ extern "C" DWORD WINAPI WaitForMultipleObjects(DWORD count, const HANDLE *object
 	return WaitForMultipleObjectsEx(count, objects, all, milliseconds, FALSE);
 }
 
-// Lets the thread sleep for a number of milliseconds.
+
 // @retail 0x2d6426
 extern "C" void WINAPI Sleep(DWORD milliseconds)
 {

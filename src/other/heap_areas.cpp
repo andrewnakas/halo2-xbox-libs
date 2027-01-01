@@ -18,7 +18,6 @@ long g_heap_area_page_size;            // 0 before the first call of get_page_si
 
 // @symbol ??_7c_area_source@@6B@ 0x41661c
 
-// Constructs the source. There is nothing to set up.
 // @symbol ??0c_area_source@@QAE@XZ 0x329d20
 c_area_source::c_area_source()
 {
@@ -70,7 +69,7 @@ void *c_area_source::new_area(long alignment_mask, long size, bool)
 	return VirtualAlloc(0, size, MEM_COMMIT, PAGE_READWRITE);
 }
 
-// Has nothing to do; areas that were not given back stay. The compiler makes the second symbol, which also frees the object.
+// Has nothing to do. Areas that were not given back stay. The second symbol also frees the object if the caller requests it.
 // @symbol ??1c_area_source@@UAE@XZ 0x329e10
 // @symbol ??_Gc_area_source@@UAEPAXI@Z 0x329e20
 c_area_source::~c_area_source()

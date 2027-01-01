@@ -45,7 +45,7 @@ extern "C" int __cdecl atoi(const char *text)
 	return atol(text);
 }
 
-// Returns the decimal number of 64 bits at the start of a text, or 0 if there is none; the rules are those of atol.
+// Reads a signed decimal prefix after whitespace, returning its low 64 bits or zero if no digits follow.
 // @retail 0x321740
 extern "C" __int64 __cdecl _atoi64(const char *text)
 {

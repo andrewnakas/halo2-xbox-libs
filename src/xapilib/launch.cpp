@@ -134,8 +134,8 @@ void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const 
 // Restarts the console into a program. `path` may name one on drive D:, one of the title's update (T:\$U\) or, with
 // k_launch_drive_y, one on the partition of the dashboard (Y:). If `path` is 0 the dashboard starts. `type`, an LDT_ number,
 // counts only for a program that gets `data`. Returns only on failure, with an error code: ERROR_INVALID_PARAMETER if the path is
-// another one, or too long on T: or Y:, else that there is no memory for the launch data page. That error can come too late: the
-// target of drive D: is saved in the page first, see the remark at the end. A path on drive D: that is too long is cut.
+// another one, or too long on T: or Y:, else that there is no memory for the launch data page. For T:, Y: and programs on D:
+// that get data, the target of D: is saved before checking for that error. A path on drive D: that is too long is cut.
 // @retail 0x2d111e
 DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD flags, DWORD type)
 {

@@ -164,7 +164,6 @@ long c_events::events_peer_news_wait(long player)
 	return players[player].peer_news_wait();
 }
 
-// Puts a notice about a message into the queue of a player.
 // @retail 0x3bbaa8
 void c_events::events_add_notice(long player, const s_message *message)
 {

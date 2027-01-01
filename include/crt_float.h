@@ -27,8 +27,8 @@ CHECK_SIZE(s_long_double, 0xc);
 struct s_long_double_10           // a number as the floating point unit has it
 {
 	unsigned long low;            // 0x0
-	unsigned long high;           // 0x4
-	unsigned short exponent;      // 0x8
+	unsigned long high;           // 0x4: top bit is the digit before the binary point
+	unsigned short exponent;      // 0x8: biased by k_long_double_bias, with the sign in bit 15
 };
 CHECK_SIZE(s_long_double_10, 0xa);
 #pragma pack(pop)
@@ -69,7 +69,7 @@ struct s_decimal                  // a double in decimal digits, from _fltout2
 	int sign;                     // '-' or ' '
 	int exponent;                 // the decimal point is after this many digits; -2: "123" is 0.00123
 	int is_number;                // 0: infinite or a NaN; `digits` is a text such as "1#INF" then
-	char *digits;
+	char *digits;                  // points into the caller's buffer
 };
 CHECK_SIZE(s_decimal, 0x10);
 

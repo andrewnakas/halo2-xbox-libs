@@ -26,7 +26,7 @@ extern struct s_stopped_channel { dword put, get; } g_stopped_channel;
 #define RECENT_INDEX(time) (((time) >> 1) & k_recent_fences - 1)
 
 // d3d_wait_for_fence, in bytes that the chip still has to read
-#define k_sleep_distance 0x2400     // from here on the thread sleeps
+#define k_sleep_distance 0x2400     // minimum distance for considering sleep
 #define k_too_close 0x2000          // the chip may have read what would be changed
 
 #define k_least_rest 0x4000         // bytes: if a new segment would leave no more than this at the end of the push buffer, it gets all that is left
@@ -72,7 +72,7 @@ HRESULT __stdcall d3d_create_push_buffer(s_device *device)
 	device->push_end = device->push_start + (g_push_buffer_size >> 2);
 	device->put = device->push_start;
 	device->limit = device->push_start + (g_segment_size >> 2) - (k_push_room + 1);
-	device->time = 5;      // the chip has reached the fence before it. An odd number, so that by steps of 2 it never becomes 0
+	device->time = 5;      // the next fence. It starts odd and advances by 2, so it never reaches 0
 	*device->gpu_time = 3;
 	// how many segments there can be, rounded up to a power of two, for segment_mask
 	dword count = (g_push_buffer_size - 1) / g_segment_size;
@@ -101,8 +101,8 @@ dword __stdcall d3d_set_fence(dword flags)
 	push[1] = FENCE_MARK(push, time, device->wraps);
 	push[2] = METHOD(1, NV097_BACK_END_WRITE_SEMAPHORE_RELEASE);
 	push[3] = time;
-	push[4] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);      // these two only keep room, d3d_wait_for_fence writes others over them:
-	push[5] = 0;                                           // the color for clearing, which each clear sets again
+	push[4] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);      // d3d_wait_for_fence may replace these clear color commands
+	push[5] = 0;                                           // each clear supplies its own color
 	push[6] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);
 	push[7] = 0;
 	device->put = push + k_fence_dwords;
@@ -263,9 +263,9 @@ push_dword *__stdcall d3d_read_position_for_wait(s_device *device, dword wait)
 	return get;
 }
 
-// Waits until the chip has reached a fence. If there is much left, the fence is changed into one that sets an event, and the thread sleeps; else
-// it looks again and again. The title's callback is called before either, so twice if the chip comes too near to sleep after the first call; then
-// k_wait_spins is set. A fence whose place has been used again counts as reached.
+// Waits until the chip has reached a fence. A fence whose place has been used again counts as reached. If the chip is far enough
+// away, the thread tries to sleep until the chip signals an event. Otherwise it polls. The optional callback runs before the sleep attempt
+// and gets k_wait_spins before polling. The distance is checked again after the callback and after writing the commands.
 // @retail 0x3fa970
 void __stdcall d3d_wait_for_fence(dword time, dword flags)
 {
@@ -438,7 +438,7 @@ void __stdcall d3d_kick(s_device *device)
 	}
 }
 
-// Tells the chip how far it may read, and waits until it is idle.
+// Tells the chip how far it may read and waits until it is idle. Skips both steps if the device has stopped.
 // @retail 0x3face0
 void __stdcall d3d_kick_and_wait(s_device *device)
 {
@@ -581,8 +581,8 @@ __forceinline void copy_pairs(push_dword *push, const word *indices, dword pairs
 	}
 }
 
-// Copies the pairs of indices of a large command behind its header, 64 bytes at a time and past the processor's cache. The header at `push` and the
-// first 15 pairs make the first block; the number of pairs must fill the last one, and there must be two blocks at least.
+// Copies pairs of indices in 64-byte blocks. The header and the first 15 pairs make one block. The first pair uses an ordinary store.
+// The rest use non-temporal stores. The pairs must fill the last block and there must be at least two blocks.
 __forceinline void copy_blocks(push_dword *push, const word *indices, dword pairs)
 {
 	__asm
@@ -643,10 +643,10 @@ again:
 	}
 }
 
-// Draws vertices by a list of indices, which are copied into the push buffer, two in each dword. If there are enough, they are copied in blocks of 64
-// bytes past the processor's cache: first a small command, until the push buffer is aligned to 32 bytes, then large ones, whose first block begins
-// with the command's header. The first large one takes the whole blocks of what the full ones would leave over, if that is
-// k_fewest_for_blocks indices or more. The rest goes in an ordinary copy, an odd last index alone.
+// Draws vertices by a list of indices, which are copied into the push buffer, two in each dword. For a long list a short command aligns the
+// next header to 32 bytes if needed. Large commands fill 64-byte blocks, including the header, as in copy_blocks. The first large one takes
+// the whole blocks of what the full ones would leave over, if that is k_fewest_for_blocks indices or more. The rest goes in an ordinary
+// copy, an odd last index alone.
 // @retail 0x3fafa0
 void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word *indices)
 {

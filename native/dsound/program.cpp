@@ -1,10 +1,10 @@
-// Calls the sound library as a game does, on the made-up console of the folder console/, for the tests. A case is a row of calls: each begins with a
-// number of e_call, and take_number, take_float .. read what else it needs. After each call the program writes four blocks: what the call has
-// returned, what it has written into the registers of the chip, in order, what the memory looks like that library and chip share, and the states of
-// the effects.
+// Run one row of DirectSound calls on the simulated console. Each e_call number selects a handler in run_call.
+// Handlers read arguments with take_number from message.h and local readers such as take_float.
+// Each call returns four blocks in order. They contain the result, chip register writes, memory checksums and counts with the time, and effect state.
+// See tests/test_dsound.py for the matching reader.
 //
-// The tests also build this program around the original and run it in the emulator (native/tests/around_the_original.py). So it uses only the public
-// functions, what the library shares with the chip, and for `disturb` a few inner ones.
+// native/tests/around_the_original.py also builds this driver around the original for the emulator.
+// See disturb for calls to internal functions.
 #include "message.h"
 #include "dsound_entries.h"
 #include "dsound_hardware.h"
@@ -410,7 +410,7 @@ static void set_effect_units()
 
 static bink::s_track g_track;                     // the sound track that plays
 
-// What sound_output.c takes from other files of src/bink: the time in milliseconds, which goes on a little with each look at it, and memory.
+// What sound_output.c takes from other files of src/bink: memory and the time in milliseconds. Repeated reads can advance the clock.
 extern "C" unsigned long __stdcall movie_get_time(void)
 {
 	LARGE_INTEGER now;
@@ -550,54 +550,15 @@ static void disturb()
 	}
 }
 
-// Each of the next four functions makes the calls about one subject. It returns false if this call is about another one.
+// Each handler reads only the arguments of a call it recognizes. A false return leaves the message untouched.
 
-// The console, the device and its effects.
-static bool call_device(uint32_t call)
+// Read each vector before its apply flag. Argument evaluation order depends on the compiler.
+static bool call_listener(uint32_t call)
 {
 	float x, y, z, top_x, top_y, top_z;
-	dword number = 0;
-	s_device_caps caps;
 
 	switch (call)
 	{
-	case _call_console:
-		g_system.speakers = take_number();
-		HalBootSMCVideoMode = take_number();
-		g_forced_speaker_configuration = take_number();
-		g_chip.codec_is_dead = take_number();
-		break;
-	case _call_use_3d:
-		DirectSoundUseLightHRTF4Channel();
-		break;
-	case _call_create_device:
-		result(DirectSoundCreate(0, &g_device, 0));
-		result(g_device != 0);
-		break;
-	case _call_release_device:
-		result(IDirectSound_Release(g_device));
-		if (take_number())
-			g_device = 0;
-		break;
-	case _call_caps:
-		memset(&caps, 0, sizeof(caps));           // after the shutdown the library leaves it as it is
-		result(IDirectSound_GetCaps(g_device, &caps));
-		result_bytes(&caps, sizeof(caps));
-		break;
-	case _call_speakers:
-		result(IDirectSound_GetSpeakerConfig(g_device, &number));
-		result(number);
-		break;
-	case _call_mixbin_headroom:
-		number = take_number();
-		result(IDirectSound_SetMixBinHeadroom(g_device, number, take_number()));
-		break;
-	case _call_start_group:
-		result(IDirectSound_SynchPlayback(g_device));
-		break;
-	case _call_commit:
-		result(IDirectSound_CommitDeferredSettings(g_device));
-		break;
 	case _call_distance_factor:
 		x = take_float();
 		result(IDirectSound_SetDistanceFactor(g_device, x, take_number()));
@@ -619,112 +580,73 @@ static bool call_device(uint32_t call)
 		x = take_float(), y = take_float(), z = take_float();
 		result(IDirectSound_SetPosition(g_device, x, y, z, take_number()));
 		break;
-	case _call_work:
-		DirectSoundDoWork();
-		break;
-	case _call_pass_time:
-		kernel_pass_time(take_number());
-		break;
-	case _call_shut_down:
-		kernel_shut_down();
-		break;
-	case _call_disturb:
-		disturb();
-		break;
-	// effects
-	case _call_load_effects:
-		load_effects();
-		break;
-	case _call_get_effect:
-		get_effect();
-		break;
-	case _call_set_effect:
-		set_effect();
-		break;
-	case _call_set_effect_units:
-		set_effect_units();
-		break;
 	default:
 		return false;
 	}
 	return true;
 }
 
-// Samples, and buffers that play them.
-static bool call_buffer(uint32_t call)
+static bool call_device(uint32_t call)
 {
-	dword numbers[2] = { 0, 0 };
-	float x, y, z;
-	s_buffer *buffer;
-	s_voice_levels levels;
-	qword time;
-	uint32_t slot;
+	dword speakers = 0, bin;
+	s_device_caps caps;
 
 	switch (call)
 	{
-	case _call_samples:
-		slot = take_number() % k_slots;
-		g_samples[slot].data = take_bytes(&g_samples[slot].size);
+	case _call_console:
+		g_system.speakers = take_number();
+		HalBootSMCVideoMode = take_number();
+		g_forced_speaker_configuration = take_number();
+		g_chip.codec_is_dead = take_number();
 		break;
-	case _call_create_buffer:
-		create_buffer();
+	case _call_use_3d: DirectSoundUseLightHRTF4Channel(); break;
+	case _call_create_device:
+		result(DirectSoundCreate(0, &g_device, 0));
+		result(g_device != 0);
 		break;
-	case _call_buffer_release:
-		slot = take_number() % k_slots;
-		result(g_buffers[slot] ? IDirectSoundBuffer_Release(g_buffers[slot]) : k_none);
-		g_buffers[slot] = 0;
+	case _call_release_device:
+		result(IDirectSound_Release(g_device));
+		if (take_number())
+			g_device = 0;
 		break;
-	case _call_buffer_data:
-		buffer = take_buffer();
-		slot = take_number();
-		numbers[0] = take_number();
-		numbers[1] = take_number();
-		result(IDirectSoundBuffer_SetBufferData(buffer, slot == k_none ? 0 : g_samples[slot % k_slots].data + numbers[0], numbers[1]));
+	case _call_caps:
+		memset(&caps, 0, sizeof(caps));           // after the shutdown the library leaves it as it is
+		result(IDirectSound_GetCaps(g_device, &caps));
+		result_bytes(&caps, sizeof(caps));
 		break;
-	case _call_buffer_fill:                       // writes samples into a buffer with memory of its own
-	{
-		uint32_t size;
-		byte *samples;
-
-		buffer = take_buffer();
-		numbers[0] = take_number();
-		samples = take_block(&size);
-		memcpy(start_of(buffer) + numbers[0], samples, size);
-		free(samples);
+	case _call_speakers:
+		result(IDirectSound_GetSpeakerConfig(g_device, &speakers));
+		result(speakers);
 		break;
+	case _call_mixbin_headroom:
+		bin = take_number();
+		result(IDirectSound_SetMixBinHeadroom(g_device, bin, take_number()));
+		break;
+	case _call_start_group: result(IDirectSound_SynchPlayback(g_device)); break;
+	case _call_commit: result(IDirectSound_CommitDeferredSettings(g_device)); break;
+	case _call_work: DirectSoundDoWork(); break;
+	case _call_pass_time: kernel_pass_time(take_number()); break;
+	case _call_shut_down: kernel_shut_down(); break;
+	case _call_disturb: disturb(); break;
+	case _call_load_effects: load_effects(); break;
+	case _call_get_effect: get_effect(); break;
+	case _call_set_effect: set_effect(); break;
+	case _call_set_effect_units: set_effect_units(); break;
+	default:
+		return call_listener(call);
 	}
-	case _call_buffer_play:
-		buffer = take_buffer();
-		result(IDirectSoundBuffer_Play(buffer, 0, 0, take_number()));
-		break;
-	case _call_buffer_stop:
-		result(sound_buffer_stop(take_buffer()));
-		break;
-	case _call_buffer_stop_at:
-		buffer = take_buffer();
-		time = take_time();
-		result(IDirectSoundBuffer_StopEx(buffer, time, take_number()));
-		break;
-	case _call_buffer_pause:
-		buffer = take_buffer();
-		result(IDirectSoundBuffer_Pause(buffer, take_number()));
-		break;
-	case _call_buffer_status:
-		result(IDirectSoundBuffer_GetStatus(take_buffer(), &numbers[0]));
-		result(numbers[0]);
-		break;
-	case _call_buffer_get_position:
-		result(sound_buffer_get_play_position(take_buffer(), &numbers[0], &numbers[1]));
-		result(numbers[0]);
-		result(numbers[1]);
-		break;
-	case _call_buffer_set_position:
-		buffer = take_buffer();
-		result(IDirectSoundBuffer_SetCurrentPosition(buffer, take_number()));
-		break;
-	case _call_buffer_lock:
-		lock_buffer();
-		break;
+	return true;
+}
+
+static bool call_buffer_settings(uint32_t call)
+{
+	s_buffer *buffer;
+	s_voice_levels levels;
+	float x, y, z;
+	dword volume, apply;
+
+	switch (call)
+	{
 	case _call_buffer_volume:
 		buffer = take_buffer();
 		result(IDirectSoundBuffer_SetVolume(buffer, (long)take_number()));
@@ -761,8 +683,8 @@ static bool call_buffer(uint32_t call)
 		break;
 	case _call_buffer_cone_volume:
 		buffer = take_buffer();
-		numbers[0] = take_number();
-		result(IDirectSoundBuffer_SetConeOutsideVolume(buffer, (long)numbers[0], take_number()));
+		volume = take_number();
+		result(IDirectSoundBuffer_SetConeOutsideVolume(buffer, (long)volume, take_number()));
 		break;
 	case _call_buffer_max_distance:
 		buffer = take_buffer();
@@ -786,8 +708,8 @@ static bool call_buffer(uint32_t call)
 		break;
 	case _call_buffer_reverb:
 		buffer = take_buffer();
-		numbers[0] = take_number();
-		result(IDirectSoundBuffer_SetI3DL2Source(buffer, take_record<s_voice_reverb_values>(), numbers[0]));
+		apply = take_number();
+		result(IDirectSoundBuffer_SetI3DL2Source(buffer, take_record<s_voice_reverb_values>(), apply));
 		break;
 	default:
 		return false;
@@ -795,58 +717,88 @@ static bool call_buffer(uint32_t call)
 	return true;
 }
 
-// Streams.
-static bool call_stream(uint32_t call)
+static bool call_buffer(uint32_t call)
 {
-	dword status = 0;
-	c_media_object *stream;
-	s_voice_levels levels;
-	s_media_info info;
+	dword status = 0, play_cursor = 0, write_cursor = 0;
+	uint32_t offset, size;
+	s_buffer *buffer;
 	qword time;
 	uint32_t slot;
 
 	switch (call)
 	{
-	case _call_create_stream:
-		create_stream();
-		break;
-	case _call_stream_share:
-		stream = take_stream();
-		result(stream->add_reference());
-		result(stream->release());
-		break;
-	case _call_stream_release:
+	case _call_samples:
 		slot = take_number() % k_slots;
-		result(g_streams[slot] ? g_streams[slot]->release() : k_none);
-		g_streams[slot] = 0;
+		g_samples[slot].data = take_bytes(&g_samples[slot].size);
 		break;
-	case _call_stream_info:
-		memset(&info, 0, sizeof(info));
-		result(take_stream()->get_info(&info));
-		result_bytes(&info, sizeof(info));
+	case _call_create_buffer: create_buffer(); break;
+	case _call_buffer_release:
+		slot = take_number() % k_slots;
+		result(g_buffers[slot] ? IDirectSoundBuffer_Release(g_buffers[slot]) : k_none);
+		g_buffers[slot] = 0;
 		break;
-	case _call_stream_status:
-		result(take_stream()->get_status(&status));
+	case _call_buffer_data:
+		buffer = take_buffer();
+		slot = take_number();
+		offset = take_number();
+		size = take_number();
+		result(IDirectSoundBuffer_SetBufferData(buffer, slot == k_none ? 0 : g_samples[slot % k_slots].data + offset, size));
+		break;
+	case _call_buffer_fill:                       // writes samples into a buffer with memory of its own
+	{
+		byte *samples;
+
+		buffer = take_buffer();
+		offset = take_number();
+		samples = take_block(&size);
+		memcpy(start_of(buffer) + offset, samples, size);
+		free(samples);
+		break;
+	}
+	case _call_buffer_play:
+		buffer = take_buffer();
+		result(IDirectSoundBuffer_Play(buffer, 0, 0, take_number()));
+		break;
+	case _call_buffer_stop:
+		result(sound_buffer_stop(take_buffer()));
+		break;
+	case _call_buffer_stop_at:
+		buffer = take_buffer();
+		time = take_time();
+		result(IDirectSoundBuffer_StopEx(buffer, time, take_number()));
+		break;
+	case _call_buffer_pause:
+		buffer = take_buffer();
+		result(IDirectSoundBuffer_Pause(buffer, take_number()));
+		break;
+	case _call_buffer_status:
+		result(IDirectSoundBuffer_GetStatus(take_buffer(), &status));
 		result(status);
 		break;
-	case _call_stream_packet:
-		add_packet();
+	case _call_buffer_get_position:
+		result(sound_buffer_get_play_position(take_buffer(), &play_cursor, &write_cursor));
+		result(play_cursor);
+		result(write_cursor);
 		break;
-	case _call_stream_end:
-		result(take_stream()->end_after_packets());
+	case _call_buffer_set_position:
+		buffer = take_buffer();
+		result(IDirectSoundBuffer_SetCurrentPosition(buffer, take_number()));
 		break;
-	case _call_stream_flush:
-		result(take_stream()->flush());
-		break;
-	case _call_stream_flush_at:
-		stream = take_stream();
-		time = take_time();
-		result(IDirectSoundStream_FlushEx(stream, time, take_number()));
-		break;
-	case _call_stream_pause:
-		stream = take_stream();
-		result(IDirectSoundStream_Pause(stream, take_number()));
-		break;
+	case _call_buffer_lock: lock_buffer(); break;
+	default:
+		return call_buffer_settings(call);
+	}
+	return true;
+}
+
+static bool call_stream_settings(uint32_t call)
+{
+	c_media_object *stream;
+	s_voice_levels levels;
+	uint32_t slot;
+
+	switch (call)
+	{
 	case _call_stream_volume:
 		stream = take_stream();
 		result(IDirectSoundStream_SetVolume(stream, (long)take_number()));
@@ -891,6 +843,54 @@ static bool call_stream(uint32_t call)
 		break;
 	default:
 		return false;
+	}
+	return true;
+}
+
+static bool call_stream(uint32_t call)
+{
+	dword status = 0;
+	c_media_object *stream;
+	s_media_info info;
+	qword time;
+	uint32_t slot;
+
+	switch (call)
+	{
+	case _call_create_stream: create_stream(); break;
+	case _call_stream_share:
+		stream = take_stream();
+		result(stream->add_reference());
+		result(stream->release());
+		break;
+	case _call_stream_release:
+		slot = take_number() % k_slots;
+		result(g_streams[slot] ? g_streams[slot]->release() : k_none);
+		g_streams[slot] = 0;
+		break;
+	case _call_stream_info:
+		memset(&info, 0, sizeof(info));
+		result(take_stream()->get_info(&info));
+		result_bytes(&info, sizeof(info));
+		break;
+	case _call_stream_status:
+		result(take_stream()->get_status(&status));
+		result(status);
+		break;
+	case _call_stream_packet: add_packet(); break;
+	case _call_stream_end: result(take_stream()->end_after_packets()); break;
+	case _call_stream_flush: result(take_stream()->flush()); break;
+	case _call_stream_flush_at:
+		stream = take_stream();
+		time = take_time();
+		result(IDirectSoundStream_FlushEx(stream, time, take_number()));
+		break;
+	case _call_stream_pause:
+		stream = take_stream();
+		result(IDirectSoundStream_Pause(stream, take_number()));
+		break;
+	default:
+		return call_stream_settings(call);
 	}
 	return true;
 }

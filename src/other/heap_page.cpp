@@ -4,13 +4,13 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Calls the constructors of the links and does nothing else.
+// Starts a page with empty links for its bucket, header group and local page table.
 // @symbol ??0c_find_link@@QAE@XZ 0x32f010
 c_find_link::c_find_link()
 {
 }
 
-// Calls the destructors of the links and does nothing else.
+// Clears a page's local table, header group and bucket links without removing it from their lists.
 // @symbol ??1c_find_link@@QAE@XZ 0x32f070
 c_find_link::~c_find_link()
 {

@@ -9,7 +9,7 @@ from file_runs import search
 from memory_runs import COMMIT, DECOMMIT, PAGE, READ_AND_WRITE, RELEASE, RESERVE
 from kernel_on_a_pc import ALL_MEMORY, NAME
 from kernel_records import STATE
-from runs import Restart, Runs, runs_into
+from runs import Runs, runs_into
 from system_kernel import MILLISECOND  # native/system/tests
 from thread_runs import ABANDONED, NOT_A_HANDLE, NOT_OWNER, SUSPENDED, TIMEOUT, new_thread
 from title_runs import LEFT_DATA, left_data
@@ -368,7 +368,7 @@ def timer_between_locks(g):
 @run
 def pauses_beside_much_else(g):
     """Each pause has an end when time passes between any two looks at the clock, also if it is over between the look that says for how long to rest and the one
-    before it. Windows would rest forever then."""
+    before it. A negative delay could turn into a long unsigned wait on Windows."""
     g.call('set_time_of_a_look', 7)
     for pause in range(1, 60):                         # milliseconds: some of them are over just there
         before = g.call('GetTickCount')
@@ -506,10 +506,8 @@ def told_of_the_end(g):
         record = g.place([g.function(number, lambda _, number=number: told.append(number)), 0, 0, 0])      # the function, its importance, its place in a list
         g.call('HalRegisterShutdownNotification', record, 1)
     g.call('HalRegisterShutdownNotification', record, 0)
-    try:
-        g.call('HalReturnToFirmware', 2)
-    except Restart:
-        pass
+    g.call('HalReturnToFirmware', 2)
+    g.expect('the console does not restart', g.restarts)
     g.expect(f'told were {told}', told == [2])
 
 

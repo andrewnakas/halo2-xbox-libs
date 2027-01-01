@@ -1,11 +1,6 @@
-"""Writes made-up sound files for the music decoder (src/wmadec), bit by bit: an ASF header, packets with payloads, and in these the superframes of
-the codec, versions 1 and 2. The numbers in them are random, but every part of the format gets its turn: frames of one or of many blocks, sums and
-differences of the channels, noise bands, exponents and filters, frames that go on in the next superframe, padding, compressed payloads, payloads of
-another stream.
-
-The code trees and the numbers that name the parts of a file are read from the original, and so is what the decoder calculates from the format (Shape),
-such as the edges of the bands: the original opens a file without packets and is asked for its numbers. The names are those of include/wmadec_lib.h, which
-explains them."""
+"""Build ASF files for test_wmadec.py. Use file_header for the stream description and packets for the encoded superframes.
+Trees reads the code tables from the game. Shape reads the decoder settings after the original opens a file with one zero-filled packet.
+The field names follow include/wmadec_lib.h."""
 import math
 import struct
 
@@ -21,6 +16,7 @@ GUIDS['data'] = bytes([GUIDS['header'][0] + 6]) + GUIDS['header'][1:]          #
 EXPONENTS, HEADERS, BLOCK_SIZES, DOUBLINGS_SHIFT, WEIGHTS_BY_BLOCK = 1, 2, 4, 3, 0x20     # k_option_
 CODE_IN_FULL, CODE_END, CODE_PAIRS = 0, 1, 2
 FIXED_HEADER_BITS = 11
+STREAM, DECODER_OF_STREAM = 0x34, 0x158  # c_audio_file::stream and s_stream::decoder in the original
 OTHER_STREAM = 2                    # the number of a stream that the decoder passes over
 
 
@@ -109,6 +105,19 @@ class Trees:
                 self.pairs[prefix, number] = {(runs[v - CODE_PAIRS], levels[v - CODE_PAIRS]): code for v, code in codes.items() if v >= CODE_PAIRS}
 
 
+def words(o, address, count=1):
+    """Read unsigned 32-bit words from the emulator."""
+    return struct.unpack(f'<{count}I', o.read(address, 4 * count))
+
+
+def codec_of(o, file):
+    """Follow c_audio_file::stream, s_stream::decoder and the two leading pointers to the decoder and codec."""
+    stream, = words(o, file + STREAM)
+    wrapper, = words(o, stream + DECODER_OF_STREAM)
+    decoder, = words(o, wrapper)
+    return decoder, words(o, decoder)[0]
+
+
 class Shape:
     """What the original's decoder calculates from the format when it opens a file: the fields of s_codec, by their names there."""
     FIELDS = {'carry_bits': 0x8, 'has_noise': 0x30, 'max_blocks': 0x80, 'smallest_block': 0x88, 'size_count': 0x90, 'frame_bits': 0x314,
@@ -117,9 +126,8 @@ class Shape:
     def __init__(self, o, file):
         """file: a c_audio_file of the original."""
         def number(address):
-            return struct.unpack('<I', o.read(address, 4))[0]
-        stream = number(file + 0x34)
-        codec = number(number(number(stream + 0x158)))
+            return words(o, address)[0]
+        _, codec = codec_of(o, file)
         for name, offset in self.FIELDS.items():
             setattr(self, name, number(codec + offset))
         self.noise_frequency, self.sample_rate = struct.unpack('<f', o.read(codec + 0x3bc, 4))[0], number(codec + 0x54)
@@ -132,7 +140,7 @@ class Shape:
 # ---- the sound
 
 class Bits:
-    """Bits that are collected as a text of 0 and 1. `boundary` tells how many bits are missing to a whole byte."""
+    """Write numbers high bit first. Count from the starting bit offset when padding to the next byte."""
 
     def __init__(self, start):
         self.parts, self.size, self.start = [], 0, start
@@ -164,7 +172,7 @@ class Sound:
         self.width = r.choice((0.05, 0.2, 0.5, 1.0))                # how far up the lines have values
 
     def new_sizes(self):
-        """How the next frame is cut into blocks: half of them stay whole."""
+        """Keep the frame whole unless block sizes can vary. Then choose a chance of splitting it, which can be zero."""
         if not self.form.options & BLOCK_SIZES:
             return [self.shape.frame_samples]
         sizes = [self.shape.frame_samples]
@@ -353,8 +361,9 @@ class Fields:
 
 
 def packets(r, form, pieces, preroll, frame_time, fields=Fields()):
-    """Puts the superframes into packets, which all have one size. Returns that and the packets. Each stream has one of three forms: one payload in each packet,
-    several, or compressed ones. Where a packet says nothing of its padding, or has only one byte for the length of a payload, there are several small ones."""
+    """Puts the superframes into packets, which all have one size. Returns the payload kind, packet size and packets. Each stream has one of
+    three forms: one payload in each packet, several, or compressed ones. Where a packet says nothing of its padding, or has only one byte for
+    the length of a payload, use the multiple-payload format with one superframe per audio payload."""
     kind = r.choice(('one payload', 'several payloads', 'compressed payloads'))
     if kind == 'compressed payloads' and form.superframe_size > 255:
         kind = 'several payloads'
@@ -403,12 +412,12 @@ def packets(r, form, pieces, preroll, frame_time, fields=Fields()):
         bare = 3 * fields.correction + 2 + fields.length + fields.sequence + len(ends) + len(body)
         if size is None:
             return bare + 2                                                    # with the largest field for the padding
-        # every packet says how much padding it has, because the original would keep the number of the one before
+        # omit the padding field only when fields.padding is zero
         padding = size - bare - 1
         bytes_of_it = 0 if fields.padding == 0 else 1 if padding < 0x100 else 2
         padding = field(padding + 1 - bytes_of_it, bytes_of_it)
         flags = code[fields.length] << 5 | bytes_of_it << 3 | code[fields.sequence] << 1 | (kind != 'one payload')
-        # the last two bytes of the flags are for the payloads: a byte each for the stream, the object and the replicated data
+        # the second flag byte sets the offset width and one byte each for the stream number, object number and replicated data length
         return (b'\x82\0\0' * fields.correction + bytes([flags, 0x51 | code[fields.offset] << 2]) + field(size, fields.length) + bytes(fields.sequence)
                 + padding + ends + body)
 

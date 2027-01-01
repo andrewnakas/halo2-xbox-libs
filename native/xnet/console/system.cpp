@@ -164,7 +164,7 @@ extern "C" void *__stdcall LocalFree(void *memory)
 
 extern "C"
 {
-	// From UTF-8, for characters below 0x10000. A `size` of -1 stands for a text up to its zero. With a `result_size` of 0 it only counts the characters.
+	// From UTF-8, for characters below 0x10000. A `size` of -1 stands for a text including its zero. With a `result_size` of 0 it only counts the characters.
 	int __stdcall MultiByteToWideChar(unsigned int, dword, const char *text, int size, wchar_t *result, int result_size)
 	{
 		int count = 0;

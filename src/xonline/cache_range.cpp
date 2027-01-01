@@ -15,7 +15,6 @@ static __forceinline void copy_members(c_range *to, const c_range &from)
 	to->size = from.size;
 }
 
-// Copies a range.
 c_range::c_range(const c_range &other)
 {
 	copy_members(this, other);

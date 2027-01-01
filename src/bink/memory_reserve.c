@@ -22,10 +22,10 @@ static u32 g_movie_reserved_size;                                       // bytes
 static u32 g_movie_block_count;
 
 // Reserves a block of `size` bytes: the next movie_memory_allocate_reserved allocates it and stores its address where `pointer`
-// points. The size is rounded up further than needed, so that the blocks do not all begin at the same place in the cache, where
-// they would push each other out: counted from the first block they begin at the places 0, 1, 3, 7, 15, 31. As in the original
-// all from the sixth on begin at place 31, so that these do push each other out. Whether there was memory for longer lists is not
-// checked; the player never reserves so many blocks that it needs them.
+// points. Padding changes where the blocks start. Counting cache lines from the first block, modulo k_cache_places, the
+// starts are 0, 1, 3, 7, 15 and 31. As in the original all from the sixth on begin at place 31.
+// Allocation of longer lists is unchecked.
+// The player never reserves enough blocks to need them.
 // @retail 0x36d220
 void __stdcall movie_memory_reserve(void *pointer, u32 size)
 {
@@ -47,7 +47,7 @@ void __stdcall movie_memory_reserve(void *pointer, u32 size)
 		g_movie_block_sizes = sizes;
 	}
 	size = ROUND_UP(size, k_cache_line);
-	// this block begins at `place`; it is made longer until the next one begins at 2 * place + 1
+	// padding puts the next block at (2 * place + 1) modulo k_cache_places
 	place = (g_movie_reserved_size / k_cache_line) % k_cache_places;
 	size_places = (size / k_cache_line) % k_cache_places;
 	size += ((place - size_places + 1) % k_cache_places) * k_cache_line;

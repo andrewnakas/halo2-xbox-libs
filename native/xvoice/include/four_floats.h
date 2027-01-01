@@ -1,4 +1,4 @@
-// The arithmetic of the assembly with SSE in the speech codec, for native/instead/xvoice: four floats at a time. The console's results come from
+// The arithmetic of the assembly with SSE in the speech codec, for native/xvoice/instead: four floats at a time. The console's results come from
 // sums of every fourth product, and each step is rounded to a float. In another order a sum has other last bits, so these functions keep the order.
 // gcc and clang know such vectors on every processor, and calculate with them in floats, whatever they do with single numbers.
 #pragma once
@@ -12,7 +12,6 @@ static inline four four_load(const float *from)
 	return v;
 }
 
-// Four times the same number.
 static inline four four_times(float value)
 {
 	four v = { value, value, value, value };
@@ -72,7 +71,8 @@ static inline void filter_next(float *now, const float *last, const float *filte
 	*cross = four_sum(products);
 }
 
-// The sums of the products of `values` with themselves, for four lags from `lag` on, over `count` samples. `values` has three floats more than that.
+// The sums of the products of `values` with themselves, for four lags from `lag` on, with `count - lag` products each. `values` has three floats more than
+// that.
 static inline four correlate_four_lags(const float *values, int lag, int count)
 {
 	four sum = four_times(0.0f);

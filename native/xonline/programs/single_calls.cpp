@@ -159,8 +159,8 @@ static void note_names(const c_title_names *names)
 	}
 }
 
-// The library lets a name go only when it has a hundred. Here there are three: first that of the running game goes, then, as that is not there anymore, the
-// first one.
+// The library drops a name when the entry list or the space for names fills up. Here the test calls drop_name directly with three names.
+// The running game goes first, then the first entry.
 static void names_of_games()
 {
 	static const dword k_own_title = 0x12345678;

@@ -63,7 +63,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			dword condition;      // 0x3c: presumably the same, as the next two; the game uses only the form above
+			dword condition;      // 0x3c, sent as a word like the next two. The game pairs player updates with player tests.
 			dword count;          // 0x40
 			s_stats_column *columns; // 0x44
 		} team;

@@ -61,9 +61,9 @@ extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWO
 	text[k_hash_digits] = 0;
 }
 
-// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Returns TRUE if two bytes could be read, whatever
-// they are, and FALSE if not. As in the original the mark is only compared if the reading fails, and then with what is in `signature`
-// by chance: so even then the result can be TRUE.
+// Reads a two-byte Unicode marker, seeking to the start first if `rewind` is set.
+// A complete read returns TRUE for any two bytes. Only a failed or short read compares the value with 0xfeff,
+// so even an incomplete read can return TRUE.
 // @retail 0x330a4a
 extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rewind)
 {

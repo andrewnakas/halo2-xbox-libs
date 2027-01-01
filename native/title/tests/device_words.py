@@ -32,17 +32,17 @@ def graphics(data):
 
 def sound(data):
     """What the sound chip was told since then, as devices_tell in native/title/console/devices.cpp writes it down."""
-    frames, checksum, _, *writes = struct.unpack(f'<{len(data) // 4}I', data)
+    frames, checksum, _ = struct.unpack_from('<3I', data)
     yield f'{frames} frames of sound were made, check sum {checksum:08x}'
-    for place, value in zip(writes[::2], writes[1::2]):
+    for place, value in struct.iter_unpack('<II', data[12:]):
         address = place >> 3 | HIGHEST
         yield f'{NAMES.get(address, hex(address))} = {value:#x}'
 
 
 def sound_without_addresses(data):
     """The entry of the sound chip without the writes that give it an address of memory. How many there are hangs on where a page ends."""
-    frames, checksum, _, *writes = struct.unpack(f'<{len(data) // 4}I', data)
-    left = [word for pair in zip(writes[::2], writes[1::2]) if pair[0] >> 3 | HIGHEST not in ADDRESSES for word in pair]
+    frames, checksum, _ = struct.unpack_from('<3I', data)
+    left = [word for pair in struct.iter_unpack('<II', data[12:]) if pair[0] >> 3 | HIGHEST not in ADDRESSES for word in pair]
     return struct.pack(f'<{len(left) + 3}I', frames, checksum, len(left) // 2, *left)
 
 

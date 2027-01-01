@@ -317,7 +317,7 @@ HRESULT c_hardware::init_effects()
 	}
 	u_control control;
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
-	// The other bits keep their stack values, as in the original.
+	// Only bits 0 and 3 are initialized here.
 	control.field_0_3 = 0;
 	control.field_0_0 = 1;
 	APU_AT(0x3ff10) = control.value;

@@ -366,7 +366,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 		} \
 	}
 
-// Adds one pulse of a track to each combination kept so far and keeps the best ones; see track_search_two_pulses.
+// Keeps the best combinations after adding one pulse per candidate, also trying reversed signs when mirror is set.
 // @retail 0x3693dc
 void track_search_one_pulse(const float *target, const float *matrix, const short *track, short place_count,
 	short count, short keep, s_pulses *candidates, short mirror, short step_kind)
@@ -497,8 +497,8 @@ HRESULT pulse_to_code(const short *positions, const short *signs, short track_si
 // k_most_pulses pulses. `candidates` needs room for twice the most combinations that go on, since each comes with all signs turned too: with
 // k_most_pulses entries that is ten.
 //
-// Returns k_wmav_fail for another number of pulses on a track, or with SSE if `count` is not a multiple of 4. As in the original nothing
-// checks that SSE needs 8 samples or more: with 4 it would read and write in front of its arrays; all callers have 20 or more.
+// Returns k_wmav_fail for another number of pulses on a track, or with SSE if `count` is not a multiple of 4.
+// SSE needs at least 8 samples. All callers supply 20 or more.
 // @retail 0x369d4b
 HRESULT tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, const short *const *tracks,
 	const short *place_counts, short track_count, const short *pulse_counts, const short *keep_counts, s_pulses *candidates)

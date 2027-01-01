@@ -108,7 +108,7 @@ _ippsMinIndx_32f@16	endp
 
 k_block_elements equ 800h	; so many are looked at at once, 8192 bytes
 
-; Returns the largest element; *index gets the place of the first one (of 0 and -0 see above). The caller gives at least 34 elements, at a
+; Returns the maximum and its first index, which may skip an earlier zero of the opposite sign. Pass at least 34 elements at a
 ; multiple of 4 bytes, and a place for the index.
 ; float find_largest_float(const float *vector, int count, int *index)
 ; Single elements up to a multiple of 16 bytes; then blocks of k_block_elements, whose largest is found with the SSE unit and looked up only if

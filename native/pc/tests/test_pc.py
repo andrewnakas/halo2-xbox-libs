@@ -1,5 +1,5 @@
-"""The two examples of native/pc, as their user sees them: on the clock, the disk and the threads of this PC, so there is nothing to compare them with. Each part
-starts a program, and looks at what it prints, at its files, and at the sound. None of that sound leaves the PC: see SILENT and duet."""
+"""The two examples of native/pc, as their user sees them: on the clock, the disk and the threads of this PC, so there is nothing to compare them
+with. The tests check output, files or sound as appropriate. None of that sound leaves the PC: see SILENT and duet."""
 import concurrent.futures
 import contextlib
 import functools
@@ -16,10 +16,10 @@ import time
 
 import build
 
-TIME_LIMIT = 15                                        # seconds for one run, which takes one to two
+TIME_LIMIT = 15                                        # default wait in seconds for a program to finish
 HERTZ, LEVEL = 440, 16384                              # of the tone: k_tone_hertz in example.h, and the height of the wave in tone.cpp
 CLOSE_ENOUGH = 0.002                                   # the chip knows a frequency in steps of 1/4096 octave, 0.02 percent; a level is a little lower
-AT_ONCE = 4                                            # programs that run at the same time. Those with a cable come one after the other, see the_cable
+AT_ONCE = 4                                            # test parts that run at once. Cable tests take turns, see the_cable
 LATE = 250                                             # milliseconds: a PC that is busy with other things may be so late
 SAVED = 'partition1/UDATA/50430002/A952A1093F22'       # the folder of the saved game "Chapter 1": the same name as in the run saved_games_made of xapilib
 LOCAL = '0100007F'                                     # 127.0.0.1 in /proc/net/udp
@@ -70,7 +70,7 @@ def played(command, *arguments):
 
 
 def wave_of(samples):
-    """How often a wave comes in a second, and how high it is, from where it goes up through 0 and from its power."""
+    """Cycles per sample and estimated peak amplitude, from where it goes up through 0 and from its power."""
     ups = [i - samples[i] / (samples[i + 1] - samples[i]) for i in range(len(samples) - 1) if samples[i] < 0 <= samples[i + 1]]
     expect('there is no tone', len(ups) > 10)
     return (len(ups) - 1) / (ups[-1] - ups[0]), math.sqrt(2 * sum(sample * sample for sample in samples) / len(samples))
@@ -218,7 +218,7 @@ def look_at_duet(number, sound):
     left, melody, heard = struct.unpack(f'<{len(sound) // 2}h', sound)[::2], MELODIES[2 - number], []
     for start in range(0, len(left) - 4800, 4800):     # 100 milliseconds
         piece = left[start:start + 4800]
-        if min(max(piece[:1200]), max(piece[-1200:])) > 1000:                  # the sound is there from the beginning to the end
+        if min(max(piece[:1200]), max(piece[-1200:])) > 1000:                  # look for signal in the first and last 25 ms
             hertz = wave_of(piece)[0] * 48000
             heard += [note for note in melody if abs(hertz / note - 1) < 0.01]
     notes = [note for i, note in enumerate(heard) if i == 0 or heard[i - 1] != note]
@@ -356,7 +356,7 @@ def play(name, command):
 
 
 def processor_and_compiler(kind):
-    """What a build is made for and with: x86-32-gcc, for example. That for Windows has only the processor in its name."""
+    """What a build is made for and with: x86-32-gcc, for example. A name ending in windows implies clang."""
     return (kind, 'clang') if kind.endswith('windows') else kind.rsplit('-', 1)
 
 

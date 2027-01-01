@@ -1,6 +1,6 @@
-// The mixer of the made-up chip, see mixer.h. The way of a sample: mixer_hear finds it in the memory, turns it into a number from -1 to 1, and calculates what
-// lies between it and its neighbors; mixer_voice sends it through filters and envelope and adds it to the mix bins with their volumes; mixer_frame makes left
-// and right of the mix bins.
+// Mix one frame of 32 stereo pairs. mixer_hear interpolates one sample per input channel.
+// mixer_voice filters the frame, applies the volume envelope and adds it to the mix bins.
+// mixer_frame runs the optional effects, saves their returns and writes stereo output to g_chip.sound.
 #include <math.h>
 #include <string.h>
 #include "mixer.h"
@@ -98,10 +98,10 @@ void (*g_mixer_effects)(float bins[k_mixbins][k_chip_frame]);
 static s_mixer_voice g_voices[k_chip_voices];
 static float g_bins[k_mixbins][k_chip_frame];
 static float g_decibels[k_softest + 1];       // the factor for each whole number of decibels below full strength
-static uint32_t g_filled;                     // a bit for each mix bin into which something has played in this frame
-static uint32_t g_returned;                   // and for each whose sum write_returns has written the last time
+static uint32_t g_active_bins;                // one bit per bin that received samples this frame
+static uint32_t g_previous_returns;           // bins to revisit even if they fall silent this frame
 
-// How loud each mix bin is on the left and on the right. On the console the program of the effects makes this mix, for up to six speakers.
+// Stereo weights chosen for this mixer. On the console the effects program mixes up to six speakers.
 static const float g_bin_sides[10][2] = {
 	{ 1.0f, 0.0f }, { 0.0f, 1.0f },           // front left and right
 	{ 0.7f, 0.7f }, { 0.7f, 0.7f },           // center, low frequencies
@@ -206,12 +206,12 @@ static int open_source(uint32_t number, const s_chip_place *place, s_source *sou
 	}
 	if (piece)                                // see c_hardware_stream::piece_bits
 	{
-		static const uint8_t bytes[4] = { 1, 2, 0, 4 };
+		static const uint8_t sample_bytes[4] = { 1, 2, 0, 4 };  // 8-bit PCM, 16-bit PCM, ADPCM, 32-bit PCM
 		const uint32_t *of_piece = (const uint32_t *)chip_at(piece);
 
 		source->address = of_piece[0];
 		source->through_table = 0;
-		source->bytes = bytes[of_piece[1] >> 16 & 3];
+		source->bytes = sample_bytes[of_piece[1] >> 16 & 3];
 		source->bits = 32;
 		source->channels = (of_piece[1] >> 18 & 31) + 1;
 		return of_piece[1] >> 23 & 1;
@@ -242,12 +242,11 @@ static void look_ahead(uint32_t number)
 	}
 }
 
-// Calculates how much each sample of a row counts at a place behind the fourth one, by the formula of Lagrange: the curve through all eight of them, whose
-// parts are as high as 1 at one sample and 0 at all others. `fraction`: how far the place is on its way to the next sample, in 1/65536.
+// Lagrange interpolation through eight samples. fraction measures the distance from the fourth toward the fifth in units of 1/65536.
 static void weigh(uint32_t fraction, float weights[k_points])
 {
-	// for each sample 1 over the distances from it to all others, multiplied
-	static const double products[k_points] = { 1.0 / -5040, 1.0 / 720, 1.0 / -240, 1.0 / 144, 1.0 / -144, 1.0 / 240, 1.0 / -720, 1.0 / 5040 };
+	// For sample i, take the reciprocal of the product of (i - j) over the other seven indices j.
+	static const double inverse_products[k_points] = { 1.0 / -5040, 1.0 / 720, 1.0 / -240, 1.0 / 144, 1.0 / -144, 1.0 / 240, 1.0 / -720, 1.0 / 5040 };
 	double x = fraction / 65536.0, before[k_points], behind = 1.0;
 	int i;
 
@@ -257,7 +256,7 @@ static void weigh(uint32_t fraction, float weights[k_points])
 	for (i = k_points - 1; i >= 0; i--)       // and `behind`: to those behind it
 	{
 		// rounded to the nearest step: no weight lies below -1, so with two more the number is above 0, and what is behind its point can go
-		weights[i] = (float)((int32_t)((before[i] * behind * products[i] + 2.0) * k_weight_steps + 0.5) / k_weight_steps - 2.0);
+		weights[i] = (float)((int32_t)((before[i] * behind * inverse_products[i] + 2.0) * k_weight_steps + 0.5) / k_weight_steps - 2.0);
 		behind *= x - (i - k_points_before);
 	}
 }
@@ -280,8 +279,7 @@ void mixer_hear(uint32_t number, uint32_t t, const s_chip_place *place, uint32_t
 	}
 	if (t == 0)
 	{
-		// What was read ahead in the last frame may not come: the library can give the voice another position, or samples to one that has run out of them, and
-		// what the effects return is written anew for each frame (write_returns). What the voice has played just now stays in front of the samples that come
+		// Keep the three samples already played. Read ahead again after a possible seek, refill or change in effect returns.
 		voice->known = 0;
 		voice->next = *place;
 		for (channel = 0; channel < 2; channel++)
@@ -429,7 +427,7 @@ static float filtered_later(const float *taps, const float *sample, float later)
 }
 
 // What the left (0) or the right ear (1) hears of a voice in space, from the last samples in `history`: 31 of them, each with a factor, and for the
-// ear that is turned away from the sound later ones. See c_hardware_voice::update_head_filter.
+// ear that hears the sound later, samples from farther back. See c_hardware_voice::update_head_filter.
 static void hear_with_ear(const s_mixer_voice *voice, const s_mixer_values *to, uint32_t ear, float *out)
 {
 	const float *old_taps = voice->values.taps[ear], *taps = to->taps[ear];
@@ -467,7 +465,7 @@ static void add_to_bin(uint32_t bin, const float *samples, float from, float to)
 
 	if ((from == 0.0f && to == 0.0f) || is_silence(samples))
 		return;
-	g_filled |= 1u << bin;
+	g_active_bins |= 1u << bin;
 	for (t = 0; t < k_chip_frame; t++)
 		g_bins[bin][t] += samples[t] * on_line(from, to, t) * share;
 }
@@ -500,9 +498,8 @@ static void play_in_space(s_mixer_voice *voice, const uint32_t *registers, const
 		add_to_bin(mixbin_of(registers, i), i < k_routes_to_ears ? ears[i / k_routes_to_an_ear] : reverb, voice->values.factors[i], to->factors[i]);
 }
 
-// Takes the values that the library has set for a voice out of the registers. A frequency of a filter counts 4096 for each doubling, and 0 is 8,000 Hz. Beside
-// it stands the damping of a low-pass filter, where 32768 is no resonance, or the gain of an equalizer, where 8192 adds the whole band once more. The game
-// makes these of hertz and decibels. The pole of a voice in space is a part of 65536. The first oscillator moves the volumes and the frequencies.
+// Decode filter settings. Frequency doubles every 4096 units from 8,000 Hz at zero. Damping 32768 means no resonance.
+// A gain of 8192 adds the band once more. Poles use units of 1/65536. The first oscillator modulates volume and frequency.
 static void new_values(uint32_t number, const uint32_t *registers, s_mixer_values *values)
 {
 	const uint32_t *filters = &registers[k_voice_filter_0], *ears = g_chip.head_filters[registers[k_voice_head_filter] % (2 * k_chip_voices)];
@@ -518,7 +515,7 @@ static void new_values(uint32_t number, const uint32_t *registers, s_mixer_value
 		uint32_t coefficients = filters[in_space ? 0 : i];
 		int32_t frequency = (int16_t)coefficients;
 
-		if (higher)                           // not beyond 8,000 Hz: there the filter would no longer come to rest
+		if (higher)                           // cap the raised setting at zero or the original setting if higher
 			frequency = frequency + higher < 0 ? frequency + higher : frequency > 0 ? frequency : 0;
 		values->steps[i] = powf(2.0f, frequency / 4096.0f);
 		values->damping[i] = (coefficients >> 16) / 32768.0f;
@@ -577,7 +574,7 @@ void mixer_voice(uint32_t number)
 			voice->heard[i][t] *= on_line(voice->values.level, values.level, t);
 	}
 
-	// 2. The volumes. The left channel goes to the first, third .. of the voice's mix bins, the right one to the others; one channel goes to all
+	// 2. The volumes. Outside space, stereo channels alternate routes and mono goes to all. In space the first channel feeds both ears.
 	if (in_space)
 		play_in_space(voice, registers, &values);
 	else
@@ -590,13 +587,14 @@ void mixer_voice(uint32_t number)
 }
 
 // Writes the sums of the mix bins that the effects return into the memory from which buffers play them: 32 samples of 24 bits for each, in four bytes. The
-// library has entered that memory into the page table when it started the chip. A sum of nothing is written only once, after the last one with a sound.
+// library has entered that memory into the page table when it started the chip. Without a callback a newly idle bin is cleared once. With one, every return
+// bin is written.
 static void write_returns(void)
 {
 	uint32_t page = *(const uint32_t *)chip_at(g_chip.window[APU_PAGES_ADDRESS / 4] + k_returns_page * 8), bin, t;
-	uint32_t filled = g_mixer_effects ? ~0u : g_filled, wanted = filled | g_returned;
+	uint32_t filled = g_mixer_effects ? ~0u : g_active_bins, wanted = filled | g_previous_returns;
 
-	g_returned = filled;
+	g_previous_returns = filled;
 	if (!page)
 		return;
 	for (bin = k_mixbin_returns; bin < k_mixbins - 1; bin++)
@@ -616,7 +614,7 @@ void mixer_frame(void)
 
 	for (bin = 0; bin < k_mixbins; bin++)
 	{
-		for (t = 0; t < k_chip_frame && (g_filled >> bin & 1); t++)
+		for (t = 0; t < k_chip_frame && (g_active_bins >> bin & 1); t++)
 			g_bins[bin][t] = in_24_bits(g_bins[bin][t]);
 	}
 	if (g_mixer_effects)
@@ -635,7 +633,7 @@ void mixer_frame(void)
 		}
 	}
 	memset(g_bins, 0, sizeof(g_bins));
-	g_filled = 0;
+	g_active_bins = 0;
 }
 
 void mixer_start(uint32_t number)
@@ -650,7 +648,7 @@ void mixer_reset(void)
 
 	memset(g_voices, 0, sizeof(g_voices));
 	memset(g_bins, 0, sizeof(g_bins));
-	g_filled = g_returned = 0;
+	g_active_bins = g_previous_returns = 0;
 	for (i = 0; i <= k_softest; i++)
 		g_decibels[i] = (float)pow(10.0, i / -20.0);
 }

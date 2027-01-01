@@ -1,7 +1,7 @@
 // The converters of the movie player for surfaces of the kind YUY2: two pixels share four bytes, the brightness of the first, U,
 // the brightness of the second, V. No color is computed: the bytes of the picture are put into this order, and U and V are 128 for
 // gray. A pair cannot be divided: movie_copy_picture_yuy2, at the end, makes all columns and widths even; movie_copy_blocks_yuy2
-// leaves that to the caller, movie_copy_part (movie.c), which calls these two if the surface has this format.
+// expects even columns and width. movie_copy_part (movie.c) scales and clips the part without aligning it.
 // @flags /O2
 #define PIXEL u32                  // two pixels
 #include "convert_body.h"
@@ -11,8 +11,8 @@
 #define k_colors 0xff00ff00          // the bits of U and V in a pair
 #define k_no_colors 0x80008000       // U and V of gray: 128 each
 
-// Make a pair of pixels: the same brightness for both without U and V, the same in gray, the same with colors, two of different
-// brightness, and two with the colors of another pair.
+// BOTH_PIXELS repeats a brightness. The gray and color macros take one brightness for a wide pixel or two for a pair.
+// PAIR_LIKE takes the colors from another pair.
 #define BOTH_PIXELS(y) ((y) << 16 | (y))
 #define GRAY_WIDE_PAIR(y) (BOTH_PIXELS(y) | k_no_colors)
 #define GRAY_PAIR(y, next_y) ((next_y) << 16 | (y) | k_no_colors)
@@ -27,7 +27,7 @@
 	*(PIXEL *)((to) + PITCH) = (a); \
 	*(PIXEL *)((to) + PITCH + 4) = (b);
 
-// Converts one row without colors, doubled in width and height.
+// Writes one gray row at twice the width and height with U and V set to 128.
 // @retail 0x3f3220
 static void yuy2_gray_row_both(u32 x, u32 count)
 {
@@ -44,7 +44,7 @@ static void yuy2_gray_row_both(u32 x, u32 count)
 	}
 }
 
-// Converts two rows without colors, doubled in width and height.
+// Writes two gray rows at twice the width and height with U and V set to 128.
 // @retail 0x3f32b0
 static u32 yuy2_gray_rows_both(u32 count, u32 x)
 {
@@ -67,7 +67,7 @@ static u32 yuy2_gray_rows_both(u32 count, u32 x)
 	return x + count;
 }
 
-// Converts one row without colors, doubled in width.
+// Writes one gray row at double width with U and V set to 128.
 // @retail 0x3f33c0
 static void yuy2_gray_row_wide(u32 x, u32 count)
 {
@@ -85,7 +85,7 @@ static void yuy2_gray_row_wide(u32 x, u32 count)
 	}
 }
 
-// Converts two rows without colors, doubled in width.
+// Writes two gray rows at double width with U and V set to 128.
 // @retail 0x3f3430
 static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 {
@@ -140,14 +140,14 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 	} while ((left -= 2) > 0); \
 	return x + count;
 
-// Converts one row without colors, doubled in height.
+// Writes one gray row at double height with U and V set to 128.
 // @retail 0x3f3500
 static void yuy2_gray_row_high(u32 x, u32 count)
 {
 	GRAY_PAIR_ROW(PUT_HIGH)
 }
 
-// Converts two rows without colors, doubled in height.
+// Writes two gray rows at double height with U and V set to 128.
 // @retail 0x3f3560
 static u32 yuy2_gray_rows_high(u32 count, u32 x)
 {
@@ -162,7 +162,7 @@ static u32 yuy2_gray_rows_high(u32 count, u32 x)
 	next = PAIR_LIKE(pair, FROM[1], FROM[1]); \
 	PUT_PAIRS(TO, pair, next)
 
-// Converts one row with colors, doubled in width and height.
+// Writes one color row at twice the width and height in whole YUY2 pairs.
 // @retail 0x3f3610
 static void yuy2_color_row_both(u32 x, u32 count)
 {
@@ -177,7 +177,7 @@ static void yuy2_color_row_both(u32 x, u32 count)
 	}
 }
 
-// Converts two rows with colors, doubled in width and height.
+// Writes two color rows at twice the width and height in whole YUY2 pairs.
 // @retail 0x3f36d0
 static u32 yuy2_color_rows_both(u32 count, u32 x)
 {
@@ -198,7 +198,7 @@ static u32 yuy2_color_rows_both(u32 count, u32 x)
 	return x + count;
 }
 
-// Converts one row with colors, doubled in width.
+// Writes one color row at double width in whole YUY2 pairs.
 // @retail 0x3f3800
 static void yuy2_color_row_wide(u32 x, u32 count)
 {
@@ -218,7 +218,7 @@ static void yuy2_color_row_wide(u32 x, u32 count)
 	}
 }
 
-// Converts two rows with colors, doubled in width.
+// Writes two color rows at double width in whole YUY2 pairs.
 // @retail 0x3f38a0
 static u32 yuy2_color_rows_wide(u32 count, u32 x)
 {
@@ -278,14 +278,14 @@ static u32 yuy2_color_rows_wide(u32 count, u32 x)
 	} while ((left -= 2) > 0); \
 	return x + count;
 
-// Converts one row with colors, doubled in height.
+// Writes one color row at double height in whole YUY2 pairs.
 // @retail 0x3f39a0
 static void yuy2_color_row_high(u32 x, u32 count)
 {
 	COLOR_PAIR_ROW(PUT_HIGH)
 }
 
-// Converts two rows with colors, doubled in height.
+// Writes two color rows at double height in whole YUY2 pairs.
 // @retail 0x3f3a20
 static u32 yuy2_color_rows_high(u32 count, u32 x)
 {
@@ -299,7 +299,7 @@ static void yuy2_gray_row(u32 x, u32 count)
 	GRAY_PAIR_ROW(PUT)
 }
 
-// Converts two rows without colors.
+// Writes two gray rows with U and V set to 128.
 // @retail 0x3f3b50
 static u32 yuy2_gray_rows(u32 count, u32 x)
 {
@@ -356,8 +356,8 @@ static s_converter g_yuy2_converter =
 };
 #pragma data_seg()
 
-// Copies a rectangle to YUY2 in pixel pairs. Each odd starting
-// column advances by one. The width rounds down to an even number.
+// Copies YUY2 pixel pairs after aligning the destination base. Advances odd starting columns,
+// shortens the span once if either start is odd and rounds the remaining width down to even.
 // @retail 0x3f3d10
 void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 {

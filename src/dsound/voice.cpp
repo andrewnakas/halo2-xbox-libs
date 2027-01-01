@@ -1,6 +1,6 @@
 // What the title's buffers and streams have in common. Begin with c_voice::attach. Most changes go into the settings, and the
 // hardware side brings them to the processor; those of oscillators, envelopes and filters go to the hardware side alone, which
-// keeps them. These methods do not take the library's lock: those of buffers and streams have done that.
+// keeps them. The buffer and stream methods handle locking unless the interrupt level is raised.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -157,10 +157,10 @@ __forceinline void c_voice::mark_3d_change(dword bits, dword deferred)
 		update_3d();
 }
 
-// Sets where the voice is, in units of the title's space. This function and those below need a voice with k_voice_3d, because only
-// that has the values. With k_ds3d_deferred in `deferred` the change is only marked and waits for the next update_3d; else it
-// reaches the processor at once, with all others that are marked, or when the voice starts if it does not play. All of these
-// functions return 0.
+// Sets the position of a voice with k_voice_3d in game units. With
+// k_ds3d_deferred the change waits for the next 3-D update. An
+// immediate update sends pending changes to the processor if the voice
+// is playing. A stopped voice keeps the changes for its next start.
 // @retail 0x37c031
 HRESULT __stdcall c_voice::set_3d_position(float x, float y, float z, dword deferred)
 {

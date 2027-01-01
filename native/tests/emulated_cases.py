@@ -17,7 +17,7 @@ class Emulator(original.Original):
 
     @staticmethod
     def prepare():
-        """Runs once before the emulators start side by side: for one that needs something built."""
+        """Prepare any files the emulators need before submitting cases for a run."""
 
     def __init__(self):
         super().__init__()

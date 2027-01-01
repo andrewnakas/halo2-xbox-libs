@@ -24,13 +24,13 @@ void __stdcall voice_engine_free(void *p, DWORD tag)
 		XMemFree(p, tag ? tag | k_voice_heap_attributes : k_no_tag | k_voice_heap_attributes);
 }
 
-// Does nothing.
+// Leaves encoder cleanup to the caller of the destructor.
 // @retail 0x3361a4
 void c_microphone_input::clean_up()
 {
 }
 
-// Does nothing either.
+// Leaves headset and buffer cleanup to shut_down.
 c_local_talker::~c_local_talker()
 {
 }

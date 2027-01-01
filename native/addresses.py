@@ -36,7 +36,8 @@ def read(library, path, options):
 
 
 def functions_in(library, path):
-    """The functions that a source has or declares: a list of (name, the lengths of its parameters and of its result in bits, whether it has it, the file).
+    """External functions in the compiler output, with their names, parameter and result types, definition flags and source files.
+    Integers and pointers are listed by width in bits.
     They come from the form that clang gives a program in between, where each function has one line, such as `declare i32 @close_file(ptr noundef)`."""
     found = []
     for word, result, name, parameters in re.findall(r'^(define|declare) (.*?)@"?([\w.$]+)"?\((.*)', read(library, path, FUNCTIONS)[0], re.M):

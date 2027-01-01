@@ -742,7 +742,7 @@ void c_client::router_choose_port(s_router_task *task)
 	XcSHAUpdate_2d6f8a(&sha, address.mac.bytes, sizeof(address.mac.bytes));
 	XcSHAFinal_2d6f84(&sha, hash);
 	dword port = k_port_online;
-	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one router ask for different ports
+	dword step = (hash[0] & 0x7fff) + 1;      // consoles behind one router can have different steps
 	long left = task->tries;
 	for (;;)
 	{
@@ -813,8 +813,8 @@ HRESULT c_client::router_read_description(s_router_task *task)
 	return k_router_error_bad_answer;
 }
 
-// Reads the result from the reply to the request for a port, which had this HTTP status. Returns 0 if the status is k_http_ok and the element of
-// the reply is there, k_router_error_port_taken if another status comes with the error that means this, else k_router_error_bad_answer.
+// Reads the reply to the port request. Returns 0 for k_http_ok with the reply element. Another status gives k_router_error_port_taken
+// only with both the conflict code and a description. Otherwise returns k_router_error_bad_answer.
 // @retail 0x3c5e55
 HRESULT c_client::router_read_reply(s_router_task *task, dword status)
 {

@@ -217,8 +217,8 @@ void WINAPI XapipUpdateDashIfNecessary(void *data)
 }
 
 // Restarts the title into its update, a program that has the same path in T:\$U as the running one has on drive D:, if there is a
-// valid one. Start-up calls this. Only a program that was started from the target of drive D: looks for an update, so the update
-// itself does not. If the title goes on and a launch has saved the target of drive D:, the drive is connected with it again, unless
+// valid one. Start-up calls this. The current or saved target of drive D: must match the beginning of the running program's path.
+// If the title goes on and a launch has saved the target of drive D:, the drive is connected with it again, unless
 // the path of the update was too long; whether that works is not looked at. The dashboard has no update of this kind (see
 // XapipUpdateDashIfNecessary). Always returns 0.
 // @retail 0x2d129f

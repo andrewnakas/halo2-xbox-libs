@@ -377,7 +377,7 @@ done:
 	return result;
 }
 
-// Returns the state of the channel behind a made-up address: k_connect_state_...
+// Reports a channel as new, connecting or open, returning k_connect_state_none for a missing or closed channel.
 // @retail 0x3d20b3
 long c_stack::get_channel_state(dword address)
 {

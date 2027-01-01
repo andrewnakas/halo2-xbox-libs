@@ -12,7 +12,7 @@
 #define k_router_task_map_port 3           // waits for the reply to the request for a port
 #define k_router_task_over 99
 
-#define k_search_tries 6                   // at most, a second each
+#define k_search_tries 6                   // at most, with deadlines a second apart
 #define k_port_tries 5                     // other ports, when the first is taken
 #define k_router_timeout 5000              // ms, for each state of a request to the router
 
@@ -82,9 +82,9 @@ __forceinline HRESULT ask_for_description(c_client *client, s_router_task *task)
 // Searches (up to six times, once a second), reads the description of the router, asks for the port (run function of the task). A port that is
 // taken is replaced by another one, up to five times. Whether there is a port also goes into the state of the router in the logon task.
 //
-// Returns 0 while it goes on, then k_online_done or one of three errors: k_router_error_not_found if no answer could be used,
-// k_router_error_no_network if a socket failed or the download of the description broke off, k_router_error_bad_answer for everything else, also
-// if that download could not be started.
+// Returns 0 while it goes on, then k_online_done or one of three errors. The search gives k_router_error_not_found on reaching its last
+// deadline. A search socket error or a failed description transfer gives k_router_error_no_network. Other failures, including a
+// failure to start that transfer or to obtain a port, give k_router_error_bad_answer.
 // @retail 0x3c5ef6
 HRESULT c_client::router_run(s_router_task *task)
 {

@@ -24,7 +24,7 @@ void search_load_mode(s_wmav_search *search, short mode);
 
 extern const s_wmav_speech_mode g_encoder_modes[];
 
-// Sets the start values of what the search keeps from superframe to superframe.
+// Clears the excitation and filter histories, spaces the initial line spectral frequencies evenly and resets the random seed.
 // @retail 0x340de2
 void search_memory_init(s_wmav_memory *memory, short order)
 {
@@ -80,7 +80,7 @@ HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float)); \
 	float_copy(from->input_history, to->input_history, from->order);
 
-// Hands on what the next frame of the superframe needs: from the search that won to the one of the frame.
+// Carries the winning mode's pitch, excitation, residual and filter histories into the next frame of the superframe.
 // @retail 0x340f34
 void search_hand_on(const s_wmav_search *from, s_wmav_search *to)
 {
@@ -94,7 +94,7 @@ void search_hand_on(const s_wmav_search *from, s_wmav_search *to)
 	to->post_filter_mode = from->post_filter_mode;
 }
 
-// Saves what the next superframe needs, after the last frame of a superframe.
+// Saves pitch, excitation, filter histories and both sets of line spectral frequencies for the next superframe.
 // @retail 0x341050
 void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 {
@@ -241,7 +241,7 @@ void search_interpolate_pitch(s_wmav_search *search)
 	}
 }
 
-// Remembers the pitch and the class of the frame just coded.
+// Saves the frame class and final pitch for the next frame, using the last part for per-part coding and zero for no pitch.
 // @retail 0x34547d
 void search_note_last_pitch(s_wmav_search *to, const s_wmav_search *from)
 {

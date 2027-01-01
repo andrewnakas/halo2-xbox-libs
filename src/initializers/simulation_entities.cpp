@@ -22,7 +22,7 @@ extern const t_method g_simulation_entity_slayer_globals_methods[], g_simulation
 	g_simulation_entity_item_methods[], g_simulation_entity_generic_methods[], g_simulation_entity_vehicle_methods[],
 	g_simulation_entity_projectile_methods[], g_simulation_entity_turret_methods[], g_simulation_entity_device_methods[];
 
-// Destroys the definition for the state of a Slayer game.
+// Resets the method table of the simulation definition for the state of a Slayer game.
 // @retail 0x379750
 void destroy_simulation_entity_slayer_globals()
 {
@@ -50,7 +50,7 @@ void construct_simulation_entity_ctf_globals()
 	atexit(destroy_simulation_entity_ctf_globals);
 }
 
-// Destroys the definition for the state of an Oddball game.
+// Resets the method table of the simulation definition for the state of an Oddball game.
 // @retail 0x379770
 void destroy_simulation_entity_oddball_globals()
 {
@@ -64,7 +64,7 @@ void construct_simulation_entity_oddball_globals()
 	atexit(destroy_simulation_entity_oddball_globals);
 }
 
-// Destroys the definition for the state of a King of the Hill game.
+// Resets the method table of the simulation definition for the state of a King of the Hill game.
 // @retail 0x379780
 void destroy_simulation_entity_king_globals()
 {
@@ -78,7 +78,7 @@ void construct_simulation_entity_king_globals()
 	atexit(destroy_simulation_entity_king_globals);
 }
 
-// Destroys the definition for the state of a Territories game.
+// Resets the method table of the simulation definition for the state of a Territories game.
 // @retail 0x379790
 void destroy_simulation_entity_territories_globals()
 {
@@ -92,7 +92,7 @@ void construct_simulation_entity_territories_globals()
 	atexit(destroy_simulation_entity_territories_globals);
 }
 
-// Destroys the definition for the state of a Juggernaut game.
+// Resets the method table of the simulation definition for the state of a Juggernaut game.
 // @retail 0x3797a0
 void destroy_simulation_entity_juggernaut_globals()
 {
@@ -106,7 +106,7 @@ void construct_simulation_entity_juggernaut_globals()
 	atexit(destroy_simulation_entity_juggernaut_globals);
 }
 
-// Destroys the definition for a player in a multiplayer game.
+// Resets the method table of the simulation definition for a player in a multiplayer game.
 // @retail 0x3797b0
 void destroy_simulation_entity_game_engine_player()
 {
@@ -134,7 +134,7 @@ void construct_simulation_entity_statborg()
 	atexit(destroy_simulation_entity_statborg);
 }
 
-// Destroys the definition for a group of surfaces that can break.
+// Resets the method table of the simulation definition for a group of surfaces that can break.
 // @retail 0x3797d0
 void destroy_simulation_entity_breakable_surface_group()
 {
@@ -190,7 +190,7 @@ void construct_simulation_entity_generic()
 	atexit(destroy_simulation_entity_generic);
 }
 
-// Destroys the definition for a vehicle.
+// Resets the method table of the simulation definition for a vehicle.
 // @retail 0x379810
 void destroy_simulation_entity_vehicle()
 {
@@ -204,7 +204,7 @@ void construct_simulation_entity_vehicle()
 	atexit(destroy_simulation_entity_vehicle);
 }
 
-// Destroys the definition for a projectile.
+// Resets the method table of the simulation definition for a projectile.
 // @retail 0x379820
 void destroy_simulation_entity_projectile()
 {
@@ -218,7 +218,7 @@ void construct_simulation_entity_projectile()
 	atexit(destroy_simulation_entity_projectile);
 }
 
-// Destroys the definition for a weapon.
+// Restores the item method table when the weapon definition is destroyed.
 // @retail 0x379830
 void destroy_simulation_entity_weapon()
 {
@@ -232,7 +232,7 @@ void construct_simulation_entity_weapon()
 	atexit(destroy_simulation_entity_weapon);
 }
 
-// Destroys the definition for a turret.
+// Resets the method table of the simulation definition for a turret.
 // @retail 0x379840
 void destroy_simulation_entity_turret()
 {

@@ -77,7 +77,7 @@ class Description:
 
 
 class Different(Exception):
-    """A record has other members in each of the two: one of the system, with which no library has to do."""
+    """The types cannot be paired. The test treats the object as plain bytes."""
 
 
 class Pairs:

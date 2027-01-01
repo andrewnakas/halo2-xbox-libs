@@ -1,5 +1,5 @@
 """The other machines on the cable: a DHCP server, a name server, a router between two networks, and a machine that only has an address. They know as
-much of the protocols as the runs need, and make only good packets."""
+much of the protocols as the runs need, and can answer a different question on purpose."""
 import struct
 
 from native_console import NEVER
@@ -48,7 +48,7 @@ class Udp:
 
 
 class Neighbor(Machine):
-    """A machine with an address: it answers when somebody asks for that (ARP). The others are made from it. A silent one does not answer."""
+    """A machine with an address: it answers when somebody asks for that (ARP). The others are made from it."""
 
     def __init__(self, name, own_mac, own_address):
         self.name, self.mac, self.address = name, own_mac, address(own_address)
@@ -95,9 +95,9 @@ def dhcp_options(message):
 
 
 class DhcpServer(Neighbor):
-    """Lends addresses (RFC 2131). offers: the addresses that it offers, one after the other; each console keeps the one that it was lent. `silent_until`:
-    it answers nothing before this time; `silent_from`: and nothing from this time on. `refuses_old`: it refuses a request for an address that it has not
-    offered in this run."""
+    """Lends addresses (RFC 2131). offers: a console gets its current lease or the first address on the list. A decline removes that address. `silent_until`:
+    no DHCP replies before this time, `silent_from`: and nothing from this time on. `refuses_old`: it accepts only the first offer or the address
+    already lent to this console."""
 
     def __init__(self, own_mac, offers, seconds=1200, router='192.0.2.254', name_server='192.0.2.53', silent_until=0, silent_from=NEVER, refuses_old=False):
         super().__init__('dhcp server', own_mac, '192.0.2.67')
@@ -116,7 +116,7 @@ class DhcpServer(Neighbor):
         answer, given = self.decide(kind, message[28:34], options.get(WANTED_ADDRESS) or own)
         if answer is None:
             return []
-        # the console has no address yet, so the packet names the one that it gets, and goes to its hardware address
+        # use the new address, then the current one, and broadcast if neither is set
         target = next((a for a in (given, own) if a != bytes(4)), address('255.255.255.255'))
         goes_to = EVERYBODY if target == address('255.255.255.255') else packet.mac
         return [(self, self.frame(goes_to, IP, udp_packet(self.address, 67, target, 68, self.answer_to(message, answer, given, kind != INFORM))))]
@@ -134,7 +134,7 @@ class DhcpServer(Neighbor):
             self.lent.pop(owner, None)
             self.offers = [offer for offer in self.offers if offer != wanted]
             return None, None
-        return ACK, bytes(4)                # INFORM: only the lists
+        return ACK, bytes(4)                # INFORM includes the mask and the lists but no lease time
 
     def answer_to(self, message, answer, given, lends):
         """The answer to a message. lends: it says for how long the address is lent."""
@@ -168,11 +168,14 @@ class NameServer(Neighbor):
         if name in self.mistaken:
             question = question.replace(question[1:3], b'xx')
         answers, place = [], b'\xc0\x0c'    # the name of the question, which lies 12 bytes after the start of the message
-        found = self.names.get(name)
-        if isinstance(found, str):
+        found, at = self.names.get(name), 12 + len(question)
+        for _ in range(2):    # the longest alias chain in these runs
+            if not isinstance(found, str):
+                break
             other = b''.join(bytes([len(part)]) + part.encode() for part in found.split('.')) + b'\0'
             answers.append(place + struct.pack('>HHIH', 5, 1, 60, len(other)) + other)
-            place = struct.pack('>H', 0xc000 | 12 + len(question) + 12)
+            place = struct.pack('>H', 0xc000 | (at + 12))  # the target follows the 12-byte CNAME header
+            at += len(answers[-1])
             found = self.names[found]
         for one in found or ():
             answers.append(place + struct.pack('>HHIH4s', 1, 1, 60, 4, address(one)))

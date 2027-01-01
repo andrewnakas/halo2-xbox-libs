@@ -75,8 +75,8 @@ extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_descriptor_
 	g_havok_action_type, g_havok_constraint_type, g_havok_joint_base_type, g_havok_rigid_body_deactivator_type,
 	g_havok_deactivator_base_type, g_havok_shared_deactivator_type, g_havok_default_filter_type;
 
-// These tables of the callbacks are in the game's part of the library, and so are the callbacks. Only the last table and two of its
-// callbacks belong to the default filter (src/other/havok_default_filter.cpp).
+// The descriptors use these external tables of callbacks. The last is for the default filter. Two of its callbacks are in
+// src/other/havok_default_filter.cpp.
 extern const t_descriptor_callback g_havok_type_descriptor_callback_table[], g_havok_swept_shape_callback_table[],
 	g_havok_capsule_callback_table[], g_havok_sphere_callback_table[], g_havok_transform_shape_callback_table[],
 	g_havok_mask_filter_callback_table[], g_havok_child_wrapper_callback_table[], g_havok_multisphere_callback_table[],
@@ -234,7 +234,7 @@ void destroy_havok_sphere_type()
 	g_havok_sphere_type.~c_havok_type_descriptor();
 }
 
-// Constructs the descriptor of hkSphereShape, the class of spheres.
+// Defines hkSphereShape as a convex shape that inherits its radius and adds no settings.
 // @retail 0x378cf0
 void construct_havok_sphere_type()
 {

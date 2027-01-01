@@ -121,7 +121,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return status.SUCCESS
 
     def HalReturnToFirmware(self, reason):
-        """Restarts the console, or switches it off. Memory of MmPersistContiguousMemory outlives that. Who has asked for it is told before."""
+        """Calls the shutdown routines and ends this run. A restart keeps the disks and the launch page."""
         for record in self.shutdown:
             self.console.invoke(self.memory.read32(record), record)
         self.tell(('note', f'the console restarts ({reason})'))
@@ -138,7 +138,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return {'disks': (self.volumes, self.partitions), 'page': self.memory.read(page, PAGE) if page else None}
 
     def HalInitiateShutdown(self):
-        """Switches the console off."""
+        """Logs the shutdown request. The run continues."""
         self.tell(('note', 'the console is switched off'))
 
     # ---- threads
@@ -214,11 +214,11 @@ class BaseKernel(FileSystem, SystemKernel):
         return old
 
     def KeSaveFloatingPointState(self, state):
-        """Saves the registers for floating point numbers, for code that comes in between."""
+        """Accepts a request to save floating-point registers without copying them."""
         return status.SUCCESS
 
     def KeRestoreFloatingPointState(self, state):
-        """Puts them back."""
+        """Reports success without restoring registers."""
         return status.SUCCESS
 
     # ---- objects behind handles
@@ -275,7 +275,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return self.make_object(handle, attributes, MUTANT, 0 if owned else 1, struct.pack('<IIII', 0, 0, owner, 0))
 
     def NtClose(self, handle):
-        """Closes a handle. The object goes with the last one."""
+        """Closes a handle. The last handle frees the record unless it belongs to a thread."""
         record = self.handles.pop(handle, None)
         if record is None:
             return status.INVALID_HANDLE
@@ -355,7 +355,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return self.wait_for_handles([handle], False, limit)
 
     def NtWaitForMultipleObjectsEx(self, count, handles, kind, mode: BYTE, alertable: BYTE, limit):
-        """Waits for one of several objects (kind 1) or for all of them (0). Returns the place of the one that was signaled."""
+        """Waits for one of several objects (kind 1) or for all of them (0). Returns a wait status, including the index for a single signaled object."""
         return self.wait_for_handles(self.memory_words(handles, count), kind == 0, limit)
 
     def RtlRaiseException(self, record):

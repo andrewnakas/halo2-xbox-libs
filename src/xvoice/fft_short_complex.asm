@@ -276,7 +276,7 @@ to	textequ <[ebx + 12]>
 _fft_complex_2	endp
 	fill 1
 
-; Transforms two numbers and multiplies the result by the factor.
+; Scales the sum and difference of two complex inputs stored as real and imaginary pairs.
 ; void fft_complex_scaled_2(const float *from, float *to, float factor)
 ; @asm 0x352c18 intel
 	public _fft_complex_scaled_2
@@ -314,22 +314,22 @@ factor	textequ <[ebx + 16]>
 _fft_complex_scaled_2	endp
 	fill 12
 
-; Transforms four numbers forward.
+; Computes a forward FFT of four complex numbers stored as pairs of floats, real part first.
 ; @asm 0x352c88 intel
 	transform_4 _fft_complex_forward_4, 24, 8, 12, 28
 	fill 2
 
-; Transforms four numbers back.
+; Computes an unscaled inverse FFT of four complex numbers stored as pairs of floats, real part first.
 ; @asm 0x352d48 intel
 	transform_4 _fft_complex_inverse_4, 8, 24, 28, 12
 	fill 2
 
-; Transforms four numbers forward and multiplies the result by the factor.
+; Computes a scaled forward FFT of four complex numbers in real and imaginary pairs.
 ; @asm 0x352e08 intel
 	transform_norm_4 _fft_complex_forward_scaled_4, 24, 8, 12, 28
 	fill 13
 
-; Transforms four numbers back and multiplies the result by the factor.
+; Computes a scaled inverse FFT of four complex numbers in real and imaginary pairs.
 ; @asm 0x352ef8 intel
 	transform_norm_4 _fft_complex_inverse_scaled_4, 8, 24, 28, 12
 	fill 13
@@ -337,8 +337,8 @@ _fft_complex_scaled_2	endp
 ; Transforms eight numbers forward. First come two transforms of four, over the elements with even and with odd index. Their results 0, 2, 1 and
 ; 3 go to the places of these elements in `to` for a while, the even ones whole, of the odd ones only the real parts: their imaginary parts stay
 ; in registers and on the stack. The last step overwrites all this. In it result k of the odd ones is turned by k eighths of a circle, clockwise
-; forward and the other way for the inverse; the sum with result k of the even ones is element k, the difference element k + 4.
-; The three transforms below are built alike.
+; in the forward transform. Adding it to the even result gives element k and subtracting it gives element k + 4.
+; The inverse transform turns the odd terms counterclockwise.
 ; void fft_complex_forward_8(const float *from, float *to)
 ; @asm 0x352fe8 intel
 	public _fft_complex_forward_8
@@ -522,7 +522,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_8	endp
 	fill 12
 
-; Transforms eight numbers back.
+; Computes an unscaled inverse FFT of eight complex numbers stored as pairs of floats, real part first.
 ; void fft_complex_inverse_8(const float *from, float *to)
 ; @asm 0x3532c8 intel
 	public _fft_complex_inverse_8
@@ -706,7 +706,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_inverse_8	endp
 	fill 12
 
-; Transforms eight numbers forward, with the factor on the sums and differences of the first step.
+; Computes a scaled forward FFT of eight complex numbers in real and imaginary pairs.
 ; void fft_complex_forward_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3535a8 intel
 	public _fft_complex_forward_scaled_8
@@ -869,7 +869,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_scaled_8	endp
 	fill 12
 
-; Transforms eight numbers back, with the factor on the sums and differences of the first step.
+; Computes a scaled inverse FFT of eight complex numbers in real and imaginary pairs.
 ; void fft_complex_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3538d8 intel
 	public _fft_complex_inverse_scaled_8

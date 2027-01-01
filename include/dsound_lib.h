@@ -152,7 +152,7 @@ inline dword in_deferred_call() { __asm mov eax, fs:[0x58] }           // not 0 
 class c_irql_level
 {
 protected:
-	byte old_irql;
+	byte old_irql;               // saved only when raised is set
 	dword raised;
 public:
 	c_irql_level() : raised(0) {}
@@ -246,7 +246,7 @@ long __stdcall rate_to_pitch(dword rate);
 class c_object
 {
 public:
-	dword references;             // 0x4
+	dword references;             // 0x4: release calls destroy on the change from 1 to 0
 
 	c_object(dword count = 1) : references(count) {}
 	virtual ~c_object() {}

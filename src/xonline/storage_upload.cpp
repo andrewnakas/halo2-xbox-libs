@@ -347,8 +347,8 @@ HRESULT c_client::storage_upload_start_signatures(s_files_task *task)
 	return result;
 }
 
-// Step 7: when a block of the file is read: puts it with its head after the output, starts to write all whole sectors and to read the next
-// block at the same time. Returns the error of the transfer if one fails.
+// Step 7 puts the block and its head after the remaining output and starts to write all whole sectors. If more data remain,
+// it starts the next read while the write runs. Returns the error of the transfer if one fails.
 // @retail 0x3abdc0
 HRESULT c_client::storage_upload_block_read(s_files_task *task)
 {
@@ -374,7 +374,6 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	task->folders[task->folder].block_count++;
 	XcSHAUpdate_2d6f8a(&task->folder_sha, block, size);
 	task->output_used += size;
-	// writes the whole sectors, and reads the next block meanwhile
 	file_transfer_init(task->write.file, task->output, task->output_used & ~k_sector_mask, task->write_position, task->event, &task->write);
 	result = file_transfer_start(&task->write, k_file_write);
 	if (SUCCEEDED(result))
@@ -771,7 +770,7 @@ HRESULT c_client::storage_upload_step(s_files_task *task)
 	return result;
 }
 
-// Ends the task at any time and frees it (cleanup function of the task).
+// Cancels remaining upload work, tries to remove temporary files and frees the task from the heap that supplied it.
 // @retail 0x3ac847
 void c_client::storage_upload_close(s_files_task *task)
 {
@@ -783,11 +782,11 @@ void c_client::storage_upload_close(s_files_task *task)
 		memory_free_untagged(task);
 }
 
-// Fills in a new task: copies the name of the file with the tasks that come with it. Of the name only the facility and the sizes are checked;
-// storage_put_upload_head looks at the rest. `before` and `after` are 0 or point to a task in `data` of the name. The only caller here gives 0
-// for both, so that the steps 1 and 15 have nothing to wait for; stats_prepare_file makes a name with a task.
-// Returns k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of the service. `directory` must not be empty
-// and may have 510 characters; that is not checked.
+// Fills in a new task. Checks the facility, the size of the name and the positions of any tasks in its data. Copies the name and adjusts the
+// pointers to those tasks. The only caller here gives 0 for both `before` and `after`. Steps 1 and 15 have nothing to wait for.
+// stats_prepare_file makes a name with a task.
+// Returns k_storage_bad_facility or k_storage_bad_name if a check fails, or the error of the service. `directory` must be nonempty
+// and fit with a trailing backslash and a zero. That is not checked.
 // @retail 0x3ac879
 HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {

@@ -13,12 +13,12 @@ static void map(byte *place, dword size, int file)
 	_exit(2);
 }
 
-// The record of the sound chip lies at k_memory (`symbols` and k_chip_has_a_place in native/build.py): it begins with the memory of the console, which so is
-// in both chips. What the sound chip has besides follows behind that.
+// The record of the sound chip lies at memory_at(k_memory) (`symbols` and k_chip_has_a_place in native/build.py): it begins with the memory of
+// the console, which so is in both chips. What the sound chip has besides follows behind that.
 __attribute__((constructor)) static void place_memory()
 {
-	// Linux puts its own things at addresses that change from run to run, now and then where the console has its memory. So the program starts itself once
-	// more without that. With 64 bits the memory lies where Linux never puts anything
+	// Linux puts its own things at addresses that change from run to run, now and then where the console has its memory. With 32 bits the program tries
+	// to restart without address randomization. With 64 bits it asks for a fixed address without replacing an existing mapping.
 	int old = personality(0xffffffff);
 	if (sizeof(void *) == 4 && !(old & ADDR_NO_RANDOMIZE) && personality(old | ADDR_NO_RANDOMIZE) != -1)
 	{

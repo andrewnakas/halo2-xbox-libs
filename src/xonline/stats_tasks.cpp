@@ -265,8 +265,8 @@ done:
 }
 
 // Starts to write columns: packs title, player, board and columns of each row into the request. Only two types of columns are right:
-// numbers, and the name of the player as text. Whether a name is longer than the 32 characters it has room for is not checked. Returns
-// E_OUTOFMEMORY without memory.
+// numbers, and the name of the player as text. The write uses the full name length without checking it against the space reserved
+// for the column. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3bb567
 HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {

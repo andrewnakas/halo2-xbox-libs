@@ -1,5 +1,5 @@
 // The program about the arbitration: a server collects what each console says about the end of a round. The console makes a number for the round, registers
-// for it, asks for more time, and reports: once only changes of statistics, of every kind there is, then also consoles and users of the round.
+// for it, asks for more time, and reports: once only changes of statistics, of every kind there is, then the consoles and users without statistics.
 #include "made_up_service.h"
 #include "network_functions.h"
 

@@ -121,8 +121,8 @@ __forceinline void copy_digits(int &c, char *&text, int &digits_seen, int &width
 	}
 }
 
-// Collects the text of a floating point number at `text`, which moves along. `width` counts the characters with the sign. As in the original
-// at most k_float_length are taken after the sign: with a minus sign in front there is no room left for the 0 at the end. `c` is the first
+// Collects the text of a floating point number at `text`, which moves along. The field width includes the sign. After the sign
+// the width is capped at k_float_length. An exponent's minus sign is copied before the width test. `c` is the first
 // character, and then the one after the number. `digits_seen` counts the digits.
 __forceinline void collect_float(int &c, char *&text, int &digits_seen, int width_given, int &width, int &position, FILE *stream)
 {
@@ -357,9 +357,9 @@ __forceinline void copy_text(void *&target, void *&start, int &c, int type, char
 }
 
 // Interprets a format string and reads values from a stream that the caller has locked. Returns how many values were stored, without
-// those of %n. Returns EOF if the input ended before any conversion found something, be it only to drop it (%*d); %n always finds
-// something. As in the original the length of the text of a floating point number is not fully tested here (%e, %f and %g). Spaces
-// in the format do not notice the end of the input: if there is nothing else, 0 comes back.
+// those of %n. Returns EOF if the input ended before any conversion found something, even if only to drop it (%*d). With a
+// width of 0 the conversion fails. Otherwise %n needs no input. Spaces in the format do not notice the end of the input.
+// If there is nothing else, 0 comes back.
 //
 // One round of the loop handles white space, a conversion, or a plain character, which must be in the input too. The steps of a conversion:
 //   read_modifiers   takes what is between % and the letter: width, size and *

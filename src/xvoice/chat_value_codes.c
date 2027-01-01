@@ -29,7 +29,7 @@ float pitch_dequantize(int code)
 	return (float)exp(5.075173855f - code * 0.01174797f);
 }
 
-// Returns the pitch of a frame's first half, which is not sent, see pitch_between.
+// Estimates the unsent first-half pitch from the previous and current periods, averaging them when they are close.
 // @retail 0x348120
 float pitch_of_first_half(float previous_pitch, float pitch, float previous_voicing, float voicing)
 {
@@ -71,7 +71,7 @@ int frame_gain_quantize(float gain)
 	return table_find_nearest(gain, g_gains, k_gain_count);
 }
 
-// Returns the gain with this number.
+// Looks up the frame gain by index, using the first gain for any index at or above the table size.
 // @retail 0x33d3d0
 float frame_gain_dequantize(int index)
 {

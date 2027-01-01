@@ -2,7 +2,7 @@
 // follow the declaration of the function. Begin with caller_of.
 #pragma once
 
-// The number of the value with which an argument begins. A record has as many values as it fills, everything else has one.
+// The number of the value with which an argument begins. Each argument takes its size rounded up to whole size_t values.
 template <class... t_parameters> int place_of_argument(int argument)
 {
 	const size_t sizes[] = { sizeof(t_parameters)..., 0 };

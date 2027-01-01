@@ -10,10 +10,10 @@
 33286e CXHVEngine::SetProcessingMode | Puts a local talker into a mode, or without a headset notes it for later, see c_local_talker::set_mode. Returns E_FAIL if nobody is registered at the port or if the mode is not enabled.
 332891 CXHVEngine::SetVoiceMask | Changes the voice of a local talker, in the chat mode if it is enabled, else in the loopback mode. Returns E_FAIL if there is no such talker or neither mode, or if the codec refuses the mask, see c_chat_encoder::set_voice_mask.
 3328cb CXHVEngine::GetLocalTalkerStatus | Gets whether the port has a headset and whether somebody speaks into it. Returns E_FAIL if nobody is registered at the port.
-3328ee CXHVEngine::RegisterRemoteTalker | Adds a remote talker, see c_chat_mode::register_remote. This and all that follows about remote talkers fails with E_FAIL if the chat mode is not enabled; only IsTalking says false then.
-33291a CXHVEngine::UnregisterRemoteTalker | Removes a remote talker, see c_chat_mode::unregister_remote.
+3328ee CXHVEngine::RegisterRemoteTalker | Starts playback for a remote talker, returning E_FAIL if chat is off, the ID is taken or all slots are full.
+33291a CXHVEngine::UnregisterRemoteTalker | Flushes a remote talker's stream and frees the slot, returning E_FAIL if chat is off or the ID is unknown.
 332946 CXHVEngine::GetRemoteTalkers | Copies the user ids of all remote talkers to `xuids`, which must have room for them, and their number to *count, see c_chat_mode::get_remotes.
-33296a CXHVEngine::SubmitIncomingVoicePacket | Hands over chat packets that came from the network, see c_chat_mode::submit_packets.
+33296a CXHVEngine::SubmitIncomingVoicePacket | Queues whole 10-byte packets for a remote talker, returning E_FAIL without chat or a matching user ID.
 33299e CXHVEngine::IsTalking | Returns true while a remote talker speaks: if the engine had a packet of theirs for the last frame and gave it to the decoder, see c_chat_mode::is_talking. False also for unknown ones and without the chat mode.
 3329c4 CXHVEngine::SetMixBinMapping | Routes a remote talker's sound through c_chat_mode::set_mixbin_mapping. Returns E_FAIL without chat.
 3329f8 CXHVEngine::SetPlaybackPriority | Sets a remote talker's priority through c_chat_mode::set_playback_priority. Returns E_FAIL without chat.
@@ -39,7 +39,7 @@
 332dd3 XHVEngine_UnregisterRemoteTalker | Removes a remote talker (public entry). Returns E_FAIL without the chat mode, or the error of c_chat_mode::unregister_remote.
 332def XHVEngine_GetRemoteTalkers | Copies the user ids of all remote talkers to `xuids` and their number to *count (public entry). Returns E_FAIL without the chat mode.
 332df4 XHVEngine_SubmitIncomingVoicePacket | Takes chat packets that came from the network (public entry). Returns E_FAIL without the chat mode; c_chat_mode::submit_packets has the rest.
-332e18 XHVEngine_IsTalking | Returns true while a remote talker speaks, see CXHVEngine::IsTalking.
+332e18 XHVEngine_IsTalking | Reports whether the last chat frame went to the decoder, even if decoding failed, and returns false for an unknown ID.
 332e34 XHVEngine_SetMixBinMapping | Routes a remote talker to a headset or the speakers. Missing chat, an unknown talker or a wrong mix bin count gives E_FAIL.
 332e58 XHVEngine_SetPlaybackPriority | Sets a remote talker's priority for a port. Missing chat, an unknown talker or a port outside the mix bin count gives E_FAIL.
 332e7c XHVEngine_SetMaxPlaybackStreamsCount | Sets how many remote talkers are decoded in each frame at most (public entry). Returns E_FAIL without the chat mode.
@@ -49,11 +49,11 @@
 332e98 CXHVEngine::DoWork | Does the part of the work that the title must call for, often: opens and closes headsets that came or went, then does what each mode has for the title. Returns 0.
 332ec4 CXHVEngine::UnregisterLocalTalker | Takes the local talker away from a port, see DisableLocalTalker. Returns E_FAIL if there is none.
 332ee8 CXHVEngine::DoDPCWork | Does the part of the work that the timer calls for every 20 ms: looks for headsets that came or went, then has each mode process a frame. Returns 0.
-332f22 XHVEngine_DoWork | Does the part of the work that the title must call for, often (public entry). Returns 0.
+332f22 XHVEngine_DoWork | Applies headset changes and runs each enabled mode's pending work on the game's thread, always returning 0.
 332f27 XHVEngine_UnregisterLocalTalker | Takes the local talker away from a port (public entry). Returns E_FAIL if there is none.
 332f4c voice_engine_timer_expired | Sets the timer for the next frame and does the work of this one (deferred procedure of the timer).
 332f67 CXHVEngine::InitEngine | Takes over the title's parameters, makes the codecs' stack and the local talkers, enables the inactive mode and starts the timer. Fails with E_OUTOFMEMORY or the error of the mode; the caller then deletes the engine.
-333055 XHVEngineCreate | Makes the engine, of which there is one (public entry). `*out` is null after a failure, which is E_OUTOFMEMORY or the error of InitEngine.
+333055 XHVEngineCreate | Replaces the global engine pointer even if an engine exists, leaving it and *out null if creation fails.
 3330c5 CXHVEngine::Release | Gives back a reference; the last one deletes the engine. Returns the references that are left.
 3330f8 XHVEngine_Release | Gives back a reference to the engine; the last one deletes it (public entry). Returns how many are left.
 # --- the modes
@@ -70,7 +70,7 @@
 333171 c_mode::remove_talker | Takes a local talker who leaves the mode from the list. Nothing happens if it is not there.
 3331cc c_mode::open | Makes the list of the local talkers that are in the mode, still empty. Returns E_OUTOFMEMORY without memory.
 333211 c_mode::shut_down | Frees the list of local talkers and clears its pointer.
-333224 c_inactive_mode::prepare_talker | Makes what a local talker needs in any mode, see c_local_talker::prepare. Returns E_OUTOFMEMORY without memory.
+333224 c_inactive_mode::prepare_talker | Allocates microphone input and buffers for a local talker, including a headphone buffer if the game requests one.
 333230 c_inactive_mode::process_frame | Counts the frame of each talker; what comes from the microphones is not used.
 33324f c_inactive_mode::release_talker | Closes the headset of a local talker and frees its buffers, see c_local_talker::shut_down.
 33325b c_inactive_mode::check_enabled | Returns 0 if this is the engine's inactive mode, else E_FAIL.
@@ -83,7 +83,7 @@
 3334a2 c_mail_mode::reset_talker | Resets the port's remote talker. As in the original that does not end a mail: only the first two of the three frames that were decoded last become silent, and it plays on. c_loopback_mode has the same function; the linker kept one of the two.
 3334bb c_loopback_mode::open | Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound, g_opens_headphones stays set.
 3334ed c_chat_mode::schedule_encoding | Queues the current frame of a local talker for encoding.
-333515 c_chat_mode::schedule_decoding | Queues the packet of a remote talker for decoding.
+333515 c_chat_mode::schedule_decoding | Queues a remote talker for decoding and adds one decode interval to the pending work time.
 33353c c_chat_mode::prepare_talker | Makes what a local talker needs for the chat: the headphone's buffer, an encoder and the ring of packets for the title, see c_local_talker::prepare_chat. Returns E_FAIL if the title wants no packets, or E_OUTOFMEMORY.
 333553 c_chat_mode::release_talker | Deletes the encoder of a local talker and frees its ring of packets.
 33355f c_chat_mode::schedule_local_talkers | Queues the local talkers who speak for encoding, but at most two in one frame. These two move to the end of the list, so that all have their turn.
@@ -102,7 +102,7 @@
 3339d2 c_chat_mode::detect_voices | Takes the next frame of all local talkers and finds out who speaks. The first error ends it and is returned.
 3339f7 c_chat_mode::move_samples | Moves the frame that was decoded last to the place from which the stream takes the next one.
 333a1f c_chat_mode::fetch_packets | Takes the packets that are due from the queues of all remote talkers, whether they have come or not. Returns E_FAIL if none is due yet, or if there are no remote talkers.
-333a70 c_chat_mode::submit_packets | Gives packets to the queue of a remote talker, see c_remote_talker::submit_packets. Returns E_FAIL if it is not registered.
+333a70 c_chat_mode::submit_packets | Queues the complete 10-byte packets for a remote talker, ignoring trailing bytes and returning E_FAIL for an unknown ID.
 333aa6 c_chat_mode::set_headphone_gain | Tells the effect for a headphone how loud it should be; 1 is the original loudness. Returns the error of the sound library.
 333ae3 c_chat_mode::is_talking | Returns true if the last frame of a remote talker was decoded, false if it was silence or if the talker is not registered. The frame is played after this one, and an error of the decoder is not noticed.
 333b08 c_chat_mode::set_mixbin_mapping | Chooses the mix bins and volumes of a remote talker for one port or for the speakers, see c_remote_talker::set_mixbin_mapping. Returns E_FAIL if it is not registered, or for a wrong number of mix bins; or the error of the sound library.
@@ -112,19 +112,19 @@
 333cb7 c_chat_mode::unschedule_decoding | Takes a remote talker out of the queue of work; nothing happens if it is not there.
 333d31 c_chat_mode::mute_port | Makes all remote talkers silent in the headphone of a local talker.
 333d58 c_chat_mode::unmute_port | Ends the silence of mute_port: all remote talkers have the volumes again that the title has set, in the headphone of a local talker and by that in all others, see c_remote_talker::unmute_port.
-333d7f c_chat_mode::set_voice_mask | Changes the voice of a local talker, see c_microphone_input::set_voice_mask.
+333d7f c_chat_mode::set_voice_mask | Sets the local chat encoder's voice mask for the next frame, returning E_FAIL if the encoder is missing or rejects it.
 333d8f c_chat_mode::add_talker | Takes a local talker into the mode, who hears the others from now on, see unmute_port.
 333daa c_chat_mode::remove_talker | Takes a local talker out of the mode, who does not hear the others anymore.
 333dcb c_chat_mode::process_frame | Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible, so that all should be done 19 ms from now; a unit of time is half a millisecond. An entry that run_work leaves is done by the next call or by do_work. If it is not time for a packet of any remote talker, the frames decoded last are played once more.
 333e43 c_chat_mode::do_work | Finishes the queued work and gives the title the encoded packets. Sets how loud the headphones are: the longer a local talker has spoken, up to 340 ms, the softer the others are heard there, from 1/8 down to 1/32.
-333eae c_chat_mode::unregister_remote | Removes a remote talker and ends its stream; all its outputs become silent. Returns E_FAIL if it is not registered.
-333f93 c_chat_mode::timer_expired | Does a part of the work, see run_work (deferred procedure of the timer).
+333eae c_chat_mode::unregister_remote | Removes the remote talker and flushes its stream for reuse, returning E_FAIL for an unknown ID.
+333f93 c_chat_mode::timer_expired | Runs up to two queued chat jobs on a timer tick, leaving a lone job for a call that drains the queue.
 333fa1 c_chat_mode::open | Opens the mode with its sound and all remote talkers, at most 16 of which are heard at first. Returns E_FAIL if the title wants no remote talkers, E_OUTOFMEMORY or the error of open_sound; everything is freed then. If it comes from open_sound, g_opens_headphones stays set.
 3340a4 c_local_talker::process_mail_frame | Takes the next frame of the microphone. True if it belongs to a mail that is being recorded.
 3340bf c_local_talker::count_mail_frame | Adds a frame to the duration of the mail. False, and nothing is added, if that would be longer than the title allowed. As in the original a limit of 0, which start_mail makes of any duration below 20 ms, lets each frame pass, because 0 - 20 is a large number here; so such a mail gets one frame all the same, after which encode_mail ends it.
 3340db c_mail_mode::prepare_talker | Makes what a local talker needs for voice mail: the headphone's buffer, and the mail encoder with its buffers. Returns E_OUTOFMEMORY without memory.
 3340e7 c_mail_mode::release_talker | Deletes the mail encoder of a local talker.
-3340f3 c_mail_mode::is_queued | Returns true if the same work is queued already.
+3340f3 c_mail_mode::is_queued | Checks whether the mail queue already contains the same work type and talker or port.
 334127 c_mail_mode::check_enabled | Returns 0 if this is the engine's mail mode, else E_FAIL.
 334148 c_mail_mode::open_sound | Makes for each port a remote talker that plays mails in its headphone. Returns E_OUTOFMEMORY, also without a sound device; E_FAIL if the title gave no map of its effects; or the error of a stream. The caller frees what was made.
 334222 c_mail_mode::shut_down | Frees the list, the sound device and the remote talkers.
@@ -157,7 +157,7 @@
 3347ce c_microphone_input::process_mail_frame | Takes the next frame and puts it into the ring of four for the encoder of the mail. Returns restarts_codec, which is always 1.
 33481b c_microphone_input::skip_frame | Counts a frame that is not used. Always returns true.
 33482b c_microphone_input::start_mail | Opens the encoder, writes the header of the mail and empties the ring. Returns the size of the header in bytes, or E_FAIL if the encoder cannot be opened.
-3348ac c_microphone_input::finish_mail | Writes the size of the mail into its header, see c_mail_encoder::write_sizes.
+3348ac c_microphone_input::finish_mail | Updates the RIFF and data lengths in the recording's header using the total byte count as the data length.
 3348b4 c_microphone_input::set_voice_mask | Changes the voice from the next frame on. Returns E_FAIL without an encoder, or if the codec refuses the mask; then the voice is not changed anymore.
 3348c8 c_microphone_input::is_voice_detected | Returns true if somebody spoke when detect_voice looked last; false without an encoder. In the mail mode and in the inactive mode nothing looks, so this is still the result from the chat or loopback mode before.
 3348d4 c_microphone_input::c_packet_buffer::allocate | Allocates `bytes` for a packet. Returns E_OUTOFMEMORY without memory.
@@ -168,7 +168,7 @@
 3349da c_microphone_input::open_encoder | Makes the encoder of the chat, which loopback uses too, if there is none yet. Returns E_OUTOFMEMORY without memory; nothing is left then.
 334a37 c_microphone_input::open_mail_encoder | Makes the encoder of the mails and its ring of frames, if there is none yet. Returns E_OUTOFMEMORY without memory; no encoder is left then.
 334ac9 c_local_talker::c_local_talker | Makes a talker that belongs to no port and has no headset.
-3361a4 c_microphone_input::clean_up | Does nothing.
+3361a4 c_microphone_input::clean_up | Leaves the encoders alone during microphone input destruction, so the caller must close them separately.
 # --- local talkers
 334b23 c_local_talker::skip_frame | Counts a frame of the microphone that is not used.
 334b2b c_local_talker::process_loopback_frame | Encodes the next frame and gives the packet to the remote talker that plays it.
@@ -184,7 +184,7 @@
 334ca5 c_local_talker::microphone_packet_done | Takes a packet that the microphone has filled: shows it to the title, which may change it and, with custom_detection, say whether somebody speaks (if it does not say so, nobody does), copies it and hands it back to the microphone.
 334d1f c_local_talker::headphone_packet_done | Takes a packet that the headphone has played: fills it with the next 320 samples of the effect for this port, the upper 16 bits of each, and hands it back. If the effect has not made as many yet, the reading position is set again, half a packet behind the writing position. If the mode does not use the headphone, the packet is not handed back. As in the original the error of GetSRCInfo is not looked at: a title that wants the headphones in the inactive mode (_XHV_RUNTIME_PARAMS::headphone) but gives no map of its effects gets a division by zero here. The other modes are not opened without a map.
 334e0a c_local_talker::set_mode | Enters a mode, or, while there is no headset or a change of it still waits for apply_device_changes, notes it for the time when there is one. Returns the error of check_enabled if the mode is not enabled; then nothing changes.
-334e41 c_local_talker::set_voice_mask | Changes the voice from the next frame on, see c_microphone_input::set_voice_mask.
+334e41 c_local_talker::set_voice_mask | Applies the mask to the shared chat and loopback encoder, returning E_FAIL if the encoder is absent or rejects it.
 334e49 c_local_talker::get_status | Gets whether the headset is missing, and whether somebody spoke when that was last checked, see c_microphone_input::is_voice_detected. Without a headset nobody speaks. Returns 0.
 334e70 c_local_talker::detect_voice | Takes the next frame and finds out whether somebody speaks; voice_time goes up or down by a frame, between 0 and 340 ms. Returns E_FAIL if there is no frame, which does not happen.
 334eaf c_local_talker::encode_packet | Encodes the current frame and puts the packet into the ring for the title. In a full ring it overwrites the oldest one.
@@ -212,16 +212,16 @@
 33560e codec_stack_free | Clears the shared codec stack pointer before deleting the kernel stack.
 33563b codec_stack_create | Creates the shared 24 KB stack for the codecs if it is missing. If another caller installs a stack first, this caller frees its own copy. Returns 0 on success or E_OUTOFMEMORY if allocation fails.
 # --- remote talkers
-3356e8 c_remote_talker::reset | Forgets who it was and what it was to play; the object can then be used for another talker. Only the chat and loopback modes call this: a mail would play on. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix bin of the next talker who gets this object, that talker is heard at all ports where the last one was, although `priorities` says that nobody hears the new one there. The game sets those of all ports one after the other, so there it does not last.
+3356e8 c_remote_talker::reset | Clears the remote identity, queue and two audio frames but keeps mix bin volumes and leaves voice mail playing.
 33572e c_remote_talker::close_stream | Ends the stream, waits until it has stopped, and frees its memory.
-3357ce c_remote_talker::shut_down_chat | Frees what the chat mode or the loopback mode needed.
+3357ce c_remote_talker::shut_down_chat | Closes the stream and releases the chat or loopback decoder, packet queue and audio buffers.
 335838 c_remote_talker::submit_packets | Puts chat packets of 10 bytes into the queue; what is left of `size` is ignored. Returns what the queue says to the last one, see c_packet_queue::add_packet.
 33586d c_remote_talker::get_stream_packet | Describes one of the two packets of the stream and fills it with silence.
 3358a5 c_remote_talker::fetch_packet | Takes the next packet from the queue. For one missing packet the queue gives the last one a second time. packet_size is 0 afterward if none is due, or if it is missing and there is none that can be given again.
 3358cb c_remote_talker::decode_packet | Decodes the packet to the frame that is played after the current one. An error of the codec is not noticed: `talking` is set anyway.
 3358e5 c_remote_talker::mail_packet_done | Hands over the next 20 ms of a mail when the stream has played a packet. After every third packet the next 60 ms are decoded; at the end of the mail, or after an error of the decoder, the stream stops. What the decoder gave in that last call is not played.
 33599e c_remote_talker::process_loopback_frame | Decodes the next packet for the headphone, if one is due. If it has not come, the queue gives the last one a second time; if more are missing, `packet` still holds that one and it is decoded again each time, because packet_size is not looked at here.
-3359d0 c_remote_talker::get_first_priority | Returns the lowest, that is the best, of the priorities for all ports.
+3359d0 c_remote_talker::get_first_priority | Returns the lowest priority number across all four headsets and the speakers, or k_priority_mute if all are muted.
 3359ea c_remote_talker::set_playback_priority | Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. k_priority_mute makes the talker silent there, and the first other number after that brings back the full volume. Returns the error of the sound library, or E_FAIL for a wrong port. As in the original the interrupt level stays raised after a wrong port here or a wrong number of mix bins in set_mixbin_mapping: from then on no other thread and no deferred call runs until something lowers it. The game gives no wrong ports or numbers. The test compares the port with the number of mix bins, which is above five if the speakers have several, and not with the five places of `priorities`.
 335a93 c_remote_talker::set_mixbin_mapping | Chooses the mix bins and volumes for a port: one for a headphone, up to four for the speakers with port 4 (or any higher number). Returns the error of the sound library, or E_FAIL for a wrong number of mix bins; the interrupt level stays raised after that, see set_playback_priority.
 335b34 c_remote_talker::mute_port | Makes the talker silent in the headphone of a port; `mixbin_volumes` keeps the volume. As in the original the silence lasts only until the next call of this function or of unmute_port for any port, because both take the volumes of all other headphones from `mixbin_volumes`: if one local player has gone from the chat mode to another one that uses the headphone, the voices are heard there again as soon as a second player enters or leaves the chat mode.
@@ -253,7 +253,7 @@
 336494 c_packet_queue::insert | Puts a packet into the waiting list by its time. Returns E_FAIL if there is one for this time.
 336525 c_packet_queue::is_delay_over | Returns true if it is time to play the next packet, whether it has come or not. False before the queue has started.
 336551 c_packet_queue::take_due_packet | Takes out the packet that must be played now. Returns null if it is not time yet, or, with `missing` set, if the packet has not come.
-3365a1 c_packet_queue::add_free | Puts a packet into the list of free ones.
+3365a1 c_packet_queue::add_free | Returns a packet record to the head of the free list for reuse without clearing its data.
 3365bb c_packet_queue::adapt_delay | Chooses the delay again between two spurts, so that about the share wanted_loss of the packets comes too late. If fewer were late than that, a delay shorter by one packet may do; if more, one longer by a packet. It is taken only if its share is nearer to the wanted one, and a longer one only if output_time, which goes back then, is not 0. For each delay the queue remembers the share of packets that came too late with it, a mean in which spurts with many packets count more. A delay that was never tried counts as if it had exactly the wanted share, so it is tried.
 336782 c_packet_queue::shut_down | Frees the loss history, packet records, queue storage and copy of the last packet.
 3367bd c_packet_queue::open | Prepares the queue: copies the settings, makes the records with their memory and puts them all into the list of free ones. Returns E_OUTOFMEMORY or the error of the system; everything is freed then.
@@ -269,12 +269,12 @@
 336d98 c_chat_encoder::encode | Encodes a frame to a packet of 10 bytes: the number of the spurt (4 bits), the number of the frame (12 bits) and 8 bytes of the codec. In a deferred call the codec runs on its own stack. Returns 0 always, also if the codec fails.
 336e31 c_chat_encoder::set_voice_mask | Changes the voice from the next frame on. Returns E_FAIL if the codec refuses the mask; then the voice is not changed anymore, whatever the mask before was.
 336e7c c_chat_encoder::open | Opens the codec. Returns E_OUTOFMEMORY, whatever the codec's error was.
-336ea6 c_chat_encoder::detect_voice | Returns true if somebody speaks: a sample of the packet is loud, or one was in the last 200 ms. Counts the spurts: one ends with a pause or as soon as it is longer than 30 seconds. As in the original the first ten frames of an encoder count as voice even if all is quiet, because silence_time begins at 0: so 200 ms of silence are sent at the beginning.
+336ea6 c_chat_encoder::detect_voice | Counts loud frames and up to 200 ms of silence as speech, advancing the spurt counter after speech passes 30 seconds.
 336f12 c_mail_encoder::close | Deletes the speech encoder if present and clears the codec pointer.
 336f26 c_mail_encoder::encode | Halves the sample rate of a frame and encodes it. `written` gets the bytes, often 0, because the codec collects frames to blocks. Returns E_FAIL if the codec fails, and *written is 0 then. As in the original the third parameter, the room in `out`, is not looked at: the codec writes whole blocks, so a title must keep room for one more block behind the size that it gives for a mail.
 336f93 c_mail_encoder::flush | Writes the blocks that the codec still holds, as far as `size` bytes allow, and closes it. `written` gets the bytes of all blocks. Returns E_FAIL if the codec fails; then it stays open, and *written is not set although blocks may have been written.
 337004 c_mail_encoder::write_header | Writes the header of a mail, a RIFF file whose chunk of samples is still empty. Its size and that of the file stay 0 until write_sizes sets them at the end. Returns the size of the header, 92 bytes. The second parameter, the room in `out`, is not looked at.
-3370b6 c_mail_encoder::write_sizes | Writes the size of the mail into its header. As in the original the sizes count the 92 bytes of the header twice, because `size` contains them already; so a decoder takes up to 92 bytes behind the end for a part of the mail.
+3370b6 c_mail_encoder::write_sizes | Sets both RIFF and data lengths from a byte count that already includes the header, overstating each by 92 bytes.
 3370ca c_mail_encoder::open | Opens the codec for 8,000 samples and 625 bytes per second. An open one is closed first if `restart` allows it, else E_FAIL. Returns E_OUTOFMEMORY, or E_FAIL if the codec refuses the format.
 337157 c_chat_decoder::close | Closes the chat decoder if present and clears the codec pointer.
 33716a c_chat_decoder::decode | Decodes a packet to 160 samples. In a deferred call the codec runs on its own stack. Returns E_FAIL if the codec fails. The codec takes the 8 bytes for a ring; it is told that there are 9, because in a full ring the place to read and the place to write would be the same.
@@ -307,7 +307,7 @@
 3377e0 chat_codec_encode_16khz | Encodes a frame of 320 samples at 16000 per second to 8 bytes. Only every second sample is used, without a filter before, so what lies above 4000 Hz comes out again at a lower frequency. All else, effect and errors too, is as in chat_codec_encode.
 337950 chat_codec_decode | Decodes 8 bytes to a frame of 160 samples. Their number goes to io->sample_count, but only to its lower half: the caller must have cleared it before. Returns 0, or a k_chat_codec_error_... for a wrong argument or if there is no whole frame.  If the decoder was opened with `want_parameters`, `parameters` must have room for 25 floats, which is not checked: the gain, 12 filter coefficients and 12 reflection coefficients; else it is not used. As in the original the 12 filter coefficients begin with the first one, which is always 1, so that the last one is missing. The voice engine never asks for any of these values.
 337c20 chat_encoder_delete | Frees an encoder and sets the pointer to null. Returns 0; k_chat_codec_error_pointer without a pointer, k_chat_codec_error_handle if it is no codec; for a decoder, oddly, k_chat_codec_error_not_decoder.
-337ca0 chat_decoder_delete | Frees a decoder. Unlike chat_encoder_delete it leaves the pointer as it is; for an encoder it returns k_chat_codec_error_not_decoder. The other errors as there. A decoder without a state is not expected, see chat_decoder_create.
+337ca0 chat_decoder_delete | Frees a chat decoder without clearing the caller's pointer, returning k_chat_codec_error_not_decoder for an encoder.
 337d30 chat_encoder_create | Makes an encoder. Returns 0; k_chat_codec_error_pointer for a null pointer; k_chat_codec_error_memory without memory, and also if processor_check refuses the processor: everything is freed then and *codec is null. Three allocations are not checked, see encoder_state_create. `mode` is only handed on, and not used.
 337dc0 chat_decoder_create | Makes a decoder. With `want_parameters` it gives out the parameters of each frame. Returns 0; k_chat_codec_error_pointer for a null pointer; k_chat_codec_error_memory without memory, and also if processor_check refuses the processor. As in the original what *codec is after such an error depends on the step: null if the first allocation failed; a decoder that was freed already if its state is not complete or `concealment` could not be made, so that c_chat_decoder::open, which closes it once more, reads freed memory; and one that must still be closed if one of the last two allocations failed. As in the original the program stops here if there is no memory for the state itself, because chat_decoder_delete reads through null.
 337e70 chat_codec_list_functions | Makes a table with the codec's entries. Nobody reads it. Returns 1 without memory, else 0.
@@ -329,7 +329,7 @@
 33cb70 voice_effect_import | Reads an effect from the caller's form. Returns 0, or k_chat_codec_error_check_sum if the sum is wrong; `to` is filled then, too. The sum covers only the head, not the values. An effect of zeros only is right, too, and changes nothing.
 33cc20 conceal_frame | Puts noise like that of the pauses in place of a missing frame, and is meant to let the voice come back softly after it. As in the original the soft return of the voice would not work: `countdown` begins at 1 and is 0 when it is used, so the voice would come back at once; but no frame is ever missing here, see concealment_note_frame. As long as no frame is missing the function only learns how the pauses sound, from each frame that is not voiced at all: it takes its spectrum, and its gain if that is lower than the one it has; else it raises its own by a fixed step.
 33cd10 concealment_create | Makes the state of conceal_frame. Returns 1 without memory, else 0; the caller must free what was made.
-33cd80 concealment_free | Frees the state of conceal_frame. Returns 0.
+33cd80 concealment_free | Releases the saved noise spectrum and concealment state, leaving the caller's pointer unchanged.
 33cdb0 concealment_is_frame_good | Returns 0 if the current frame is missing, else 1.
 33cdc0 concealment_note_frame | Notes that the next frame is missing, if the decoder still has parameters (`needs_frame` is 0) and the last one was missing too. As in the original it takes a missing frame to note one (was_good must be 0), and nothing else notes the first: so conceal_frame never fills a gap, and it is left to c_packet_queue to give a packet a second time.
 33cde0 decoder_state_create | Makes the state of a decoder. Returns 1 without memory, k_chat_codec_error_processor if processor_check fails; the caller must free what was made. `codec_field_18` is kept, but nothing reads it.
@@ -346,16 +346,16 @@
 33d340 chat_codec_allocate | Allocates `size` bytes and clears them. `tag`, a k_chat_memory_ number, says who has them; chat_codec_free wants the same. Returns null if there is no memory.
 33d380 chat_codec_free | Frees memory of chat_codec_allocate; null is allowed. `tag` is the one from there; 0 says that it is not known.
 33d3b0 frame_gain_quantize | Returns the number of the nearest of 64 gains.
-33d3d0 frame_gain_dequantize | Returns the gain with this number.
+33d3d0 frame_gain_dequantize | Looks up the frame gain by index, using the first gain for any index at or above the table size.
 # --- the chat codec: numbers in the bit stream
 347990 code_bits_write | Writes a value of `count` bits, at most 8, to a ring; the lowest bit first. The value must not have other bits: they are not cut off. The first value in a byte sets the rest of that byte to 0.
 347a30 code_bits_read | Reads `count` bits, at most 8, from a ring. With 0 bits `value` becomes 0. If the last of them is the last one of a byte, the next byte is looked at, too, but nothing of it is used.
 347b10 matrix_multiply | Multiplies a matrix of `rows` rows by a vector of `columns` values.
 347bf0 spectrum_quantize | Encodes the 12 spectrum parameters in six pairs. After subtracting the means, it predicts each pair from the earlier pairs as the decoder reconstructs them. It looks up only the difference from the prediction in a code book. `codes` gets two numbers per pair. The second number is zero for the last two pairs. After the means go back in, `spectrum` holds the values the decoder gets. `count` is always 12.
-347eb0 spectrum_dequantize | Turns the numbers of spectrum_quantize back into the 12 spectrum parameters. `count` is always 12.
+347eb0 spectrum_dequantize | Reconstructs 12 spectrum parameters in pairs, using voicing to select the predictors and the first code book.
 348090 pitch_quantize | Returns the number of a pitch, 0 to 255: 0 is 160 samples, and each step is 1.2 percent shorter. 5.075 is the natural logarithm of 160.
 3480f0 pitch_dequantize | Returns the pitch with this number, in samples. 5.075 is the logarithm of 160 again, 0.01174797 is 1 / k_pitch_numbers.
-348120 pitch_of_first_half | Returns the pitch of a frame's first half, which is not sent, see pitch_between.
+348120 pitch_of_first_half | Estimates the unsent first-half pitch from the previous and current periods, averaging them when they are close.
 348130 voicing_quantize | Returns the number for the voicing of both halves of a frame: that of the nearest of eight values for the second half, plus 8 if the first half is nearer to this value than to the voicing of the frame before.
 348180 voicing_dequantize | Decodes the second half's voicing. The first half keeps the previous value unless bit 3 selects the new one.
 34b6c0 table_find_nearest | Returns the place of the nearest value in a table.
@@ -385,7 +385,7 @@
 # --- the chat codec: analysis
 3488c0 onset_find | Finds where the voice changes most in the 160 samples around the middle of the window, which lies `offset` before the newest one. Returns by how many samples the window of `count` should be moved away from there, so that it covers as little as possible of the other side: -40 to 40, a positive number means to an earlier place. What counts is how much two neighboring samples resemble each other, compared with the last four pairs. Returns 0 if no change is large enough (k_least_change) and far enough behind that of the last frame (k_least_distance). `samples` is work space for 161 values.
 348a80 onset_finder_create | Makes the state of onset_find. Returns 1 without memory, else 0.
-348ad0 onset_finder_free | Frees the state of onset_find. Returns 0.
+348ad0 onset_finder_free | Frees the state that tracks changes in speech energy and correlation, leaving the caller's pointer unchanged.
 348af0 creak_note_frame | Notes the pitch of a frame, and for how long it has been steady. After a jump a voiced frame begins with its voicing instead of 0. If the pitch of its first half was the same, that counts as one more.
 348ba0 creak_compare_spectrum | Compares the cepstrum of a frame, whose gain and filter are given, with `cepstrum`, that of the frames before: `level` gets the difference in loudness, as a binary logarithm, and `distance` the mean square of the weighted differences in shape. Then `cepstrum` gets the new one, with a tenth of the old one if both are alike.
 348e50 creak_detector_create | Makes the state of creak_detect. Returns 1 without memory, else 0; the caller must free what was made.
@@ -393,9 +393,9 @@
 348ee0 creak_detect | Returns 1 if the voice creaks, else 0: after a steady pitch the period seems to be twice as long, but the sound has not changed. Every second pulse is weak then, and the real pitch is the old one. The better the sound agrees, the shorter is the time for which the pitch must have been steady. `coefficients` and `order` are the filter of the frame.
 349010 pitch_get_table | Gives out the table of the 89 pitches that are tried, and their number.
 349030 pitch_finder_create | Makes the state of pitch_find. Returns 1 without memory, else 0.
-349070 pitch_finder_free | Frees the state of pitch_find. Returns 0.
+349070 pitch_finder_free | Releases the saved pitch and score if present, leaving the caller's pointer unchanged.
 349090 spectrum_find_bandwidth | Returns the width of the low end of the spectrum to use for the pitch search. Starting at the highest frequency, it adds energies until it reaches at least 5 percent of the total. It includes that frequency and one more above it in the width. The result is at least k_least_bandwidth and can reach `count` + 1, as it does for silence.
-349170 pitch_find | Finds the pitch of a frame in its spectrum: at most three candidates are compared by how well they explain the lower harmonics. `spectrum` has complex values, those of a transform of 512 samples. Returns a period in samples; the state keeps it for the next frame, with its score. As in the original `peaks` has one place too few for the most that peaks_select could give, k_max_low_peaks peaks and four times k_no_peak; that would take a peak at every second place of the spectrum, which one of 291 samples hardly has.
+349170 pitch_find | Chooses a pitch period in samples by comparing up to three candidates against the lower harmonics and saves its score.
 349310 input_high_pass | Takes the constant part out of the samples: each output is the change of the input plus `factor` times the last output. `count` is the number of samples that come out; with `halve` only every second one of twice as many is used.
 3495b0 input_high_pass_create | Makes the state of input_high_pass. `factor` is how much of the last output comes back: just below 1 only the lowest frequencies are lost. Returns 1 without memory, else 0.
 3495f0 input_high_pass_free | Frees the state of input_high_pass and sets the pointer to null.
@@ -431,10 +431,10 @@
 356cd0 peaks_select | Finds the peaks among the first 97 values of the spectrum, and keeps those below place `count` that stand out from a smooth envelope, that of a short prediction filter. `peaks` gets their places and after the last one four times k_no_peak, for pitch_rate; `peak_count` gets their number. `largest` is the largest energy of the spectrum; peaks far below it do not count.
 3571e0 pitch_refine_in_spectrum | Tries pitches around the given one in two rounds, the second one finer. The peaks have a height and a frequency, a place in the spectrum. `refined` gets the best pitch, `explained` how much of the heights it explains, 0 to 1, and `sum` the sum of all heights (and 1e-10, so that it is never 0). Returns 0.
 357440 peaks_add_differences | Copies the peaks and adds the distances between neighbors and next neighbors as if they were peaks, so that a missing fundamental does no harm. The height of such a distance is the product of both heights. If there are ten or more in all, only those with a height above 0.05 stay, real peaks too. As in the original `limit` is not used, so that the value that voicing_find gives for it, 54.4, has no effect. At most k_max_peaks come out.
-357960 vector_compress | Divides a vector by `scale` (by 1 if that is 0) and takes the fourth roots.
+357960 vector_compress | Estimates fourth roots after dividing by scale (1 if zero), giving a small positive result even for zero input.
 3579d0 parabola_find_peak | Finds the top of the parabola through three neighboring values. Returns its place, counted from the middle one; `height` gets how high it is.
 357a50 log2_fast | Returns roughly the binary logarithm: it is right at the powers of two, and a straight line between them.
-357a60 exp2_fast | Returns about 2 to the power of `value`: for 0 and more the reverse of log2_fast, with the same straight lines. As in the original the result is 1.4 to 4 times too large for a negative number that is not whole: -0.25 gives 1.5, and -0.75 gives 1. The number is cut off toward 0 for the exponent, and of 1 plus the rest only the fraction bits are used, which is right only if the rest is not negative.
+357a60 exp2_fast | Approximates 2 raised to the input, sometimes overestimating negative fractional powers, such as 1.5 for an input of -0.25.
 357ab0 filter_from_correlation | Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin: from the filter of each order that of the next one. `coefficients` gets `order` + 1 values, the first one 1, and `reflections` `order` values; `order` is at most 18. `error` gets what is left of the energy.
 357ce0 spectrum_warp | Stretches the lower part of an envelope of 256 values and presses the upper part together, as the ear does. Below k_warp_low_count value i of `out` is read from place i * 203 / 256, to the nearest whole number. From there on it is ((n + 65) * i + 209) / 256 + 29, where n is i * 162 / 256 to the nearest one, and the rest of the last division is dropped. `in` and `out` may be the same: it goes from the end to the beginning and never reads what it has written.
 357d50 frequency_warp | Returns where spectrum_warp has put a frequency, about. Both are places in a spectrum of 256 values up to 4000 Hz.
@@ -446,12 +446,12 @@
 367150 root4_fast | Estimates the fourth root of `value` plus 0.0000001 for inputs between 0 and 1. The estimate is within 4 percent of the root of that sum. The addition gives a small positive result for 0.
 # --- the chat codec: synthesis
 34ac50 harmonic_phases_create | Makes the state of harmonics_make_phases. Returns 1 without memory, else 0.
-34ac80 harmonic_phases_free | Frees the state of harmonics_make_phases.
+34ac80 harmonic_phases_free | Releases the decoder's saved harmonic phase and spacing if present, leaving the caller's pointer unchanged.
 34aca0 harmonics_get_step | Estimates by how much the phase grows from harmonic to harmonic, from neighbors and next neighbors.
 34af00 harmonics_get_offset | Finds the phase that the harmonics have in common when `step` for each is taken away.
 34afa0 harmonics_split_phases | Splits the phases of the first eight harmonics into a step from one to the next, a common part and a rest, which stays in `phases`. Only for `keep_phase` 0, which the codec does not use.
 34b2c0 harmonics_make_phases | Finds the phase of the fundamental at the end of this block (`phase_out`), and the part that all harmonics have in common (`offset_out`). The decoder passes 1 for `keep_phase`: the voice goes on without a jump, because the phase grows by the mean of old and new frequency for `steps` samples, and the common part stays. `spacing`, the distance of the harmonics in steps of a spectrum with 512 values, is the new frequency. With `keep_phase` 0 both come from `phases`, the phases of the first harmonics, which keep only what is left, see harmonics_split_phases; `restart` counts only then.
-34b370 output_give_held | Gives out the samples that were held back by the last call.
+34b370 output_give_held | Rounds the saved floating-point samples to 16-bit values at the start of the next output frame.
 34b3b0 output_give_new | Completes the frame of 160 samples that output_give_held has begun, and holds the rest of the new ones back. `written` gets 160, or 0 if there are not enough.
 34b4e0 decoder_synthesize_halves | Makes two blocks of 80 samples and adds the number of samples to `count`. A block ends at the half or at the end of the frame: the first one has pitch and voicing of the frame's first half, and levels half way between those of the last frame and of this one; the second one has the second half and the levels of this frame. A block that ends in the first quarter would have the second half of the last frame; that does not happen.
 34b620 spectrum_to_envelope | Turns the spectrum parameters and the gain of a frame into levels, as binary logarithms, and phases, 64 of each, on the scale of spectrum_warp. `reflections` gets the 12 reflection coefficients, `filter` the 13 coefficients of the filter.
@@ -645,41 +645,41 @@ s_decoder_state.field_6c restart_requested | the phases start anew with the next
 s_decoder_state.field_70 last_restart_requested | its value for this frame; nothing reads it
 # --- Intel's Fourier transforms and vector functions (assembly). `words.py take` does not read assembly: what is changed there must be changed here by hand
 352998 ippsCopy_16sc | Copies count elements of 4 bytes, made for complex numbers of two short; the chat codec copies floats with it. The areas must not overlap. 2048 to 4095 elements go by stores that pass the cache, more by copy_bytes_by_page. Returns 0, or -8 for a null pointer, -6 for a count below 1
-352a38 copy_bytes_by_page | Copies bytes and returns dest; nothing for a size below 1. The areas must not overlap. Single bytes go first, until dest is at a multiple of 8. If at least 0x5000 bytes are left then, the source is read into the cache a page of 4096 bytes at a time before it is copied
+352a38 copy_bytes_by_page | Copies bytes between nonoverlapping regions and returns dest even when the size is below 1 and nothing is copied.
 352b78 fft_complex_1 | Copies one number: the transform of length 1.
 352b98 fft_complex_scaled_1 | Multiplies one number by the factor: the transform of length 1.
 352bc8 fft_complex_2 | Transforms two numbers: their sum and their difference, the same in both directions.
-352c18 fft_complex_scaled_2 | Transforms two numbers and multiplies the result by the factor.
+352c18 fft_complex_scaled_2 | Scales the sum and difference of two complex inputs stored as real and imaginary pairs.
 352c88 fft_complex_forward_4 | Computes a forward FFT of four complex numbers stored as pairs of floats, real part first.
 352d48 fft_complex_inverse_4 | Computes an unscaled inverse FFT of four complex numbers stored as pairs of floats, real part first.
-352e08 fft_complex_forward_scaled_4 | Transforms four numbers forward and multiplies the result by the factor.
-352ef8 fft_complex_inverse_scaled_4 | Transforms four numbers back and multiplies the result by the factor.
-352fe8 fft_complex_forward_8 | Transforms eight numbers forward. First come two transforms of four, over the elements with even and with odd index. Then result k of the odd ones is turned by k eighths of a circle, clockwise forward and the other way for the inverse; the sum with result k of the even ones is element k, the difference element k + 4. The three transforms below are built alike.
+352e08 fft_complex_forward_scaled_4 | Computes a scaled forward FFT of four complex numbers in real and imaginary pairs.
+352ef8 fft_complex_inverse_scaled_4 | Computes a scaled inverse FFT of four complex numbers in real and imaginary pairs.
+352fe8 fft_complex_forward_8 | Computes an eight-point forward FFT of real and imaginary pairs, combining the even and odd terms without scaling.
 3532c8 fft_complex_inverse_8 | Computes an unscaled inverse FFT of eight complex numbers stored as pairs of floats, real part first.
-3535a8 fft_complex_forward_scaled_8 | Transforms eight numbers forward, with the factor on the sums and differences of the first step.
-3538d8 fft_complex_inverse_scaled_8 | Transforms eight numbers back, with the factor on the sums and differences of the first step.
+3535a8 fft_complex_forward_scaled_8 | Computes a scaled forward FFT of eight complex numbers in real and imaginary pairs.
+3538d8 fft_complex_inverse_scaled_8 | Computes a scaled inverse FFT of eight complex numbers in real and imaginary pairs.
 353c08 fft_split_1 | Copies one number: the transform of length 1.
 353c28 fft_split_scaled_1 | Multiplies one number by the factor: the transform of length 1.
 353c68 fft_split_2 | Transforms two numbers: their sum and their difference, the same in both directions.
-353cc8 fft_split_scaled_2 | Transforms two numbers and multiplies the result by the factor.
+353cc8 fft_split_scaled_2 | Scales the sum and difference of two complex inputs stored as separate real and imaginary arrays.
 353d38 fft_split_forward_4 | Computes a forward FFT of four complex numbers in separate real and imaginary arrays.
 353e08 fft_split_inverse_4 | Computes an unscaled inverse FFT of four complex numbers in separate real and imaginary arrays.
-353ed8 fft_split_forward_scaled_4 | Transforms four numbers forward, with the factor on the sums and differences of the first step.
-353fc8 fft_split_inverse_scaled_4 | Transforms four numbers back, with the factor on the sums and differences of the first step.
-3540b8 fft_split_forward_8 | Transforms eight numbers forward, in three steps, see the head of the file.
+353ed8 fft_split_forward_scaled_4 | Computes a scaled forward FFT of four complex numbers in separate real and imaginary arrays.
+353fc8 fft_split_inverse_scaled_4 | Computes a scaled inverse FFT of four complex numbers in separate real and imaginary arrays.
+3540b8 fft_split_forward_8 | Computes a forward FFT of eight complex numbers in separate real and imaginary arrays.
 354368 fft_split_inverse_8 | Computes an unscaled inverse FFT of eight complex numbers in separate real and imaginary arrays.
-354618 fft_split_forward_scaled_8 | Transforms eight numbers forward, with the factor on the sums and differences of the first step.
-354908 fft_split_inverse_scaled_8 | Transforms eight numbers back, with the factor on the sums and differences of the first step.
+354618 fft_split_forward_scaled_8 | Computes a scaled forward FFT of eight complex numbers in separate real and imaginary arrays.
+354908 fft_split_inverse_scaled_8 | Computes a scaled inverse FFT of eight complex numbers in separate real and imaginary arrays.
 354bf8 fft_real_2 | Transforms two real numbers: their sum and their difference.
-354c28 fft_real_scaled_2 | Transforms two real numbers and multiplies the result by the factor.
+354c28 fft_real_scaled_2 | Writes the sum and difference of two real inputs, both multiplied by the scale factor.
 354c68 fft_real_forward_4 | Transforms four real numbers to re 0, re 2, re 1, im 1.
 354cc8 fft_real_inverse_4 | Transforms back to four real numbers. Element 1 counts twice, for itself and for element 3.
-354d38 fft_real_forward_scaled_4 | Transforms four real numbers and multiplies the result by the factor.
-354da8 fft_real_inverse_scaled_4 | Transforms back to four real numbers and multiplies the result by the factor.
+354d38 fft_real_forward_scaled_4 | Computes a scaled 4-point real FFT, packing the real values at frequencies 0 and 2 ahead of the complex pairs.
+354da8 fft_real_inverse_scaled_4 | Reconstructs 4 scaled real samples from a spectrum with frequencies 0 and 2 packed into the first two floats.
 354e28 fft_real_forward_8 | Transforms eight real numbers to re 0, re 4, re 1, im 1, re 2, im 2, re 3, im 3.
 354f28 fft_real_inverse_8 | Transforms back to eight real numbers. The frequencies 0, 2 and 4 give four values that repeat in the second half; even_3 is the last of them, for numbers 3 and 7. The frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies, so they count twice; for the odd numbers they are turned by an eighth of a circle, too, and twice sqrt(0.5) is sqrt(2).
-355058 fft_real_forward_scaled_8 | Transforms eight real numbers and multiplies the result by the factor.
-355188 fft_real_inverse_scaled_8 | Transforms back to eight real numbers, with the factor on the sums and differences of the first steps.
+355058 fft_real_forward_scaled_8 | Computes a scaled 8-point real FFT, packing the real values at frequencies 0 and 4 ahead of the complex pairs.
+355188 fft_real_inverse_scaled_8 | Reconstructs 8 scaled real samples from a spectrum with frequencies 0 and 4 packed into the first two floats.
 3552d8 fft_make_complex_tables | Makes the tables of a complex transform of length 2^order and works out how many bytes of work space it needs. sine: table of sines; if it is 0, one is made here and released again. Up to order 10 the work space holds the whole vector, above it 1024 elements and the buffer for the columns, each with 16 bytes to reach a multiple of 16. Returns 0, or -9 without memory; what was made by then stays in the spec.
 3553e8 fft_delete_spec | Releases the tables and the description of a transform.
 3554b8 ippsFFTInitAlloc_R_32f | Makes the description of a transform of 2^order real numbers, order 0 to 30. Returns 0, or a number below 0 for wrong arguments or without memory; *result is written only if all went well. `flag` says where to divide by n: 1 forward, 2 inverse, 4 both by its root, 8 nowhere.
@@ -690,8 +690,8 @@ s_decoder_state.field_70 last_restart_requested | its value for this frame; noth
 355d78 fft_real_scaled_1 | Multiplies one number by the factor: the transform of length 1, for both directions.
 355d98 fft_real_1 | Copies one number: the transform of length 1.
 355db8 ippsDotProd_32f | Calculates the sum of the products a[i] * b[i]. Returns 0, or -8 for a null pointer and -6 for a count below 1.
-356e24 ippsMinIndx_32f | Finds the largest element, *result, and the index of the first one that is as large, *index; `index` may be null if only the value is wanted. Returns 0, or -8 for a null pointer (`vector`, `result`) and -6 for a count below 1. The search in blocks takes over from 34 elements on, if the vector stands at a multiple of 4 bytes.
-356ec4 find_largest_float | Returns the largest element; *index gets the place of the first one. Single elements up to a multiple of 16 bytes; then blocks of 800h elements, whose largest is found with the SSE unit and looked up only if it beats the one before; a last block of 8 to 800h elements, a multiple of 8; and the last 0 to 7 alone. edi: elements done; esi: index of the largest so far, but in the loop over the blocks their address, while the index waits in saved_best
+356e24 ippsMinIndx_32f | Finds the maximum and optionally its first index, which can be later when the maximum occurs as both +0 and -0.
+356ec4 find_largest_float | Returns the maximum and its first index, which can skip an earlier zero of the opposite sign in a block.
 35bb50 copy_bytes | Copies bytes; the areas must not overlap. Returns `bytes`, not `dest`. From 64 bytes on the destination is brought to a multiple of 16; the loop then depends on how the source lies to it.
 35bd62 clear_bytes | Clears bytes and returns `dest`.
 35be95 fill_bytes | Fills bytes with a value and returns `dest`.
@@ -702,66 +702,66 @@ s_decoder_state.field_70 last_restart_requested | its value for this frame; noth
 35c4a0 prefetch_for_one_use | Reads ahead what is needed only once (prefetchnta).
 35c4f0 prefetch_to_all_caches | Reads ahead what is needed again, into all caches (prefetcht0).
 35c540 stream_copy_bytes | Copies bytes like copy_bytes, but for long vectors: whole blocks of 64 bytes go around the cache by `movntq`. The areas must not overlap. Returns `bytes`.
-35c682 stream_clear_bytes | Clears bytes and returns `dest`, like clear_bytes, but what is written in blocks of 8 bytes and more at a multiple of 8 goes around the cache by `movntq`. The three fills below differ from theirs in the same way.
+35c682 stream_clear_bytes | Zeros the requested bytes and returns dest, bypassing the cache for aligned blocks of eight bytes or more.
 35c7b3 stream_fill_bytes | Fills bytes with a value and returns `dest`.
 35c8f1 stream_fill_words | Fills `count` elements of 2 bytes with a value and returns `dest`.
 35ca60 stream_fill_dwords | Fills `count` elements of 4 bytes with a value and returns `dest`.
-35cbc0 stream_fill_qwords | Does the same as fill_qwords with `movntq`.
-35ccd0 stream_fill_qword_pairs | Does the same as fill_qword_pairs with `movntq`.
+35cbc0 stream_fill_qwords | Fills 8-byte elements and returns dest, bypassing the cache for aligned blocks.
+35ccd0 stream_fill_qword_pairs | Fills pairs of 8-byte values, real part first, and returns dest, bypassing the cache for aligned blocks.
 35cdc4 fft_make_swap_table | Makes the table for swap_order_ and copy_order_ (fft_order.asm), with 2^(order - 2) entries and an end: pairs that change places, a 0, indexes that stay, a 0. Entries are four times an index below 2^(order - 2). For orders below 2 there is one entry without a value. Returns 0 if there is no memory. As in the original, the count goes to ippsMalloc_32u times 4 already, so the table gets four times the memory it needs.
 35cec4 fft_make_order_table | Makes the table for fft_radix4_.._to and fft_split_radix4_.._to: for each index below 2^(order - 2) twice the index with its bits reversed, then a 0. For orders below 2 there is one entry without a value. Returns 0 if there is no memory. Its memory is four times too large, as in fft_make_swap_table.
 35cf74 fft_make_sine_table | Makes a table of the sines of k/2^order turns for a quarter of a turn, both ends included; the upper half by the cosine of the rest. Returns 0 if there is no memory.
 35d034 fft_make_joining_factors | Makes the factors of the radix-2 steps for transforms of order 11 and more, the longest first: for each group of 4 four cosines, then four negated sines, over a quarter of a turn. Returns 0 if there is no memory.
-35d264 fft_forward_halves | Does the blocks of fft_forward_by_halves.
-35d3a4 fft_inverse_halves | Does the blocks of fft_inverse_by_halves.
-35d4e4 fft_forward_by_halves | Transforms 2048 elements and more forward, by halves.
-35d534 fft_inverse_by_halves | Transforms 2048 elements and more back, by halves.
+35d264 fft_forward_halves | Computes the forward FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
+35d3a4 fft_inverse_halves | Computes the inverse FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
+35d4e4 fft_forward_by_halves | Computes a forward FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
+35d534 fft_inverse_by_halves | Computes a inverse FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
 35d584 fft_make_matrix_factors | Makes the factors of a long transform and of all levels below it. First the tables for the rows, which may be cut into rows and columns themselves; then the radix-4 factors for a column, whose length is row_count; then, for four columns at a time, the factors between rows and columns: each column in bit-reversed order, four real parts and four imaginary parts for each row. spec 24 becomes the largest buffer, in bytes, that four columns of any level need. Returns 0, or -9 without memory
 35da74 fft_make_long_tables | Makes the factors of a transform of order 11 and more; the caller makes the table that puts the elements in order. Returns 0, or -9 without memory
-35db14 fft_forward_matrix | Does one level of fft_forward_long, the vector seen as a matrix.
-35de04 fft_forward_long | Transforms a vector of order 11 and more forward.
-35de74 fft_inverse_matrix | Does one level of fft_inverse_long, the vector seen as a matrix.
-35e164 fft_inverse_long | Transforms a vector of order 11 and more back.
+35db14 fft_forward_matrix | Computes a forward FFT by rows, then transforms four columns at a time in the work buffer.
+35de04 fft_forward_long | Computes a forward FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
+35de74 fft_inverse_matrix | Computes a inverse FFT by rows, then transforms four columns at a time in the work buffer.
+35e164 fft_inverse_long | Computes a inverse FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
 35e1d4 fft_make_pass_factors | Makes the factors of the radix-4 passes (include/ipps_fft.inc), the shortest pass first. The passes begin at order 4 or 5, as `order` is even or odd, and go up by 2. In a pass of n elements, element k of the third, the second and the fourth quarter is turned by k, 2k and 3k n-ths of a circle: for each group of four k the table has four cosines and four negated sines for each of these quarters, in this order. The angles are looked up by quadrant. Orders up to 3 need none and get memory without values. Returns 0 if there is no memory
-35e6b4 ippsMalloc_8u | Allocates memory at a multiple of 32; what malloc returned stands in front of it. Returns 0 without memory or for a count below 1. byte *__stdcall ippsMalloc_8u(int count)
-35e6f4 ippsMalloc_32u | Allocates memory for elements of 4 bytes, as ippsMalloc_8u does. dword *__stdcall ippsMalloc_32u(int count)
+35e6b4 ippsMalloc_8u | Allocates bytes on a 32-byte boundary and returns null for a nonpositive count or allocation failure.
+35e6f4 ippsMalloc_32u | Allocates four-byte elements on a 32-byte boundary and returns null for a nonpositive count or allocation failure.
 35e734 ippsFree | Releases what ippsMalloc_.. has given; a null pointer is allowed.
 35e764 fft_make_real_factors | Makes the factors for fft_recombine_real, which are halved: cos/2 and 1/2 - sin/2 of k/2^order turns, 2^order/4 of each. Up to order 3 they stand in pairs from k = 0 on, above it in groups of 4 each from k = 1 on. Returns 0 if there is no memory. loop_three is never used: it is for pairs, of which there are 2 at most
 35e994 fft_make_spectrum_factors | Makes the factors for fft_recombine_real_to: cos and -sin of k/2^order turns, not halved, in the order of fft_make_real_factors. 0 if there is no memory. loop_three is never used here either
-35eb50 swap_order_4 | Changes the order of elements of 4 bytes, in place.
-35ec40 swap_order_8 | Changes the order of elements of 8 bytes, in place.
-35edd0 swap_order_16 | Changes the order of elements of 16 bytes, in place.
-35ef60 swap_order_complex | Changes the order of complex numbers of two float, in place.
-35f0d0 swap_order_double | Changes the order of numbers of the type double, in place.
-35f170 swap_order_complex_double | Changes the order of complex numbers of two double, in place.
-35f240 copy_order_4 | Copies elements of 4 bytes in the new order to another vector.
-35f320 copy_order_8 | Copies elements of 8 bytes in the new order to another vector.
-35f480 copy_order_16 | Copies elements of 16 bytes in the new order to another vector.
-35f6d0 copy_order_float | Copies numbers of the type float in the new order to another vector.
-35f790 copy_order_complex | Copies complex numbers of two float in the new order to another vector.
-35f990 copy_order_double | Copies numbers of the type double in the new order to another vector.
-35fa50 copy_order_complex_double | Copies complex numbers of two double in the new order to another vector.
+35eb50 swap_order_4 | Permutes 4-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35ec40 swap_order_8 | Permutes 8-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35edd0 swap_order_16 | Permutes 16-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35ef60 swap_order_complex | Permutes complex float pairs in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35f0d0 swap_order_double | Permutes doubles in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35f170 swap_order_complex_double | Permutes complex double pairs in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
+35f240 copy_order_4 | Copies 4-byte elements in bit-reversed index order, skipping the table for lengths below 8.
+35f320 copy_order_8 | Copies 8-byte elements in bit-reversed index order, skipping the table for lengths below 8.
+35f480 copy_order_16 | Copies 16-byte elements in bit-reversed index order, skipping the table for lengths below 8.
+35f6d0 copy_order_float | Copies floats in bit-reversed index order, skipping the table for lengths below 8.
+35f790 copy_order_complex | Copies complex float pairs in bit-reversed index order, skipping the table for lengths below 8.
+35f990 copy_order_double | Copies doubles in bit-reversed index order, skipping the table for lengths below 8.
+35fa50 copy_order_complex_double | Copies complex double pairs in bit-reversed index order, skipping the table for lengths below 8.
 35fba0 fft_radix4_forward_to | Transforms a vector forward, through the order table. `dest` may be the source.
-360710 fft_radix4_forward | Transforms a vector forward, in place.
+360710 fft_radix4_forward | Computes an unscaled forward FFT of complex pairs in place from bit-reversed input.
 3612c0 fft_radix4_inverse_to | Transforms a vector back, through the order table. `dest` may be the source.
-361e30 fft_radix4_inverse | Transforms a vector back, in place.
-3629e0 fft_split_radix4_forward_to | Transforms a vector forward, from two arrays to two others.
-363450 fft_split_radix4_forward | Transforms a vector forward, in place.
-364070 fft_split_radix4_inverse_to | Transforms a vector back, from two arrays to two others.
-364ae0 fft_split_radix4_inverse | Transforms a vector back, in place.
+361e30 fft_radix4_inverse | Computes an unscaled inverse FFT of complex pairs in place from bit-reversed input.
+3629e0 fft_split_radix4_forward_to | Computes an unscaled forward FFT of separate real and imaginary arrays through the index table.
+363450 fft_split_radix4_forward | Computes an unscaled forward FFT of separate real and imaginary arrays in place from bit-reversed input.
+364070 fft_split_radix4_inverse_to | Computes an unscaled inverse FFT of separate real and imaginary arrays through the index table.
+364ae0 fft_split_radix4_inverse | Computes an unscaled inverse FFT of separate real and imaginary arrays in place from bit-reversed input.
 365700 scale_floats | Multiplies a vector by a number, from its end to its beginning. Single elements come first, until the end of the rest stands at a multiple of 16, then 8 at a time. A count of 0 changes nothing.
 365790 multiply_complex | Multiplies two vectors of complex numbers element by element, from the end to the beginning; `dest` may be `a` or `b`. Fewer than 516 elements go plainly, more with prefetch. These go around the cache if the end of `dest` stands at a multiple of 16 and `dest` is not `b` (whether it is `a` is not asked, as in the original).
 3659b0 fft_recombine_real | Makes the spectrum of real numbers from their complex transform of half the length, in place, with the table of fft_make_real_factors. direction 1 is forward: then the middle element is conjugated, otherwise it stays. A count below 2 changes nothing
 365c20 fft_recombine_real_to | Makes the vector for the complex inverse transform from the spectrum of real numbers, with the table of fft_make_spectrum_factors; dest may be the source. Everything comes out twice as large, the middle element too, which is conjugated where direction is not 1. A count below 2 writes nothing
-365ee0 sum_products_float | Calculates the sum of the products a[i] * b[i].
+365ee0 sum_products_float | Sums products of float pairs, including one pair at count zero if the first vector lacks 16-byte alignment.
 366020 sum_products_complex | Calculates the sum of the products of complex numbers. xmm6 gathers re*re and im*im, xmm7 re*im and im*re.
 366120 sum_products_real_complex | Calculates the sum of the products of a real and a complex vector. Each real number stands twice in its register, to multiply both parts; xmm6 and xmm7 hold two partial sums each.
-366230 sum_products_short_scaled | Calculates the sum of the products of elements of 16 bits, divides it by 2 to the power of `scale` (divide_rounded; if `scale` is negative it multiplies, see multiply_limited) and limits it to 16 bits.
-366370 sum_products_complex_short_scaled | Does the same as sum_products_short_scaled for complex numbers. mm6: re*re and im*im, subtracted at the end; mm7: re*im and im*re.
-366480 sum_products_real_complex_short_scaled | Does the same as sum_products_short_scaled for a real and a complex vector; both parts of the sum are scaled and limited.
-366590 sum_products_short | Calculates the sum of the products of elements of 16 bits, as a number of 64 bits. It is exact but for two neighbors in the loop whose products are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. The two below have the same fault. ebx:ecx is the sum, ebp the counter.
-366680 sum_products_real_complex_short | Does the same as sum_products_short for a real and a complex vector. mm5:mm4 is the real part, mm7:mm6 the imaginary part.
-366780 sum_products_complex_short | Does the same as sum_products_short for two complex vectors.
+366230 sum_products_short_scaled | Scales a 32-bit sum of signed short products and clips it to 16 bits, reversing the sign at scale -15.
+366370 sum_products_complex_short_scaled | Sums complex products in 32 bits, then scales and clips each component to 16 bits.
+366480 sum_products_real_complex_short_scaled | Sums real times complex products in 32 bits, then scales and clips each component to 16 bits.
+366590 sum_products_short | Sums signed 16-bit products in 64 bits, counting two products of 2^30 as a negative sum when paired in the main loop.
+366680 sum_products_real_complex_short | Sums real times complex products in 64 bits per component, with possible overflow in 32-bit pairs.
+366780 sum_products_complex_short | Sums complex products in 64 bits per component, with possible overflow in 32-bit pairs.
 366b4c ippsMax_32f | Finds the largest element of a vector, *result. Returns 0, or -8 for a null pointer and -6 for a count below 1.
 366ba2 smallest_short_of_blocks | Returns the smallest signed short in both halves of the result. The count must be a positive multiple of 16.
 366c12 largest_short_of_blocks | Returns the largest signed short in both halves of the result. The count must be a positive multiple of 16.
@@ -774,9 +774,9 @@ s_decoder_state.field_70 last_restart_requested | its value for this frame; noth
 366f4d find_smallest_double_x87 | Returns the smallest double in a nonempty vector and writes its first zero-based position to *index.
 366f9d find_largest_double_x87 | Returns the largest double in a nonempty vector and writes its first zero-based position to *index.
 36a180 fft_columns_to_rows | Cuts four columns out of the matrix, multiplies them by the factors and writes them as four rows, one after the other, as pairs, `count` elements each. `factors` has for each row four real parts, then four imaginary parts. Direction 1 is forward, otherwise the factors are conjugated.
-36a700 fft_split_columns_to_rows | Does the same as fft_columns_to_rows for a source in two arrays.
+36a700 fft_split_columns_to_rows | Multiplies four split columns by complex factors and writes four rows of pairs, conjugating the factors for an inverse FFT.
 36acf0 fft_rows_to_columns | Puts four rows back as four columns of the matrix, with `stride` elements from row to row. The source is in groups of 4 real and 4 imaginary parts. With `interleaved` 1 the result is in pairs, otherwise in groups, too.
-36aea0 fft_split_rows_to_columns | Does the same as fft_rows_to_columns with two arrays as the result.
+36aea0 fft_split_rows_to_columns | Scatters four rows of grouped real and imaginary values into four columns of separate real and imaginary arrays.
 36af90 fft_forward_join_halves | Combines the even and odd terms of a forward FFT in place. Sums go in the first half and differences in the second.
 36b3d0 fft_inverse_join_halves | Combines the even and odd terms of an inverse FFT in place. Sums go in the first half and differences in the second.
 36b810 fft_split_forward_join_halves | Combines the even and odd terms of a forward FFT in place. Sums go in the first half and differences in the second. Real and imaginary parts use separate arrays.

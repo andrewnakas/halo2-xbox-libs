@@ -24,7 +24,7 @@ static void forwarded_port()
 	network_set_forwarded_port(0);
 }
 
-// Three datagrams, each as a request, though only one byte may be under way: the second one has to wait, and the third one has no place.
+// Three datagrams with a one-byte send buffer. The first goes out whole, the second one has to wait, and the third one has no place.
 static void waiting_sends(dword handle, dword address)
 {
 	s_socket_address to = { AF_INET, htons(5000), address };
@@ -50,7 +50,7 @@ static void waiting_sends(dword handle, dword address)
 	set_option(handle, SO_SNDBUF, 16384);
 }
 
-// Both consoles: datagrams that wait, then select with three sockets of which one is ready.
+// The first console waits in select on three sockets. The second makes one ready, then tries three sends on another.
 static void both()
 {
 	dword handle = open_socket(SOCK_DGRAM, 5000, _plain), other = open_socket(SOCK_DGRAM, 5001, _plain), third = open_socket(SOCK_DGRAM, 5002, _plain);

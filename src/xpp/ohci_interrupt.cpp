@@ -86,13 +86,13 @@ extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *context)
 
 // Keeps the length of a frame in step with the clock of the sound chip, so that a second of the headset's sound is as long as one
 // of the sound chip's. It first measures how far apart the two clocks are, and later compares that with now: the difference is the
-// drift. If the drift grows, or stays for a long time, the frames become one bit time longer or shorter; after a jump of more than
+// drift. For a growing or persistent drift it adjusts the frame by one bit time within the limits above. After a jump of more than
 // k_clock_change_most frames it measures anew. After a measurement, and whenever the drift or the length of the frames has changed, this
 // does nothing for k_clock_frames_least frames.
 // @retail 0x40f136
 void __fastcall ohci_follow_sound_clock(s_host *host)
 {
-	// the two clocks, read at the same moment
+	// reads the frame and the sound clock with interrupts off
 	dword high = host->frame_high;
 	dword frame;
 	dword clock;
@@ -108,7 +108,7 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	long offset = frame * k_samples_per_frame - clock;     // how far the sound clock is behind, in samples
 	if (before == 0)
 	{
-		// the first time: only the measurement
+		// a zero offset doubles as the signal to take a new measurement
 		host->clock_drift = 0;
 		host->clock_offset = offset;
 		host->clock_frame = frame;
@@ -122,7 +122,7 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	drift /= k_samples_per_frame;
 	long old_drift = host->clock_drift;
 	long change = drift - old_drift;
-	// the length of a frame changes if the drift has grown, or if it has stayed as it is for a long time
+	// try to adjust for a steady nonzero drift or a small change away from zero without a change of sign
 	long adjust = 0;
 	if (change == 0)
 	{
@@ -147,7 +147,7 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	}
 	if (adjust)
 	{
-		// one bit time longer if the sound clock has fallen behind since the measurement, else shorter
+		// within the limits, one bit time longer if the sound clock has fallen behind, else shorter
 		volatile s_registers *registers = host->registers;
 		u_frame_interval interval;
 		interval.value = registers->frame_interval;

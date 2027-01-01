@@ -8,8 +8,8 @@
 #define k_most_piece 90                                   // a half with them
 
 // Shifts the residual of a frame so that its pitch follows the line that the decoder draws, and makes the speech that belongs
-// to it, which the search must meet (k_work_speech). Modes without `warp` only shift it as a whole, by whole samples. A frame
-// without pitch keeps its residual. The shift goes on from frame to frame.
+// to it, which the search must meet (k_work_speech). Modes without `warp` shift by whole samples after any samples
+// left over from the last half. A frame without pitch keeps its residual. The shift goes on from frame to frame.
 // @retail 0x34c226
 void search_warp_residual(s_wmav_search *search)
 {

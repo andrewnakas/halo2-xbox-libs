@@ -7,8 +7,8 @@
 
 void *__cdecl memmove(void *, const void *, unsigned int);
 
-// Decides how many samples are not heard at the beginning of a stream: as many as the first block has, or two frames if all channels are
-// coded in it but have only zeros. A block that keeps old exponents or filters does not count as silent.
+// Decides how many samples are not heard at the beginning of a stream. It drops two frames if the first block has its own
+// weights, all channels count as coded after stereo restoration and none has values. Otherwise it drops one block's worth.
 // @retail 0x38c440
 void __stdcall codec_drop_first_samples(s_codec *codec)
 {

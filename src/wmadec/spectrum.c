@@ -21,8 +21,8 @@ extern const float g_gain_powers[19];         // 2 ^ (n + 4)
 #define k_gains_end   146
 #define k_most_noise_bands 10                   // that channel_noise_levels has room for
 
-// Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which only changes every eight
-// decibels, by a factor of 2. As in the original it is wrong for negative gains, which only noise bands have: 13 dB too small for a gain of
+// Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which doubles in steps of eight
+// decibels on either side of zero. As in the original it is wrong for negative gains, which only noise bands have: 13 dB too small for a gain of
 // -1 and 7 dB for -7, so that such bands are quieter than the stream says; from about -40 on it can also be too large.
 // @retail 0x38c0d5
 float __stdcall decoder_gain_factor(long gain)
@@ -185,8 +185,8 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 // noise alone, at the level of the band. The exponents, and with them the factors, may come from an older block with bands of its own: so
 // `band` runs through the bands of the current block and old_band through those of the older one. Returns 0.
 // The first set of exponents must be available before a block can reuse it.
-// As in the original a noise band whose exponent lies 72 steps below the largest one gets a weight that is 17 dB
-// too small. The cutoff in exponent_weight begins at 73 steps.
+// As in the original exponent_weight limits differences greater than 72 steps below
+// the largest exponent to 71 steps. It leaves a difference of exactly 72 unchanged.
 // As in the original the last line of an older band gets the factor of the
 // next one if a band of the current block ends right in front of it, because LOOK_AHEAD then leaves the older band one line too early.
 // @retail 0x39091b

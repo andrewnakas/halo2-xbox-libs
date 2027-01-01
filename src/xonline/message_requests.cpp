@@ -128,10 +128,10 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 // friend request by name then waits for the friends service and runs the friends
 // tasks. Only this second step checks the 60-second limit, measured from the
 // start of the request. Returns 0 while waiting, k_online_done on success or an
-// error from the request, server or friends tasks. A missing, short or
-// mismatched reply gives k_online_bad_reply. A timeout gives k_e_timeout. Later
-// calls return the saved result. Until the task closes, the friends service can
-// still replace an error with its own result, including success.
+// error from the request, server or friends tasks. A missing reply gives k_online_bad_reply.
+// Only a request with an expected reply type checks the size and type. A timeout gives
+// k_e_timeout. Later calls return the saved result. The friends service can replace an
+// error while the player still points to the task. A timeout clears that pointer.
 // @retail 0x3a680e
 HRESULT c_client::message_request_step(s_message_task *task)
 {
@@ -299,8 +299,8 @@ __forceinline void hand_over(c_client *client, s_message_task *task, s_draft *&o
 
 // Invites users to a session. The session becomes an attribute of the message if that has none with this id yet. As in the original an attribute
 // with the id of the session is left as it is even if it has another type: the invitation then goes out without a session, and the library of
-// the receiver takes its details for damaged. Returns k_online_wrong_size if there is no place left for it. If a friends task runs for the user,
-// those of the receivers who are friends are marked as invited. The flags of the public function are not used. As in the original a message that
+// the receiver takes its details for damaged. Returns k_online_wrong_size if there is no place left for it. With both friends tasks,
+// friends with a version and no pending request are marked as invited. The public flags are unused. As in the original a message that
 // the library itself has made is freed before the task that points to it if the request cannot be sent: message_request_close then reads and
 // writes memory that is not its own anymore. The same happens in friends_request, friends_request_by_name, teams_recruit and
 // teams_recruit_by_name.
@@ -366,7 +366,6 @@ check:
 		if (FAILED(result))
 			goto done;
 		hand_over(this, task, own_draft);
-		// marks the receivers who are friends as invited
 		players[user].last_session = session;
 		if (friends_task != 0 && friends_task_exists(user))
 		{
@@ -389,7 +388,7 @@ done:
 // Answers a game invitation. Any answer other than k_invite_yes or k_invite_remove counts as no.
 // An accepted invitation to another title is saved for the start of that title. If saving fails, nothing is sent.
 // k_test_title also saves invitations to itself.
-// If a friends task runs for the user, the library clears the invitation in the friends list only if the friend's session still matches.
+// With both the shared and the player's friends tasks, the library clears the invitation only if the friend's session still matches.
 // After a yes, it also clears the marks for the user's own invitations and the answers to them.
 // @retail 0x3a76ee
 HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
@@ -417,7 +416,6 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 	else if (answer == k_invite_yes)
 	{
 		body->answer = k_invite_yes;
-		// the invitation is for another title: keep it for that one
 		if (invite->title_id != title_id || title_id == k_test_title)
 		{
 			s_friend entry;
@@ -496,7 +494,6 @@ HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, v
 			goto done;
 		}
 	}
-	// a message of its own, if the title gives none
 	MAKE_DRAFT_IF_NONE(k_message_friend_request, 0, 0);
 	result = messages_check_nothing("XOnlineFriendsRequestEx", user, draft, 1, &target);
 	if (FAILED(result))
@@ -524,8 +521,8 @@ done:
 	return result;
 }
 
-// Asks another user, given by name, to be a friend. Returns E_INVALIDARG if the name is empty or longer than 15 characters. Here a friends task
-// has to run for the player, else k_friends_not_started; the other results are those of friends_request. Only one request at a time for each
+// Asks another user, given by name, to be a friend. The byte count including the zero must fit in k_name_size and exceed one
+// when stored as a word, else E_INVALIDARG. Both friends tasks must run, else k_friends_not_started. Only one request at a time for each
 // player (k_online_busy): its result comes with the news about friends, and the friends service finds the task that waits for it in
 // `request_by_name` of the player.
 // @retail 0x3a7aeb
@@ -571,7 +568,6 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 				result = k_friends_known_already;
 				goto done;
 			}
-			// a message of its own, if the title gives none
 			MAKE_DRAFT_IF_NONE(k_message_friend_request, 0, 0);
 			result = messages_check_nothing("XOnlineFriendsRequestByNameEx", user, draft, 0, 0);
 			if (FAILED(result))
@@ -629,7 +625,6 @@ __forceinline HRESULT c_client::teams_recruit_start(const char *function, long u
 	result = logon_check_user(function, user);
 	if (FAILED(result))
 		goto done;
-	// a message of its own, if the title gives none
 	MAKE_DRAFT_IF_NONE(k_message_team_recruit, team.id, k_message_about_team);
 	result = messages_check_nothing(function, user, draft, target != 0 ? 1 : 0, target);
 	if (FAILED(result))
@@ -684,7 +679,7 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 	return teams_recruit_start("XOnlineTeamMemberRecruit", user, team, &target, 0, properties, draft, event, out);
 }
 
-// Asks a user, given by name, to join a team; else like teams_recruit. Only the first 16 characters of the name go out.
+// Asks a user, given by name, to join a team. Otherwise like teams_recruit. Only the first 16 bytes of the name go out.
 // @retail 0x3a7fa5
 HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft,
 	void *event, s_message_task **out)
@@ -745,7 +740,7 @@ done:
 	return result;
 }
 
-// Invites users to a session (public entry).
+// Invites players to a game session, adding its ID to the message if that attribute is missing.
 // @retail 0x3a8321
 extern "C" HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft,
 	void *event, s_message_task **out)
@@ -753,7 +748,7 @@ extern "C" HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_use
 	return g_online_client->game_invite_send(user, count, users, session, flags, draft, event, out);
 }
 
-// Answers an invitation that came as a message (public entry).
+// Answers an invitation and saves an acceptance for a different title before sending the reply.
 // @retail 0x3a834e
 extern "C" HRESULT __stdcall XOnlineGameInviteAnswer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
@@ -774,7 +769,7 @@ extern "C" HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char
 	return g_online_client->friends_request_by_name(user, name, draft, event, out);
 }
 
-// Asks a user to join a team (public entry).
+// Invites a player to a team with proposed member properties and an optional message.
 // @retail 0x3a8399
 extern "C" HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft,
 	void *event, s_message_task **out)
@@ -782,7 +777,7 @@ extern "C" HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team,
 	return g_online_client->teams_recruit(user, team, target, properties, draft, event, out);
 }
 
-// Asks a user, given by name, to join a team (public entry).
+// Invites a player to a team using only the first 16 bytes of the supplied name.
 // @retail 0x3a83d4
 extern "C" HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties,
 	s_draft *draft,
@@ -791,7 +786,7 @@ extern "C" HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id
 	return g_online_client->teams_recruit_by_name(user, team, name, properties, draft, event, out);
 }
 
-// Answers a team that recruits (public entry).
+// Answers a team invitation or returns k_teams_not_recruited if the message is missing from the user's list.
 // @retail 0x3a8407
 extern "C" HRESULT __stdcall XOnlineTeamMemberAnswerRecruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {

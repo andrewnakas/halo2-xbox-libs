@@ -85,9 +85,9 @@ def heap_in_a_random_row(g):
 
 
 def parameters(commit=0, direct=0, first=0, reserve=0):
-    """Settings for RtlCreateHeap (s_heap_parameters). All limits are low: a new segment has 128 KB, of which a page is usable at once, and every free page
-    goes back to the kernel. commit: the caller's function that makes memory usable; direct: longer blocks come straight from the kernel; first and
-    reserve: what of the caller's memory is usable at once, and how much there is."""
+    """Settings for RtlCreateHeap (s_heap_parameters). All limits are low: a new segment has 128 KB, of which a page is usable at once, and both
+    thresholds for returning pages are one page. commit: the caller's function that makes memory usable; direct: longer blocks come straight from
+    the kernel; first and reserve: what of the caller's memory is usable at once, and how much there is."""
     return struct.pack('<12I', 0x30, 0x20000, PAGE, PAGE, PAGE, 0, direct, first, reserve, commit, 0, 0)
 
 

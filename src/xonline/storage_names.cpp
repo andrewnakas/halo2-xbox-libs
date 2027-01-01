@@ -90,7 +90,7 @@ done:
 	return result;
 }
 
-// Checks the record in an s_file_name with online_storage_check_name, which can change the size that is there, too.
+// Validates the embedded storage name and updates its byte count to the length parsed so far on a size mismatch.
 // @retail 0x3c72f2
 HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 {
@@ -142,8 +142,8 @@ HRESULT c_client::storage_check_facility(dword facility)
 // Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; after it is the
 // head for this action. For k_action_write `disk_size` is what the file takes on the disk, `data_size` what will be sent, both in bytes, `time`
 // the time that the caller gave and `hash` the signature, or 0. For k_action_read the sizes are 0, and `time` is that of the copy that is
-// here already, or 0. *size is the room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns
-// k_online_no_user or k_online_no_such_user without a user, and *size stays as it is; this is only looked at if the first part has room.
+// here already, or 0. *size is the room in bytes and becomes the size needed. Too little room gives k_e_insufficient_buffer. If the first
+// part fits, a missing list gives k_online_no_user and an index out of range gives k_online_no_such_user. Both leave *size alone.
 // @retail 0x3c7394
 HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
 	dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
@@ -435,7 +435,7 @@ done:
 	return result;
 }
 
-// Ends the two tasks, if they are still there (callback when the request for a block is closed).
+// Closes any remaining server and team lookups when a block transfer ends.
 // @retail 0x3c791a
 void c_client::storage_block_close(s_file_task *task)
 {

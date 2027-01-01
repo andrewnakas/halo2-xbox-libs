@@ -211,8 +211,8 @@ int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int
 // Tells whether a class has a mode at a level; the lists end with k_no_mode.
 #define HAS_LEVEL(type, level) (level < k_set_modes && control->sets[type].modes[level] != k_no_mode)
 
-// Changes levels[] step by step until the bits are near `low`, and returns the bits that result. While they are below, it raises
-// the levels of voiced parts and transitions; while they are above, it lowers those of all classes that have the richest mode.
+// Changes levels[] step by step toward `low` and returns the resulting bit count. To add bits it raises voiced parts
+// and transitions. To save bits it lowers classes with the richest mode first, then those sharing the transition mode.
 // What a superframe of music may take (music_bits) goes the same way. A raise of speech that would go beyond `high` is not made.
 // A raise of music may go beyond it; then `high` is returned. The numbers of the superframes are not used, since
 // rate_control_expected_bits has counted the parts.
@@ -355,9 +355,9 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 					}
 				}
 			}
-			// as in the original the search for the richest mode has no comparison here, so `mode_to_lower` becomes the mode of the
-			// last class, transition; it does no harm, because in the tables of all bit rates the transitions have the richest
-			// mode anyway
+			// As in the original the loop takes each mode in turn without comparing them.
+			// It leaves the mode of the last class, transition, in `mode_to_lower`. The
+			// next step down uses that mode even if another mode is richer.
 			mode_to_lower = control->sets[k_class_silence].modes[levels[k_class_silence]];
 			for (i = 1; i < k_classes; i++)
 				mode_to_lower = control->sets[i].modes[levels[i]];
@@ -614,9 +614,9 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	return k_wmav_ok;
 }
 
-// Cuts the input into superframes and returns how many of them can be coded now, which are those that begin in this packet;
-// planned_superframes also counts those that begin in the lookahead. If a stream without any input is flushed, there is one
-// superframe of which no sample counts.
+// Cuts the input into superframes. Returns how many can be coded now, those that fit with four parts to
+// spare and begin in this packet's worth of samples. planned_superframes also counts those that begin in the
+// lookahead. If a stream without any input is flushed, there is one superframe of which no sample counts.
 // All superframes are speech here: last_type never becomes music, so the first branch of the loop never runs. The compiler
 // left it out, but counted with it: `count` and `samples` get a second value there. What is in it, a superframe that
 // follows music, is a guess.

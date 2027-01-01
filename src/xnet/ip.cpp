@@ -64,8 +64,8 @@ void c_stack::ip_receive_packet(s_packet *packet)
 		return;
 	if (source == k_address_everybody)
 		return;
-	// is it for us? The address must be ours or that of everybody. Two kinds of UDP packets pass without that, since we may not have an address
-	// yet: those to the DHCP client port, and those to k_address_no_ip, from consoles on this network
+	// Outside loopback, the destination must be ours or everybody's. PPP requires our address and a broadcast requires everybody's.
+	// For other packets two UDP destinations also pass, the DHCP client port and k_address_no_ip.
 	if (!(packet->flags & k_packet_loopback))
 	{
 		if ((byte)destination == k_loopback_network || (byte)source == k_loopback_network)
@@ -193,7 +193,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	if (PART->header_size == 0 || PART->size == 0 || PART->received_units != PART->expected_units)
 		return;
 	{
-		// everything is there: makes the header that the whole packet had
+		// uses the first piece's header, clears the fragment field and updates the size and checksum
 		whole->data += k_longest_ip_header - PART->header_size;
 		s_ip_header *result = (s_ip_header *)whole->data;
 		dword total = PART->header_size + PART->size;

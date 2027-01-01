@@ -14,7 +14,7 @@ void *memset(void *, int, unsigned int);
 // 100 for each 1.0 of correlation that a candidate of a part misses.
 #define CORRELATION_COST(part, candidate) (1.0f - part.candidate_values[candidate]) * 100.0f
 
-#define k_unseen_parts 3                                  // parts at the end of the input that the window of the linear prediction does not reach yet
+#define k_unseen_parts 3                                  // parts at the end of the analysis list left for the next prediction pass
 
 // How the loudness moves around a part, for part_smooth_pitch
 enum e_trend
@@ -325,7 +325,7 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 		type = k_class_unvoiced;
 	if (last_type == k_class_voiced && next_type == k_class_voiced && type == k_class_unvoiced)
 		type = k_class_voiced;
-	// Speech begins: the energy goes up three times in a row, or once by much
+	// Speech begins with a large rise in one step or over two steps of a three-step climb
 	if (voiced_before <= 1 && (IS_VOICED(next_type) || IS_VOICED(part[2].type)))
 	{
 		if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
@@ -333,7 +333,7 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 			next_energy - energy > large_rise)
 			type = k_class_transition;
 	}
-	// Speech ends: the energy goes down three times in a row
+	// Speech ends with three falls in a row, two consecutive ones together greater than `rise`
 	if (IS_VOICED(last_type) && !(IS_VOICED(next_type) && IS_VOICED(part[2].type)))
 	{
 		if (energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&
@@ -386,10 +386,10 @@ __forceinline void find_next_best(s_wmav_part *part, int third_type, int *next_b
 	find_two_lowest(part[0].costs, k_pitch_candidates, next_best, next_second);
 }
 
-// Step 2 of part_smooth_pitch. Speech begins if fewer than two parts with pitch come just before this one; if the energy goes up in each of the three steps
-// from the part before to the second one after, and by more than 8 dB in two of them that follow each other; or if one of the last two steps
-// alone goes up by more than 12 dB. If it does not begin, it ends if one of the next two parts has no pitch, or if the energy goes down in
-// three such steps.
+// Step 2 of part_smooth_pitch. Speech begins if fewer than two parts with pitch come just before this
+// one, if the energy rises three times with a rise of more than 8 dB over two consecutive steps, or if
+// either of the last two steps alone exceeds 12 dB. Otherwise it ends if one of the next two parts has
+// no pitch, or if the energy falls three times with a drop of more than 8 dB over two consecutive steps.
 __forceinline int find_trend(int pitched_before, int next_type, int third_type, float last_energy, float energy, float next_energy, float third_energy)
 {
 	int trend;
@@ -455,9 +455,9 @@ __forceinline void update_average_pitches(s_wmav_encoder *encoder, const s_wmav_
 
 // Steps 3a and 3b of part_smooth_pitch, for the two ways to look at a part: from the last pitch, and on through the next parts. `leader` is the best
 // candidate of the way that counts more here and becomes the pitch, `leader_second` its second best, `follower` the best candidate of the other
-// way; -1 stands for none, and then `best` steps in. The second opinion is the first of these that is not the leader itself: `best`, the
-// follower, `leader_second`. If `leader_second` is much worse, by more than `much`, `second` takes its place, or if that is as bad there is
-// no second opinion.
+// way. Without a leader, take `best` and use the follower or `second` for the second opinion. With a
+// leader, try `best` if different, then the follower even if it agrees, then `leader_second`. If the
+// last of these trails by more than `much`, use `second` if closer than `much`, else the leader itself.
 #define LET_LEAD(leader, leader_second, follower, much) \
 	if (leader < 0) \
 	{ \
@@ -664,9 +664,9 @@ chosen:
 	encoder->last_part_correlation = result_value;
 	encoder->pitched_count = pitched_before;
 	part[0].pitch = result;
-	// 6. single_pitch: the candidate with the best correlation, unless it is a multiple of another one that is nearly as good. A candidate
-	// near the average pitch needs less, and the best one need not be a multiple of it. From here on `value` is how far the best pitch is
-	// from being the `k`-fold of a candidate, as a part of itself; with a variable of its own the places on the stack change (docs/STEERED.md)
+	// 6. single_pitch starts with the best correlation. Skip candidates for which the ratio of the current pitch to the candidate
+	// rounds to 1. Otherwise `value` measures the distance from the nearest multiple as a share of the current pitch. Near the average
+	// a candidate needs less correlation and need not match a multiple. A separate variable changes the stack layout (docs/STEERED.md).
 	part[0].single_pitch = part[0].candidates[0];
 	best_value = part[0].candidate_values[0];
 	for (i = 1; i < k_pitch_candidates; i++)
@@ -706,8 +706,8 @@ chosen:
 		part[0].single_pitch = encoder->average_pitches[0];
 }
 
-// Two steps of encoder_analyze_parts for part i. Linear prediction with a window that begins at `start`: the filter, how much it leaves of
-// the energy, and the line spectral frequencies. `start` can be below 0, in front of the new input. The function ends if the prediction fails.
+// Two steps of encoder_analyze_parts for part i. Linear prediction with a window that begins at `start` gives the filter and the share of
+// energy left. Then lpc_to_lsf finds the line spectral frequencies. `start` can be negative. An error of lpc_to_lsf ends the function.
 #define PREDICT_PART(start) \
 	autocorrelate_windowed(encoder->filtered + (int)(start), correlation, encoder->filter_order + 1, \
 		encoder->window_size, encoder->lag_window, encoder->window); \
@@ -730,9 +730,9 @@ chosen:
 		encoder->part_energies[i] = encoder->part_analyses[i].energy; \
 	}
 
-// Finds linear prediction, pitch and class of all parts of the new input. The first time that is the whole input, later the
-// parts of the newest packet. The last three parts get their linear prediction only with the next packet, since its window
-// reaches beyond them. Returns 0, or the error of lpc_to_lsf.
+// Finds pitch and class for the parts in the analysis list, which leaves out the last part
+// of the input buffer. Later calls add a packet's worth. Linear prediction waits for the
+// next packet for the last three parts of the list. Returns 0, or the error of lpc_to_lsf.
 // @retail 0x343aab
 int encoder_analyze_parts(s_wmav_encoder *encoder)
 {
@@ -807,9 +807,9 @@ int encoder_analyze_parts(s_wmav_encoder *encoder)
 		part_smooth_pitch(encoder, &encoder->part_analyses[start + i]); \
 	}
 
-// Finds class, pitch and correlation of each frame of a superframe from those of its parts. First it smooths class and pitch
-// of the parts of the superframe that lies a packet later, so the next packet is known by then; at the start of a stream it
-// does so for this superframe too. Returns k_wmav_unexpected if a frame does not have one or two parts.
+// Finds class, pitch and correlation of each frame of a superframe from those of its parts. At the start
+// of a stream it smooths the parts of this superframe first. For each frame it smooths the parts a packet
+// ahead before classifying the frame. Returns k_wmav_unexpected if a frame does not have one or two parts.
 // @retail 0x344ef5
 HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 {

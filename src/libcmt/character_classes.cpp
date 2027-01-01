@@ -46,14 +46,14 @@ extern "C" int __cdecl isspace(int c)
 	return IS_CLASS(c, _SPACE);
 }
 
-// Tells whether a wide character is white space.
+// Tests a wide character for whitespace. Values above 255 always return zero.
 // @retail 0x321e15
 extern "C" int __cdecl iswspace(wchar_t c)
 {
 	return iswctype(c, _SPACE);
 }
 
-// Tells whether a wide character is a letter or a digit.
+// Tests a wide character for a letter or digit. Values above 255 always return zero.
 // @retail 0x321e23
 extern "C" int __cdecl iswalnum(wchar_t c)
 {

@@ -8,16 +8,16 @@
 
 extern "C" dword __stdcall XGetAudioFlags();    // src/libcmt/audio_flags.cpp
 
-// The mix bins that a voice goes to if the title does not choose any, all at full volume.
+// The mix bins that a voice goes to if the title does not choose any.
 extern s_mixbins g_space_voice_mixbins;   // for voices in space and all others with k_voice_first_64
-extern s_mixbins g_no_mixbins;                                           // none, for a voice that plays into another buffer
+extern s_mixbins g_no_mixbins;                                           // default for an output connection unless k_voice_first_64 applies
 extern s_mixbins *g_usual_mixbins[4];                                   // by the number of channels / 2
 dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format);
 // The values that the reverb and a voice in space have until the title sets others; those of the listener are in g_default_listener.
-extern const s_reverb_values g_default_reverb;      // the room that the public specification of this reverb (I3DL2) calls generic
+extern const s_reverb_values g_default_reverb;      // the listener's initial room
 extern const s_sized_voice_3d_values g_default_voice_3d;
 extern const s_voice_reverb_values g_default_voice_reverb;      // the last one is occlusion_lf_ratio
-// Of buffers that play a mix bin instead of samples: one channel, samples of 24 bits in four bytes.
+// The format of buffers that play a mix bin instead of samples.
 extern const s_wave_format g_mixing_format;
 
 // Where the center speaker is in the mix bins of a voice in space, if the title wants one: after the four other speakers.
@@ -352,7 +352,7 @@ HRESULT c_buffer_settings::set_position_events(dword count, const s_position_eve
 	return result;
 }
 
-// Takes over the description of a stream. Fails if there is no memory.
+// Opens the voice and saves the packet limit, callback and context only on success.
 // @retail 0x37d05e
 HRESULT c_stream_settings::open(const s_stream_description *description)
 {
@@ -374,7 +374,7 @@ HRESULT c_stream_settings::open(const s_stream_description *description)
 	out->rate = format->rate; \
 	out->block_size = (byte)format->block_size;
 
-// Takes over a format of plain samples (PCM).
+// Copies PCM channel count, sample width, rate and block size into the processor voice format.
 // @retail 0x37d9ee
 void __stdcall format_from_pcm(s_voice_format *out, const s_wave_format *format)
 {

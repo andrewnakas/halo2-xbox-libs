@@ -1,6 +1,6 @@
-"""Compares the variables that a library has read from the executable, or calculated, with those of the original, together with native/tests/compare_values.h. The
-addresses come from config/globals.csv or from the sources, not from the lists of native/values, so that a wrong one there shows. The numbers go to the program
-through a pipe, and only counts come back."""
+"""Compares the variables that a library has read from the executable, or calculated, with those of the original, together with
+native/tests/compare_values.h. Use addresses from the sources and build.addresses_of_variables when known. Otherwise use the list address. The
+numbers go to the program through a pipe, and only counts come back."""
 import functools
 import glob
 import os
@@ -100,11 +100,20 @@ def in_the_executable(name):
     raise KeyError(name)
 
 
+def variables_of(folders):
+    """Each folder in a comparison must supply at least one variable."""
+    for folder in folders:
+        lines = lines_of(folder)
+        if not lines:
+            raise ValueError(f'no variables to compare in {folder}')
+        yield from lines
+
+
 def values_of(*folders):
     """A group of one case for the test of a library: all variables of these folders. The program answers it with compare_values."""
     @cases(1)
     def values(o, r, turn):
-        lines, message = [line for folder in folders for line in lines_of(folder)], b''
+        lines, message = list(variables_of(folders)), b''
         for name, count, size, form, address in lines:
             message += block(name.encode()) + block(bytes_of(o, known_addresses().get(name, address), count, size, form))
         answer = [('variables with other numbers or texts', 0), ('variables that the test does not know', 0)]
@@ -117,7 +126,7 @@ def compare_in(command, *folders):
     is wrong, or an empty text."""
     _, message, answer = values_of(*folders)(Executable, None, 0)
     done = subprocess.run([*command, 'values'], input=message[len(number(-1)):], capture_output=True)
-    if len(done.stdout) != 4 * len(answer):
+    if done.returncode or len(done.stdout) != 4 * len(answer):
         return f'it ends with {done.returncode}: {done.stderr.decode(errors="replace").strip()}'
     found = zip((what for what, _ in answer), struct.unpack(f'<{len(answer)}I', done.stdout))
     return ', '.join(f'{count} {what}' for what, count in found if count)
@@ -125,9 +134,9 @@ def compare_in(command, *folders):
 
 def run_of_values(*folders):
     """A run for a library on native/system (runs.py there): each variable of these folders has to be on both sides what the executable says. Whoever has another one
-    is named, but not what it holds. A record with addresses is another one with 64 bits, and is left out there."""
+    is named, but not what it holds. With 64 bits the test skips all record comparisons and checks only arrays of numbers."""
     def values(g):
-        for name, count, size, form, address in (line for folder in folders for line in lines_of(folder)):
+        for name, count, size, form, address in variables_of(folders):
             place = known_addresses().get(name, address)
             if size:
                 same = g.side.read(place, count * size) == Executable.read(place, count * size)

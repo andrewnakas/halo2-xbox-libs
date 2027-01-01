@@ -129,7 +129,7 @@ def full_box(t):
 
 @run
 def messages_run_out(t):
-    """The time of the first message ends two seconds after the logon, that of the second one ten seconds after it. They go without a word of the server."""
+    """The first two messages expire four and twelve seconds after the start of the run, without a word from the server."""
     t.name = 'messages'
     tickets, services, server, storage = with_messages(t)
     for message, end in zip(server.boxes[ONE].values(), (4, 12)):

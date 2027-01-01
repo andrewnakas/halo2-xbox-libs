@@ -15,9 +15,9 @@
 // kernel gives out, the stacks of the threads, and the variables of the library. So its contents need no messages.
 //
 // Which addresses who sees. The kernel, the chips and the runs of the test only know the addresses of the console, which have 32 bits; they are called
-// numbers here. This program and the library only know real addresses. With 32 bits both are the same. With 64 bits the memory lies far above the first 4
+// numbers here. This program and the library also use real addresses. With 32 bits both are the same. With 64 bits the memory lies far above the first 4
 // gigabytes, so that an address that somebody has cut leads nowhere, and the test turns one kind into the other, in what a message says and in the records in
-// memory: native/system/tests/whole_addresses.py. This program does so only where it puts the memory in its place, with memory_at.
+// memory: native/system/tests/whole_addresses.py. Here memory_at maps memory and short_addresses.cpp converts short addresses.
 #pragma once
 #include <stdio.h>
 #include "xl.h"

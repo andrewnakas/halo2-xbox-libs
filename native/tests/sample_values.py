@@ -13,7 +13,7 @@ def sample():
     for index, address in enumerate((*SECTIONS, base)):
         size = end - base if address == base else 0
         struct.pack_into('<5I', data, TABLE + 0x38 * index, 0, address, size, FIRST_PLACE, size)
-    places = {name: address for folder in ('xapilib', 'libcmt', 'crt', 'cabinets', 'dsound')
+    places = {name: address for folder in ('xapilib', 'libcmt', 'crt', 'cabinets', 'dsound', 'xvoice')
               for name, _, _, _, address in lines_of(folder)}
     free = end - 4096
 
@@ -66,6 +66,14 @@ def sample():
     put('g_powers_of_ten', powers(1))
     put('g_negative_powers_of_ten', powers(-1))
 
+    # The simulated mail codec packs twelve 20 ms frames into one block.
+    # At 8 kHz and 625 bytes per second, that is 1920 samples and 150 bytes.
+    put('g_speech_rates', struct.pack('<IHH', 8000, 1, 1))
+    put('g_rates_8k', struct.pack('<IHH12xH', 5000, 150, 5, 5))
+    put('g_layout_8k', struct.pack('<4H', 160, 3, 4, 1))
+    words('g_speech_post_filters_8k', 5000, 1)
+    words('g_speech_mode_trees_8k', 5000, 1)
+
     # The distance slots for a 64 KB cabinet window come from the test's own packer.
     from packed_file import EXTRA, FIRST
     put('g_lzx_distance_bits', bytes(EXTRA))
@@ -87,7 +95,7 @@ def sample():
 def formats():
     """Conversions for the print tests and file names. See FORMAT_CLASS and NEXT_STATE in crt_format.h."""
     table = bytearray(89)
-    for kind, letters in enumerate(('%', '0', '123456789*', '-+ #', '.', 'lhI', 'diuoxXcsSefgEG'), 1):
+    for kind, letters in enumerate(('%', '0', '123456789*', '-+ #', '.', 'lhIw', 'diuoxXcsSCZefgEG'), 1):
         for letter in letters:
             table[ord(letter) - 32] |= kind
         for state, next_state in enumerate(('10000001', '02235500', '03335500', '02200000', '04440000', '06666660', '07777770')[kind - 1]):
@@ -96,7 +104,7 @@ def formats():
 
 
 def powers(sign):
-    """The seven nonzero digits at each octal place up to 4096. See __multtenpow12 in float_80_bits.cpp."""
+    """Powers for digits 1 through 7 at each octal place through 512, then only digit 1 at 4096. See __multtenpow12 in float_80_bits.cpp."""
     table = bytearray()
     for step in (1, 8, 64, 512, 4096):
         for digit in range(1, 8 if step < 4096 else 2):

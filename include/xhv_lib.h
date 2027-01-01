@@ -126,7 +126,7 @@ extern "C"
 #define k_headset_removed 1
 
 #pragma pack(push, 4)
-struct _XUID { ULONGLONG id; DWORD flags; };
+struct _XUID { ULONGLONG id; DWORD flags; };  // chat looks up a remote talker by id alone
 CHECK_SIZE(_XUID, 0xc);
 #pragma pack(pop)
 
@@ -216,8 +216,8 @@ struct s_device;                 // the sound device
 
 struct s_stream_description     // 0x18 bytes
 {
-	DWORD flags;
-	DWORD packet_count;
+	DWORD flags;                   // k_voice_packets_at_once for a remote talker's stream
+	DWORD packet_count;            // number of packets the stream can hold at once
 	s_wave_format *format;
 	packet_function callback;
 	void *context;
@@ -250,12 +250,12 @@ struct s_chat_codec_io       // 0x18 bytes: one call of the chat codec; the same
 	void *samples;               // read by the encoder, written by the decoder
 	DWORD sample_count;          // the decoder writes the lower half only, so the caller clears it before
 	void *bits;                  // 0x8  the encoded frame
-	word size;                   // of `bits`, bytes
+	word size;                   // ring size in bytes. The voice engine counts an extra byte when decoding to distinguish full from empty
 	word read_byte;              // where the decoder reads
-	byte read_bit;               // 0x10  0 to 7
+	byte read_bit;               // 0x10  0 to 7 from the low bit
 	byte pad_11;
 	word write_byte;             // where the encoder writes, and where the data for the decoder ends
-	byte write_bit;              // 0x14  0 to 7
+	byte write_bit;              // 0x14  0 to 7 from the low bit
 	byte pad_15[3];
 };
 CHECK_SIZE(s_chat_codec_io, 0x18);
@@ -282,32 +282,32 @@ struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav
 	word lookahead_packets;      // 0x20
 	word pad_22;
 	DWORD field_24;              // 0x24  always 0; the decoder keeps a copy, which nothing reads
-	DWORD mode;                  // 0x28
+	DWORD mode;                  // 0x28  k_wmav_speech_only for recording. Playback takes the music flag from flags
 	DWORD decoder_buffer_bits;   // 0x2c
-	word music_options;          // 0x30  only for a music decoder, 0 in mails
+	word music_options;          // 0x30  music decoder options. Recording writes 0. Playback reads the mail header
 	word pad_32;
-	DWORD flags;                 // 0x34
-	DWORD mode_tree[2];          // 0x38
+	DWORD flags;                 // 0x34  k_wmav_flag_... and the fields at k_wmav_..._bit in wmav_lib.h
+	DWORD mode_tree[2];          // 0x38  three bits per mode. A value n means a code of 2(n + 1) bits
 };
 CHECK_SIZE(s_wma_format, 0x40);
 
 #pragma pack(push, 1)
 struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail: up to 0x24 the public wave format of WMA 9, then values of the codec
 {
-	word tag;                    // 0x0
+	word tag;                    // 0x0  WAVE_FORMAT_WMAVOICE9
 	word channels;               // 0x2
-	DWORD rate;                  // 0x4
+	DWORD rate;                  // 0x4  samples per second
 	DWORD bytes_per_second;      // 0x8
-	word block_size;             // 0xc
-	word bits;                   // 0xe
-	word extra_size;             // 0x10
+	word block_size;             // 0xc  bytes per encoded packet
+	word bits;                   // 0xe  bits per decoded sample
+	word extra_size;             // 0x10  bytes after this field
 	word valid_bits;             // 0x12
-	DWORD channel_mask;          // 0x14
+	DWORD channel_mask;          // 0x14  k_speaker_front_center for mono
 	DWORD reserved_18, reserved_1c; // 0
 	word music_options;          // 0x20  the encode options of the public format, see s_wma_format
 	word reserved_22;            // 0x22  0
-	DWORD codec_flags;           // 0x24
-	DWORD mode_tree[2];          // 0x28
+	DWORD codec_flags;           // 0x24  k_wmav_flag_... and the packed fields of s_wma_format
+	DWORD mode_tree[2];          // 0x28  three bits per mode as in s_wma_format
 	DWORD field_30, field_34, field_38, field_3c; // set to 0; the decoder does not look at them
 };
 CHECK_SIZE(s_mail_wave_header, 0x40);
@@ -429,9 +429,9 @@ struct s_encoder_input      // 0x68 bytes
 	byte spurt;                  // 0x0  number of the spurt; four bits of it go into a packet
 	word packet_number;          // 0x2  number of the frame in the last packet, 12 bits; nothing reads it
 	DWORD spurt_time;            // 0x4  milliseconds of voice in this spurt
-	BOOL talking;                // 0x8
-	BOOL was_talking;            // 0xc
-	DWORD silence_time;          // 0x10  milliseconds since the last loud packet
+	BOOL talking;                // 0x8  the title's answer or the detector's, which includes up to 200 ms of quiet
+	BOOL was_talking;            // 0xc  previous value of talking, saved only by the detector
+	DWORD silence_time;          // 0x10  milliseconds since the last loud packet or since the detector started
 	s_voice_effect_block voice_effect; // 0x14
 };
 CHECK_SIZE(s_encoder_input, 0x68);
@@ -452,7 +452,7 @@ protected:
 public:
 	s_chat_codec *codec;         // 0x0
 	s_encoder_input input;       // 0x4
-	DWORD threshold;             // 0x6c  a packet with a larger sample is voice
+	DWORD threshold;             // 0x6c  a sample counts as loud if its absolute value exceeds this limit
 };
 CHECK_SIZE(c_chat_encoder, 0x70);
 
@@ -504,9 +504,9 @@ public:
 	s_wma_decoder *codec;        // 0x0
 	s_wma_format format;         // 0x4
 	DWORD is_new_block;          // 0x44  the data at `data` begins a block of the codec
-	byte *data;                  // 0x48
-	DWORD remaining;             // 0x4c
-	DWORD chunk;                 // 0x50  bytes given to the codec at once
+	byte *data;                  // 0x48  next encoded byte
+	DWORD remaining;             // 0x4c  unread bytes in the mail, including the rest of this packet
+	DWORD chunk;                 // 0x50  unread bytes in this packet
 	DWORD is_ending;             // all data was read; the codec gives what it still holds
 };
 CHECK_SIZE(c_mail_decoder, 0x58);
@@ -523,7 +523,7 @@ public:
 		HRESULT allocate(DWORD bytes);
 		byte *data;
 		DWORD frame_number;      // 12 bits
-		DWORD size;
+		DWORD size;                // capacity in bytes
 	};
 	c_microphone_input(BOOL custom_detection);
 	~c_microphone_input();
@@ -550,19 +550,19 @@ private:
 	BOOL take_packet();
 public:
 	c_packet_buffer input[k_headset_packet_count]; // 0x0
-	DWORD input_index;           // 0x18
-	DWORD output_index;          // 0x1c
+	DWORD input_index;           // 0x18  next slot the microphone fills
+	DWORD output_index;          // 0x1c  next slot take_packet copies, even if no new packet has arrived
 	c_chat_encoder *encoder;     // 0x20
 	c_packet_buffer output;      // 0x24
 	c_packet_buffer encoded;     // 0x30
 	DWORD frame_number;          // 0x3c  of the next frame, 12 bits
-	BOOL talking;                // 0x40
+	BOOL talking;                // 0x40  the title's answer for the latest packet, which may differ from the one in output
 	BOOL custom_detection;       // 0x44
 	c_mail_encoder *mail_encoder; // 0x48
 	c_packet_buffer mail_input[k_mail_ring_size]; // 0x4c
 	c_packet_buffer mail_output; // 0x7c
-	DWORD mail_input_index;      // 0x88
-	DWORD mail_output_index;     // 0x8c
+	DWORD mail_input_index;      // 0x88  next slot process_mail_frame fills
+	DWORD mail_output_index;     // 0x8c  next slot encode_mail reads
 	BOOL restarts_codec;         // 0x90  always 1, so each mail begins with a new codec
 };
 CHECK_SIZE(c_microphone_input, 0x94);
@@ -633,7 +633,7 @@ public:
 	volatile BOOL removed;       // 0x24
 	volatile DWORD change;       // 0x28  _change_...
 	DWORD source_offset;         // 0x2c  where to read next in the ring of the headphone's effect, bytes
-	DWORD voice_time;            // 0x30  ms, grows with voice and falls with silence; the longer, the quieter the headphone
+	DWORD voice_time;            // 0x30  ms, grows with voice and falls with silence; the longer, the quieter the headphone (0 to k_max_voice_time)
 	byte *packets;               // 0x34  encoded ones for the title, a ring
 	DWORD max_packets;           // 0x38  size of the ring
 	volatile LONG packet_index;  // 0x3c  the place that is written next
@@ -643,16 +643,16 @@ public:
 	DWORD mail_state;            // 0x64  _mail_...
 	byte *mail_buffer;           // 0x68
 	DWORD mail_written;          // 0x6c  bytes, with the header
-	DWORD mail_size;             // 0x70
-	DWORD mail_max_time;         // 0x74  ms
+	DWORD mail_size;             // 0x70  capacity of mail_buffer in bytes, including the header
+	DWORD mail_max_time;         // 0x74  ms rounded down to whole frames
 	DWORD mail_time;             // 0x78  ms
 };
 CHECK_SIZE(c_local_talker, 0x7c);
 
 struct s_queue_settings              // 0x28 bytes
 {
-	DWORD packet_time;           // 0x0
-	DWORD packet_size;           // 0x4
+	DWORD packet_time;           // 0x0  ms per packet, 0 selects k_frame_time
+	DWORD packet_size;           // 0x4  bytes including the chat header
 	DWORD max_delay;             // ms, also the size of the queue; 0 = 500
 	DWORD min_delay;             // ms; 0 = 80
 	DWORD initial_delay;         // ms; 0 = 240
@@ -681,7 +681,7 @@ struct s_last_packet            // a copy of the last packet played, to fill one
 	void free();
 	BOOL allocate(DWORD size);
 	byte *data;
-	BOOL used;
+	BOOL used;                     // 0 allows one repeat with the next packet number
 };
 CHECK_SIZE(s_last_packet, 0x8);
 
@@ -730,18 +730,18 @@ protected:
 	s_queued_packet *take_free();
 public:
 	s_queued_packet *records;    // 0x0  record_count of them
-	byte *memory;                // 0x4
-	DWORD record_count;          // 0x8
-	DWORD packet_time;           // 0xc
-	DWORD packet_size;           // 0x10
+	byte *memory;                // 0x4  packet data, packet_size bytes per record
+	DWORD record_count;          // 0x8  max_delay divided by packet_time, rounded down
+	DWORD packet_time;           // 0xc  ms per packet
+	DWORD packet_size;           // 0x10  bytes including the chat header
 	s_queued_packet *free_list;  // 0x14
 	s_queued_packet *first;      // 0x18  the packets that wait, by their time
 	s_queued_packet *last;       // 0x1c
 	ULONGLONG output_time;       // 0x20  ms, of the packet that is played next
-	ULONGLONG start_time;        // 0x28  ms since the console was started; output_time and s_queued_packet::time count from here
+	ULONGLONG start_time;        // 0x28  performance counter in ms at the queue's origin. Add output_time and delay for the next deadline
 	DWORD start_index;           // 0x30  number of the packet whose time is 0, 12 bits
 	DWORD pad_34;
-	ULONGLONG delay;             // 0x38  how long a packet waits before it is played, ms
+	ULONGLONG delay;             // 0x38  ms added to each packet's scheduled time
 	ULONGLONG initial_delay;     // 0x40  ms
 	DWORD delay_packets;         // 0x48  `delay` in packets
 	DWORD max_delay_packets;     // longest delay; packets further off are out of range
@@ -749,21 +749,21 @@ public:
 	DWORD in_use;                // 0x54  packets that wait, from `first` to `last`
 	BOOL started;                // 0x58  a packet has come since the queue was made or emptied
 	double *losses;              // 0x5c: for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
-	DWORD loss_count;            // 0x60
+	DWORD loss_count;            // 0x60  one entry per delay from min_delay_packets through max_delay_packets
 	DWORD pad_64;
 	double wanted_loss;          // the delay is chosen so that this share comes too late
 	double packet_weight;        // how much a packet counts in `losses`: its part of 30 seconds
 	double last_weight;          // weight of the last spurt; nothing reads it
-	DWORD received;              // 0x80  packets of this spurt
-	byte spurt;                  // 0x84
+	DWORD received;              // 0x80  arrivals counted for loss, even late or out of range. Rejected duplicates are subtracted
+	byte spurt;                  // 0x84  four bits from the packet header. A change triggers adapt_delay
 	byte pad_85[3];
 	DWORD late;                  // 0x88  packets of this spurt that came too late
 	DWORD pad_8c;
-	LARGE_INTEGER frequency;     // 0x90
+	LARGE_INTEGER frequency;     // 0x90  performance counter ticks per second
 	BOOL synchronized;           // 0x98  start at a multiple of the packet time counted from the first queue; always 1
 	s_last_packet last_packet;   // 0x9c
-	DWORD out_of_range;          // 0xa4  packets in succession
-	DWORD max_out_of_range;      // 0xa8
+	DWORD out_of_range;          // 0xa4  consecutive arrivals outside the range of expected packet numbers
+	DWORD max_out_of_range;      // 0xa8  restart when out_of_range exceeds this count
 	DWORD pad_ac;
 };
 CHECK_SIZE(c_packet_queue, 0xb0);
@@ -824,16 +824,16 @@ public:
 	_XUID xuid;                  // 0x0
 	c_chat_decoder *decoder;     // 0xc
 	c_packet_queue *queue;       // 0x10
-	DWORD packet_size;           // 0x14
+	DWORD packet_size;           // 0x14  encoded bytes returned by the queue, 0 if nothing was due or a gap could not be filled
 	c_media_object *stream;      // 0x18
 	byte *stream_buffer;         // 0x1c
-	byte *packet;                // 0x20
-	byte *samples;               // 0x24
-	DWORD priorities[k_port_count + 1]; // 0x28  for each headphone and for the speakers
+	byte *packet;                // 0x20  last encoded packet fetched. A zero packet_size leaves it in place
+	byte *samples;               // 0x24  decoded samples for two chat frames or three mail frames
+	DWORD priorities[k_port_count + 1]; // 0x28  for each headphone and for the speakers. Lowest wins. k_priority_mute silences that output
 	s_mixbin_volume *mixbin_volumes; // 0x3c
 	_DSMIXBINS mixbins;          // 0x40  the outputs, `mixbin_volumes`: in the chat mode the four headphones, then the speakers; else one headphone
 	BOOL packet_was_due;         // since `reset` it was time for a packet at least once; nothing reads it
-	volatile BOOL talking;       // 0x4c
+	volatile BOOL talking;       // 0x4c  set by decode_packet and cleared by reset or prepare_silence
 	DWORD index;                 // 0x50  k_not_used, or the place in c_chat_mode::remote_memory
 	c_mail_decoder *mail_decoder; // 0x54
 	DWORD mail_part;             // which third of the decoded 60 ms of a mail is played next
@@ -961,7 +961,7 @@ public:
 	c_remote_talker *remote_memory; // 0x10
 	DWORD remote_count;          // 0x14  how many are registered
 	DWORD max_remotes;           // 0x18  size of remote_memory
-	DWORD max_streams;           // 0x1c
+	DWORD max_streams;           // 0x1c  limit on how many remote voices can play at once
 	c_remote_talker **remotes;   // 0x20  those who are registered, the most important ones first, as far as sort_remote keeps that order
 	s_device *device;            // 0x24
 	KTIMER timer;                // 0x28
@@ -1063,11 +1063,11 @@ public:
 	DWORD talker_count;          // 0x3c
 	c_mode *modes[k_mode_count]; // 0x40  by mode id
 	DWORD microphones;           // 0x54  bits by port
-	DWORD headphones;            // 0x58
+	DWORD headphones;            // 0x58  bits by port
 	DWORD last_microphones;      // 0x5c  these two: what the check before the last one found
 	DWORD last_headphones;       // 0x60
 	DWORD field_64;              // set to 0, nothing reads it
-	LARGE_INTEGER next_time;     // 0x68  when the timer goes off next
+	LARGE_INTEGER next_time;     // 0x68  absolute system time of the next timer expiration, in 100 ns units
 	DWORD unknown_70[2];         // nothing uses them
 	LONG references;             // 0x78
 };

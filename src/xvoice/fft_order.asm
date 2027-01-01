@@ -162,7 +162,7 @@ in_place_start macro scale
 
 _TEXT	segment para public 'CODE'
 
-; Changes the order of elements of 4 bytes, in place.
+; Permutes 4-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; void swap_order_4(void *vector, int count, const int *table)
 ; @asm 0x35eb50
 	public _swap_order_4
@@ -206,7 +206,7 @@ done:
 _swap_order_4	endp
 
 	align 16
-; Changes the order of elements of 8 bytes, in place.
+; Permutes 8-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; @asm 0x35ec40
 	public _swap_order_8
 _swap_order_8	proc near
@@ -232,7 +232,7 @@ done:
 _swap_order_8	endp
 
 	align 16
-; Changes the order of elements of 16 bytes, in place.
+; Permutes 16-byte elements in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; @asm 0x35edd0
 	public _swap_order_16
 _swap_order_16	proc near
@@ -254,7 +254,7 @@ done:
 _swap_order_16	endp
 
 	align 16
-; Changes the order of complex numbers of two float, in place.
+; Permutes complex float pairs in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; @asm 0x35ef60
 	public _swap_order_complex
 _swap_order_complex	proc near
@@ -269,7 +269,7 @@ done:
 _swap_order_complex	endp
 
 	align 16
-; Changes the order of numbers of the type double, in place.
+; Permutes doubles in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; @asm 0x35f0d0
 	public _swap_order_double
 _swap_order_double	proc near
@@ -294,7 +294,7 @@ done:
 _swap_order_double	endp
 
 	align 16
-; Changes the order of complex numbers of two double, in place.
+; Permutes complex double pairs in place by reversing the bits of each index, leaving lengths 1 and 2 unchanged.
 ; @asm 0x35f170
 	public _swap_order_complex_double
 _swap_order_complex_double	proc near
@@ -440,7 +440,7 @@ name	endp
 	endm
 
 	align 16
-; Copies elements of 4 bytes in the new order to another vector.
+; Copies 4-byte elements in bit-reversed index order, skipping the table for lengths below 8.
 ; void copy_order_4(const void *source, void *dest, int count, const int *table)
 ; @asm 0x35f240
 	public _copy_order_4
@@ -475,12 +475,12 @@ done:
 _copy_order_4	endp
 
 	align 16
-; Copies elements of 8 bytes in the new order to another vector.
+; Copies 8-byte elements in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35f320
 	to_other_dwords _copy_order_8, 4, 8, 2
 
 	align 16
-; Copies elements of 16 bytes in the new order to another vector.
+; Copies 16-byte elements in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35f480
 	to_other_dwords _copy_order_16, 8, 16, 4
 
@@ -534,12 +534,12 @@ name	endp
 	endm
 
 	align 16
-; Copies numbers of the type float in the new order to another vector.
+; Copies floats in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35f6d0
 	to_other_real _copy_order_float, copy_float, 2, 4, <near ptr>
 
 	align 16
-; Copies complex numbers of two float in the new order to another vector.
+; Copies complex float pairs in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35f790
 	public _copy_order_complex
 _copy_order_complex	proc near
@@ -561,12 +561,12 @@ done:
 _copy_order_complex	endp
 
 	align 16
-; Copies numbers of the type double in the new order to another vector.
+; Copies doubles in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35f990
 	to_other_real _copy_order_double, copy_double, 4, 8, <near ptr>
 
 	align 16
-; Copies complex numbers of two double in the new order to another vector.
+; Copies complex double pairs in bit-reversed index order, skipping the table for lengths below 8.
 ; @asm 0x35fa50
 	to_other_real _copy_order_complex_double, copy_complex_double, 8, 16
 

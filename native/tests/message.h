@@ -63,7 +63,7 @@ static inline uint32_t take_number(void)
 	return number;
 }
 
-// Reads a block into memory of its own, which has exactly its size, so that a tool that watches memory sees each step beyond it. The caller frees it.
+// Reads a block into memory of its own. An empty block gets one byte. The caller frees it.
 static inline unsigned char *take_block(uint32_t *size)
 {
 	unsigned char *block;

@@ -53,11 +53,11 @@ class UsbKernel(SystemKernel):
     # ---- the base library
 
     def SetLastError(self, error):
-        """Keeps an error for GetLastError of this thread."""
+        """Keeps one error for the whole USB kernel."""
         self.last_error = error
 
     def XAutoPowerDownResetTimer(self):
-        """Somebody plays: the console does not switch itself off for the next six hours."""
+        """The test accepts the reset without running a power timer."""
 
     # ---- the sound library
 
@@ -68,7 +68,7 @@ class UsbKernel(SystemKernel):
             self.memory.write32(status, E_PENDING)
 
     def sound_packet_finish(self, packet, done, callback, context, status):
-        """A packet of sound is done: tells the game how much of it, and how that has ended, by its function or an event."""
+        """Writes the byte count and status where requested and calls the callback if supplied."""
         _, _, completed, result, own_context, _ = struct.unpack('<6I', self.console.side.read(packet, 24))
         if completed:
             self.memory.write32(completed, done)
@@ -209,7 +209,7 @@ def state_of(g, handle, state=None):
 
 
 def set_motors(g, handle, left, right, event=0):
-    """The game sets the speeds of the motors. Returns the address of the record, whose first dword tells the end."""
+    """The game sets the speeds of the motors. Returns the address of the record and the call result. The first dword of the record tells the end."""
     record = g.place(struct.pack('<II', 0, event) + bytes(0x3a) + struct.pack('<HH', left, right) + bytes(8))
     result = g.call('XInputSetState', handle, record)
     return record, result

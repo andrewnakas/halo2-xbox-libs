@@ -5,4 +5,4 @@
 
 void disk_put_file(const char *path, const void *data, dword size);
 void disk_make_folder(const char *path);
-void disk_note_files();                                // a note for each file: its size and a digest of its contents
+void disk_note_files();                                // two notes per file, its path and size, then its digest

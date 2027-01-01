@@ -62,7 +62,7 @@ void c_client::messages_add_listener(message_listener on_message, details_listen
 	}
 }
 
-// Removes the listener with exactly these four values.
+// Removes the first listener matching the user, object and both message and detail callbacks.
 // @retail 0x3a8fac
 void c_client::messages_remove_listener(message_listener on_message, details_listener on_details, dword user, void *object)
 {
@@ -337,7 +337,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 	return 1;
 }
 
-// Tells the listeners that a message is gone.
+// Notifies listeners registered for this user or all users that a message has been removed.
 // @retail 0x3a9c60
 void c_client::messages_tell_removed(long user, s_message *message)
 {
@@ -513,7 +513,6 @@ HRESULT c_client::messages_details_step(s_message_task *task)
 			}
 			else
 				task->total_size = 0;
-			// all is good
 			messages_details_arrived(task->user, message, task);
 			result = k_online_done;
 			break;

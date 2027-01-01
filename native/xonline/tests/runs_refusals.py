@@ -1,10 +1,11 @@
-"""Runs in which one thing fails once, each time another one: the online library gets no memory at one of its requests for some, the hard disk refuses a request,
-or a service refuses one, is late, or says nothing. The programs are those of other runs, and what they see differs. So nothing is expected but that each
-program comes to its end: whether all is right says the comparison with the original."""
+"""Runs with selected failures. The online library can be refused an allocation, the hard disk refuses a request, or a service refuses one, is
+late, or says nothing. The programs are those of other runs, and what they see differs. Each run still checks for stops, missed packet events and
+programs that did not finish. The log is compared with the original."""
 import runs_friends
 import runs_matches
 import runs_messages
 import runs_questions
+import runs_rounds
 import runs_signing_in
 import runs_single_calls
 import runs_statistics
@@ -32,7 +33,7 @@ BAD_SERVICES = {'friends': ({13: LATE},), 'answers_to_invitations': ({8: REFUSED
                 'teams': tuple({number: REFUSED} for number in (3, 5, 7, 9)), 'matches': ({2: REFUSED}, {4: REFUSED}), 'rounds': ({2: REFUSED}, {3: REFUSED}),
                 'statistics': tuple({number: REFUSED} for number in (2, 3, 5)), 'storage': tuple({number: REFUSED} for number in (2, 3, 4, 6))}
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_messages, runs_teams, runs_storage, runs_single_calls, runs_statistics, runs_questions,
-            runs_updates)
+            runs_rounds, runs_updates)
 OTHER_RUNS = {name: own for subject in SUBJECTS for name, own in subject.run.items()}
 
 
@@ -40,12 +41,13 @@ def with_failures(name, failures, ending):
     """Makes the run in which the program `name` runs once for each of these failures. Each is a pair: what is different at the console, see setup_record, and
     the faults of the services. ending: of the name of the run."""
     def run_with_failures(t):
+        play = OTHER_RUNS[name]
         log, t.name, t.left_behind = [], name, None            # what the library loses then differs, as in the original
         for console, services in failures:
             t.world.close()
             t.world, t.common, ServiceHost.faults = World(), console, services
             try:
-                OTHER_RUNS[name](t)
+                play(t)
             except (Failed, KeyError):                         # the run misses something, such as a file at the server
                 pass
             finally:

@@ -426,8 +426,8 @@ void c_stack::probe_send_next(s_probe_set *set)
 		}
 		if ((set->server_packet != 0 && BUSY(set->server_packet)) || BUSY(set->packet) || BUSY(set->second_packet))
 			break;                // probe_packet_sent comes back here
-		// What it will send counts for the rate. As in the original the extra bytes of k_probe_large_packets are left out of
-		// that, so that with them more is sent in a second than the title has allowed. `seconds`: how long it then waits for the
+		// What it will send counts for the rate. As in the original this leaves out the extra bytes of k_probe_large_packets.
+		// That can take the rate above the title's limit. `seconds` says how long to wait for the
 		// answer
 		long pair = is_pair(set, target);
 		dword bits;
@@ -591,8 +591,8 @@ void c_stack::probe_send(s_probe_set *set, s_probe_target *target)
 	}
 }
 
-// Invites a console through the server to send us a packet, and sends the probe as well, which opens our router for the packets
-// of that console.
+// Invites a console through the server to send us a packet, and sends the probe as well. That can let the console's
+// packets through our router.
 // @retail 0x3d7ab8
 void c_stack::probe_send_invitation(s_probe_set *set, s_probe_target *target)
 {

@@ -1,13 +1,13 @@
-// What this console asks of Linux: memory at certain addresses, shared with the test, and more than one thread inside of one. Begin with free_addresses, the
-// first one that main calls.
+// What this console asks of Linux: memory at certain addresses, shared with the test, and more than one thread inside of one. Begin with
+// free_addresses, which main calls after reading the tables.
 #include <errno.h>
 #include <stdio.h>
 #include "linux_functions.h"
 #include "console.h"
 #include "registers.h"
 
-// Linux puts its own things at addresses that change from run to run, now and then where the console has its memory. So this program starts itself once
-// more without that. With 64 bits the memory lies where Linux never puts anything.
+// Linux puts its own things at addresses that change from run to run, now and then where the console has its memory. With 32 bits this program tries
+// to restart without address randomization. With 64 bits it leaves the setting alone.
 void free_addresses(char **arguments)
 {
 	if (sizeof(void *) == 8)

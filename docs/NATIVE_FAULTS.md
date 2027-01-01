@@ -6,30 +6,37 @@ to sample places they may have missed. Both modes below need clang, `llvm-profda
 
 ## Without the game
 
-The [checks](NATIVE_TESTS.md#without-the-game) supply their own answers. Name programs from the table. The only build is `x86-64-clang`.
-The runner skips headers, ciphers, keys, signatures and sign-in. To repeat the sample, use the same sources, compiler, mode and seed.
+The [checks](NATIVE_TESTS.md#without-the-game) caught **114 of 240 planted faults (47.5%)** with seed 13.
+They caught 62% of the 183 they reached. One catch was a timeout.
+Each program tried 60 changes that compiled. No case was written for this sample.
 
-```
-python3 native/run_tests.py --without-the-game --random-faults --count 60 --seed 12 xnet xonline voice xpp zlib libcmt gamepads values
-```
-
-**Seed 12** was independent of the test cases. Each program tried 60 changes that compiled. The checks caught
-**255 of 480 (53%)**, or 63% of the 405 they reached. Two catches were timeouts.
-
-| Program | Found | Unreached | Reached and missed | Code tested |
+| Program | Found | Unreached | Reached and missed | What the tests check |
 | --- | ---: | ---: | ---: | --- |
-| xnet | 30 | 1 | 29 | Addresses, packets, sockets and network chip |
-| xonline | 46 | 4 | 10 | LZX cabinet decoder |
-| voice | 29 | 7 | 24 | Voice engine with simulated codecs |
-| xpp | 36 | 3 | 21 | USB drivers |
-| zlib | 34 | 6 | 20 | Compression and decompression |
-| libcmt | 23 | 25 | 12 | Numbers, text and sorting |
-| gamepads | 10 | 27 | 23 | USB drivers in the gamepad example |
-| values | 47 | 2 | 11 | Table and record reader |
-| **Total** | **255** | **75** | **150** | |
+| gamepads | 14 | 31 | 15 | Four pads, motor orders and replacements |
+| libcmt | 28 | 18 | 14 | Text, buffered I/O, rounding and exceptions |
+| voice | 39 | 1 | 20 | Chat, voice mail and speaker levels |
+| xnet | 33 | 7 | 20 | DNS, leases, TCP windows and timers |
+| **Total** | **114** | **57** | **69** | |
 
-Each program counts only its own catches. The two USB rows try the same changes. A check can accept a changed result,
-get the same answer or miss the line entirely. For example, the cabinet decoder disables extended match lengths at startup.
+The only build is `x86-64-clang`. To repeat the sample, use the same sources and compiler version.
+The runner skips headers, ciphers, keys, signatures and sign-in.
+
+```
+python3 native/run_tests.py --without-the-game --random-faults --count 60 --seed 13 gamepads libcmt voice xnet
+```
+
+The cases come from **148 misses with seed 12** in these four programs. Each miss has one likely cause.
+
+| Why it passed | Misses | What to check |
+| --- | ---: | --- |
+| No run reached the line | 60 | Have a peer answer ARP alone. The TCP connection should time out after 30 seconds. |
+| No one checked the output | 43 | Replacing a pad between reads sets both change bits on its port. |
+| Only one branch ran | 15 | Turn socket reuse on, then off. Read the flag each time. |
+| Inputs missed a limit | 14 | Requests for 239 and 240 ms of mail should record 220 and 240 ms. |
+| The answer appears unchanged | 16 | An unsigned cast can leave a nonnegative count unchanged. These still count as misses. |
+
+Other choices are `xonline` (cabinet decoder), `xpp` (USB), `zlib` and `values`. Each program gets credit only for its own catches.
+The gamepad example and `xpp` draw from the same USB code.
 
 ## What to type
 
@@ -173,7 +180,7 @@ Use an unseen seed to estimate what tests miss. In seeds 3 and 6 about one in fi
 - **Close choices.** In [chat_creak.c](../src/xvoice/chat_creak.c) and [speech_pitch.c](../src/xvoice/speech_pitch.c),
   `<` and `<=` differ only at equality. Even a different choice may sound as good. Listen and check the encoded size.
   In xvoice the tests reached but missed 28 of 300 faults across seeds 1 to 3 and 19 of 100 with seed 6.
-- **Rare failures.** No run fails to save a picture or create a voice mail codec. Some callers never pass null.
+- **Rare failures.** No run fails to save a picture. Some callers never pass null.
 - **Extremes.** Tests cover limits affecting saved data. Others include rectangles above the picture, negative compression and maximum heap blocks.
 - **Extra work.** A loop reads or clears an unused element, or a request asks for four extra bytes.
 - **Simultaneous events.** One thread takes a stream while another waits for its lock. Two local players receive messages at once.

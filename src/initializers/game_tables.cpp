@@ -196,7 +196,7 @@ struct s_material_response              // 0x58 bytes
 	{
 		short response;         // 0x14: an e_response
 		word flags;             // 0x16: 1 only for a hit on a biped or vehicle, 2 only for any other
-		float chance;           // 0x18: 0 never, 1 always
+		float chance;           // 0x18: 0 never, 1 whenever the other tests pass
 		s_bounds angle;         // 0x1c: between the path and the surface, in radians. An upper bound of 0 allows all
 		s_bounds velocity;      // 0x24: in world units a second. The same
 		s_tag_reference effect; // 0x2c

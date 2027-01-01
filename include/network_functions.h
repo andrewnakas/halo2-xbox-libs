@@ -12,7 +12,7 @@ struct s_overlapped;
 struct s_socket_address;
 struct s_fd_set;
 struct s_version;
-struct s_wait { long seconds; long microseconds; };     // how long `select` waits; the public name is timeval
+struct s_wait { long seconds; long microseconds; };     // how long select waits (timeval). Two zeros only poll
 struct s_block8;
 struct s_ip_address;
 struct s_console_address;

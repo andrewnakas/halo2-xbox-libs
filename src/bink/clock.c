@@ -24,7 +24,7 @@ static u32 g_clock_last_ticks;               // GetTickCount at that time
 // has moved away from GetTickCount by more than 200 ms since the last result, that difference is made good at once. A step back
 // is not passed on: the last result is returned again, and the next call still compares with the readings of that result. Without
 // a fast counter, which this console always has, the result is that of GetTickCount. Either way it begins at 0 again after 2^32
-// ms, that is 49 days; the difference of two times is right even then.
+// ms, just under 50 days. Unsigned subtraction still works across zero for intervals shorter than that period.
 // @retail 0x3e4560
 u32 __stdcall movie_get_time(void)
 {

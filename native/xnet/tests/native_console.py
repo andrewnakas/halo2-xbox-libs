@@ -6,7 +6,7 @@ import subprocess
 
 NEVER = 0x7fffffffffffffff
 MILLISECOND = 10000                         # times are in units of 100 ns, as in the kernel of the console
-TIME_LIMIT = 100                            # seconds that a program may take for one order
+TIME_LIMIT = 100                            # seconds to wait for each part of an answer
 ENTRY = struct.Struct('<cqI')               # the head of an entry in g_outbox: kind, time, size
 
 
@@ -22,19 +22,21 @@ def read_answer(data):
     while at < len(data):
         kind, time, size = ENTRY.unpack_from(data, at)
         at += ENTRY.size
+        if at + size > len(data):
+            raise RuntimeError(f'incomplete console entry at byte {at - ENTRY.size}')
         told.append((kind.decode(), time, bytes(data[at:at + size])))
         at += size
     return next_time, told
 
 
 class NativeConsole:
-    """All consoles have these methods. Each returns read_answer(). command: the program of a build, and in front of it what runs it."""
+    """The five orders shared by the consoles return the result of read_answer(). command: the program of a build, and in front of it what runs it."""
 
     def __init__(self, command):
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
 
     def take(self, size):
-        """The next bytes that the program writes, or fewer if it ends."""
+        """Read exactly size bytes from the program."""
         data = b''
         while len(data) < size:
             if not select.select([self.process.stdout], [], [], TIME_LIMIT)[0]:
@@ -42,7 +44,7 @@ class NativeConsole:
                 raise RuntimeError(f'the console calculates for {TIME_LIMIT} seconds')
             part = self.process.stdout.read(size - len(data))
             if not part:
-                break
+                raise RuntimeError(f'the console ended with {self.process.wait()} after {len(data)} of {size} bytes')
             data += part
         return data
 
@@ -51,11 +53,9 @@ class NativeConsole:
             rest = memoryview(letter + data)
             while rest:                                # a pipe may take only a part of it
                 rest = rest[self.process.stdin.write(rest):]
-        except BrokenPipeError:                        # it has ended already, and has no answer either
+        except BrokenPipeError:                        # still check for an answer in the output pipe
             pass
         head = self.take(4)
-        if len(head) < 4:
-            raise RuntimeError(f'the console has ended with {self.process.wait()}')
         return read_answer(self.take(struct.unpack('<I', head)[0]))
 
     def start(self, record):

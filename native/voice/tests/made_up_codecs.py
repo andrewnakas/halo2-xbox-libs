@@ -47,6 +47,8 @@ class Codecs:
     def prepare_codecs(self):
         """Before the first call."""
         self.codecs = {}                               # address of a codec -> what it still holds: samples, the length of a block
+        self.decoded = []
+        self.last_effect = None
         self.last_codec = 0x60000000
 
     def new_codec(self, out):
@@ -78,6 +80,7 @@ class Codecs:
     def chat_codec_encode_16khz(self, codec, block, effect):
         """Packs 320 samples: each byte is how loud one of 8 parts is."""
         samples, _, bits, *_ = self.console.side_words(block, 6)
+        self.last_effect = self.console.side.read(effect, 16)
         self.memory.write(bits, peaks(self.console.side.read(samples, 640), 8))
         return 0
 
@@ -85,7 +88,9 @@ class Codecs:
     def chat_codec_decode(self, codec, block, parameters):
         """Unpacks them, 160 samples."""
         samples, _, bits, *_ = self.console.side_words(block, 6)
-        self.memory.write(samples, buzz(self.console.side.read(bits, 8), 20))
+        data = self.console.side.read(bits, 8)
+        self.decoded.append(data)
+        self.memory.write(samples, buzz(data, 20))
         return 0
 
     @made_up

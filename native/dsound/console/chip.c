@@ -1,5 +1,5 @@
-// The made-up sound chip: chip.h says how it is used. Begin with chip_write, which carries out what the library writes, and with play_frame, in
-// which the voices go on. The numbers here are whole ones, so that the chip does the same on every processor.
+// chip_write applies register writes immediately. chip_go_to advances the clock in 32-sample frames.
+// Follow play_frame to play_voice. With g_chip.mixes set, play_voice sends samples to mixer.c. See chip.h for the interface.
 #include <string.h>
 #include "chip.h"
 #include "mixer.h"
@@ -8,7 +8,7 @@ typedef uint16_t word;
 typedef uint8_t byte;
 #include "../../../include/dsound_registers.h"       // that of the console, not the copy with chip_registers.h
 
-// Bits of APU_VOICE_FORMAT; include/dsound_hardware.h has them all, but in C++.
+// Each mask tests one APU_VOICE_FORMAT bit. k_format_mixes in dsound_hardware.h also sets other fields.
 #define k_format_stays   0x800000             // the voice stays in its list when it has no more samples
 #define k_format_stream  0x1000000            // plays the parts of a stream
 #define k_format_loops   0x2000000
@@ -44,6 +44,7 @@ static uint32_t *dword_at(uint32_t physical) { return (uint32_t *)chip_at(physic
 
 uint32_t *chip_voice_registers(uint32_t voice) { return dword_at(REGISTER(APU_VOICES_ADDRESS) + voice * 0x80); }
 
+// FNV-1a over the bytes the chip sees, in physical address order.
 uint32_t chip_sum(uint32_t physical, uint32_t size)
 {
 	uint32_t sum = 2166136261u, i;
@@ -212,12 +213,18 @@ static void move_envelope(s_chip_voice *voice, const uint32_t *registers)
 	}
 }
 
-// Whether the part of a stream that is on has pieces that were not played yet. `piece` gets the registers of the one that plays.
+// A part packs the first piece index above its 8-bit count. Each piece has two registers.
+static uint32_t piece_address(uint32_t part, uint32_t index)
+{
+	return REGISTER(APU_PIECES_ADDRESS) + ((part >> 8) + index) * 8;
+}
+
+// Return whether this part still has samples. Store the physical address of the current pair of registers in *piece.
 static int stream_plays(const s_chip_voice *voice, const uint32_t *registers, uint32_t *piece)
 {
 	uint32_t part = registers[k_voice_part_0 + voice->part];
 
-	*piece = REGISTER(APU_PIECES_ADDRESS) + ((part >> 8) + voice->piece) * 8;
+	*piece = piece_address(part, voice->piece);
 	return voice->part_waits[voice->part] && voice->piece < (part & 0xff);
 }
 
@@ -247,7 +254,7 @@ uint32_t chip_piece(uint32_t number, const s_chip_place *place)
 
 	if (!(registers[k_voice_format] & k_format_stream))
 		return 0;
-	return REGISTER(APU_PIECES_ADDRESS) + ((registers[k_voice_part_0 + place->part] >> 8) + place->piece) * 8;
+	return piece_address(registers[k_voice_part_0 + place->part], place->piece);
 }
 
 int chip_find_sample(uint32_t number, s_chip_place *place)
@@ -285,13 +292,13 @@ int chip_find_sample(uint32_t number, s_chip_place *place)
 	}
 }
 
-// Plays 32 samples of a voice: moves its position on, and lets the mixer hear each place if somebody wants to hear the chip.
+// Plays up to 32 samples of a voice. The mixer hears each position if mixing is on. A mix bin voice skips the sample loop.
 static void play_voice(uint32_t number)
 {
 	s_chip_voice *voice = &g_chip.voices[number];
 	uint32_t *registers = chip_voice_registers(number);
 	uint32_t format = registers[k_voice_format], position = registers[k_voice_position] & k_position_mask;
-	uint32_t step, from, t, piece = 0;
+	uint32_t step, previous_step, t, piece = 0;
 
 	registers[k_voice_state] &= ~(uint32_t)k_state_new;
 	if (voice->stops && !g_chip.ignores_stops)
@@ -303,7 +310,8 @@ static void play_voice(uint32_t number)
 		return;
 	move_envelope(voice, registers);
 	step = chip_step(pitch_of(number, registers));
-	from = voice->step ? voice->step : step;
+	// Interpolate the sample step across this frame, from the previous step or the current one on the first frame.
+	previous_step = voice->step ? voice->step : step;
 	voice->step = step;
 	for (t = 0; t < k_chip_frame && voice->runs && !(format & k_format_mixes); t++)
 	{
@@ -320,7 +328,7 @@ static void play_voice(uint32_t number)
 
 			mixer_hear(number, t, &place, voice->moved, voice->fraction);
 		}
-		voice->fraction += (uint32_t)(from + ((int64_t)step - from) * (t + 1) / k_chip_frame);           // on a straight line to the new pitch
+		voice->fraction += (uint32_t)(previous_step + ((int64_t)step - previous_step) * (t + 1) / k_chip_frame);
 		voice->moved = voice->fraction >> 16;
 		position += voice->moved;
 		voice->fraction &= 0xffff;
@@ -348,33 +356,33 @@ static void play_voice(uint32_t number)
 		end_voice(number);
 }
 
-// Goes through the three lists as the library and chip_write have linked them. Afterward the registers for the current voice and for the next one
-// name some two of the list: a real chip can be at any voice when it is interrupted.
+// Play each linked list. Rotate the reported position among the first four entries to model an interrupt during playback.
+// A short list can end before that position. In that case both registers report no voice.
 static void play_lists(void)
 {
-	uint32_t list, count, number, next, where[2];
+	uint32_t list, count, number, next;
 
 	for (list = 0; list < k_chip_lists; list++)
 	{
 		uint32_t registers = list * APU_LIST_STRIDE;
+		uint32_t current = k_voice_number_none, following = k_voice_number_none;
 
-		where[0] = where[1] = k_voice_number_none;
 		number = REGISTER(APU_LIST_TOP + registers);
 		for (count = 0; number < k_chip_voices && count < k_chip_voices; count++, number = next)
 		{
 			next = chip_voice_registers(number)[k_voice_next_and_pitch] & k_voice_number_mask;
 			if (count == g_chip.frames % 4)
 			{
-				where[0] = number;
-				where[1] = next;
+				current = number;
+				following = next;
 			}
 			if (g_chip.voices[number].runs)
 				play_voice(number);
 			if (next == number)
 				break;
 		}
-		REGISTER(APU_LIST_CURRENT + registers) = where[0];
-		REGISTER(APU_LIST_NEXT + registers) = where[1];
+		REGISTER(APU_LIST_CURRENT + registers) = current;
+		REGISTER(APU_LIST_NEXT + registers) = following;
 	}
 }
 
@@ -482,7 +490,7 @@ static const struct { uint32_t registers, interrupt; } k_channels[2] = { { 0x10,
 
 static uint8_t *codec_channel(uint32_t index) { return &g_chip.codec[k_codec_channels + k_channels[index].registers]; }
 
-// Plays a frame of the two channels: two samples of two bytes each. After a block it reports that and goes on with the next one, in a ring.
+// Advance each running output by up to 32 stereo pairs of 16-bit samples. Signal each completed block and wrap after the last.
 static void play_codec(void)
 {
 	uint32_t index;

@@ -1,18 +1,23 @@
-"""The rules of the made-up sound chip, each beside numbers that were worked out by hand. Nothing of the library is in here: a case writes the registers itself
-(Chip), plays some frames with native/dsound/chip_alone.cpp, and says what has to be in the mix bins. docs/NATIVE_SOUND.md says where each rule comes from.
-
-The numbers of the cases are made up, among them the taps of the filters for the ears. Most sounds are a single sample of one half among zeros, which shows
-what comes of one sample, or the same sample again and again, which shows a level."""
+"""Check the sound chip against hand calculations. Chip sends orders to chip_alone.cpp, bypassing DirectSound.
+A single pulse shows the filter response. A steady signal shows the level. See docs/NATIVE_SOUND.md for the rules."""
 import os
 import re
 import struct
 
 from beside import ROOT, block, cases, number
 
+REGISTER_HEADER = open(os.path.join(ROOT, 'include', 'dsound_registers.h'), encoding='utf-8').read()
+
+
+def register_offsets(prefix, end=''):
+    """Read hex constants from dsound_registers.h. Stop before end to exclude status bits."""
+    text = REGISTER_HEADER.partition(end)[0] if end else REGISTER_HEADER
+    return [(name, int(value, 16)) for name, value in re.findall(rf'#define {prefix}(\w+)\s+(0x[0-9a-f]+)', text)]
+
+
 FILL, WRITE, PLAY, TELL = range(4)                     # e_order in chip_alone.cpp
-WINDOW = 0xfe800000                                    # where the console shows the registers: APU_BASE
-REGISTERS = {name: WINDOW + int(value, 16) for name, value in re.findall(
-    r'#define APU_(\w+)\s+(0x[0-9a-f]{4,5})\b', open(os.path.join(ROOT, 'include', 'dsound_registers.h'), encoding='utf-8').read())}
+WINDOW = 0xfe800000                                    # APU_BASE
+REGISTERS = {name: WINDOW + offset for name, offset in register_offsets('APU_') if name not in ('BASE', 'LIST_STRIDE', 'RING_STRIDE')}
 VOICES, PAGES, PIECES, NOTIFICATIONS, SAMPLES = 0x10000, 0x20000, 0x28000, 0x30000, 0x100000         # where the chip's tables and the samples lie
 FRAME, PAGE = 32, 0x1000                               # samples in a frame, bytes in a page
 HALF = 0x4000                                          # a sample of 16 bits that counts as one half
@@ -235,8 +240,9 @@ def rule_of_the_volumes(o, r, turn):
 
 @cases(1, program='chip_alone')
 def rule_of_the_frame(o, r, turn):
-    """What the library changes moves from the old value to the new one on a straight line across one frame: volumes, pitch, the step of a filter, the gain of
-    the equalizer, the two filters that a voice in space has besides, and the taps and the delay of those for the ears. Halfway is the 16th of 32 samples."""
+    """What the library changes moves from the old value to the new one on a straight line across one frame: volume factors, sample step, the
+    step of a filter, the gain of the equalizer, the two filters that a voice in space has besides, and the taps and the delay of those for the
+    ears. Halfway is the 16th of 32 samples."""
     chip, rising = Chip(), [n * 64 for n in range(256)]                # each sample is 1/512 more than the one before
     steady = [HALF] * 64
     chip.voice(PLAIN, steady, format=LOOPS)
@@ -278,9 +284,9 @@ def rule_of_the_frame(o, r, turn):
 
 @cases(1, program='chip_alone')
 def phases_of_the_envelope(o, r, turn):
-    """Before its release an envelope has four phases, whose times count in 16 frames: silence, the way up to the full level, that level, and the way down to
-    the one that stays. Both ways are straight lines. Mode 1 begins with the silence, the others with the way up; only mode 2 is known from the library, the
-    rest is a guess."""
+    """Before its release an envelope has four phases, whose times count in 16 frames: silence, the way up to the full level, that level, and the
+    way down to the one that stays. Both ways are straight lines. Mode 0 sustains, mode 1 begins with silence and the others with the way up.
+    Only mode 2 is known from the library, the rest is a guess."""
     chip = Chip()
     times = dict(VOICE_ENVELOPE_2_ATTACK=1 << 12 | 2, VOICE_ENVELOPE_2_DECAY=51 << 24 | 1 << 12 | 1)           # 1, 2, 1 and 1; 51 / 255 stays
     for mode in 1, 2:
@@ -414,8 +420,8 @@ def rule_of_the_mix_bins(o, r, turn):
 
 @cases(1, program='chip_alone')
 def what_comes_back(o, r, turn):
-    """What the effects leave in a mix bin from 11 on lies in the memory for the next frame, 32 samples of 24 bits in four bytes each, and a buffer plays it
-    from there in a loop. No sample of an older frame may come with it. That this takes just one frame is a guess."""
+    """What the effects leave in mix bins 11 through 30 lies in the memory for the next frame, 32 samples of 24 bits in four bytes each, and a
+    buffer plays it from there in a loop. No sample of an older frame may come with it. That this takes just one frame is a guess."""
     chip = Chip()
     chip.voice(PLAIN, [n * 64 for n in range(256)], bins=(11, 1, 2, 3, 4, 5, 6, 7))                    # each sample is 1/512 more than the one before
     chip.write(PAGE=RETURNS_PAGE, PAGE_ADDRESS=RETURNS)

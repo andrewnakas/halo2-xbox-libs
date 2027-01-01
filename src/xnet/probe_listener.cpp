@@ -138,7 +138,7 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 	dword count = listener->reply_count;
 	s_reply *reply = listener->replies;
 	dword oldest_first = time - SECONDS(parameters.reply_seconds);    // a first probe from before this time does not wait anymore
-	dword oldest_answer;                                              // and an answer from before this one is not sent anymore
+	dword oldest_answer;                                              // a first or single probe frees older answers as it goes
 
 	if (message->flags & k_probe_second)
 	{

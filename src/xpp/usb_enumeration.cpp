@@ -53,7 +53,7 @@ __forceinline void attach_interface(c_node *node)
 	node->attach_driver(key.value);
 }
 
-// Gives a request of the enumeration five seconds. After that usb_enumeration_timer cancels it, and the device has failed.
+// Gives a request of the enumeration five seconds. Then usb_enumeration_timer asks the controller to cancel it.
 // @retail 0x40c359
 void __fastcall usb_start_enumeration_timer()
 {
@@ -317,8 +317,8 @@ void c_node::reset_device()
 	}
 }
 
-// Ends the enumeration of a device that has failed: frees its node and its address. If it is still there and tries are left, it
-// is connected again with one try less. Then the next device in the queue has its turn.
+// Ends a failed enumeration. Releases the node and any address it still holds. If the device is still there and tries
+// are left, it is connected again with one try less. Then the next device in the queue has its turn.
 // @retail 0x40c719
 void c_node::give_up_or_retry()
 {

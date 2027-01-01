@@ -1,5 +1,5 @@
-// Stands for include/short_addresses.h. With 32 bits it says the same. With 64 the number for an address is its distance from the start of the memory that
-// the library takes and its chips have, and the two functions below, which the port gives, know where that is: native/console/short_addresses.cpp.
+// Stands for include/short_addresses.h. With 32 bits it says the same. With 64 the port maps pointers to numbers.
+// native/console/short_addresses.cpp adds the offset in memory to the first number of that region.
 #pragma once
 
 #if __SIZEOF_POINTER__ == 4
@@ -7,7 +7,7 @@
 #define SHORT_ADDRESS(pointer) ((unsigned long)(pointer))
 #define FROM_SHORT_ADDRESS(type, number) ((type *)(number))
 #elif defined(__cplusplus)
-unsigned int short_address(const volatile void *pointer);      // 0 for 0. An address outside of that memory has no number: stops the program
+unsigned int short_address(const volatile void *pointer);      // 0 for 0. Stops the program if the port has no number for the address
 void *from_short_address(unsigned int number);
 
 // A pointer with 32 bits, for the records that a chip or a file has: it becomes a real one as soon as somebody uses it.

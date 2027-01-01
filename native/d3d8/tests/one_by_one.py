@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""What the link has to do with it: builds the sources of src/d3d8 with the old compiler, but each file by itself, and runs them beside the original.
+"""Compare the original with src/d3d8 built one file at a time by the same compiler.
 
   python native/d3d8/tests/one_by_one.py            all runs
-  python native/d3d8/tests/one_by_one.py points     those with this word in their names
+  python native/d3d8/tests/one_by_one.py triangle   runs with this word in their names
 
-The original was built in one link with link-time code generation: the compiler saw all functions at once, and chose for all of them together what goes
-into registers and which numbers stay on the coprocessor's stack, where they are not rounded to a `float`. Here it sees one file at a time, as compilers of
-today do. Sources and compiler are the same, so a difference between the two would come from the link. There is none, to the last bit. So the last bits in
-which a library built today is off (docs/NATIVE_GRAPHICS.md) come from the compilers of today, and not from the link or from the sources.
-
-It needs the old compiler (VC71_BIN and VC71_INCLUDE, see README.md) besides what native/run_tests.py needs."""
+Link-time code generation let the original compiler choose registers and keep intermediate values on the coprocessor
+stack across files. Separate compilation gives the same bits here. See docs/NATIVE_GRAPHICS.md for differences with
+modern compilers. Set VC71_BIN and VC71_INCLUDE as in README.md. The other requirements match native/run_tests.py."""
 import concurrent.futures
 import glob
 import os
@@ -22,8 +19,8 @@ sys.path[:0] = [NATIVE, os.path.join(NATIVE, 'tests'), HERE, os.path.join(NATIVE
 import build  # noqa: E402
 import run_tests  # noqa: E402
 
-if run_tests.lacking('d3d8'):                          # what follows reads the executable at once
-    sys.exit(run_tests.lacking('d3d8'))
+if reason := run_tests.lacking('d3d8'):  # The imports below read the executable.
+    sys.exit(reason)
 from around_the_original import compile_for_the_original, link  # noqa: E402
 from beside import IMPORTS  # noqa: E402
 from console_memory import Sameness  # noqa: E402
@@ -55,7 +52,7 @@ def compile_all():
         build.write_if_new(os.path.join(FOLDER, name), text)
         target = os.path.join(FOLDER, name[:-4] + '.obj')
         needed = [os.path.join(FOLDER, name), *glob.glob(os.path.join(build.ROOT, 'include', '*.h'))]
-        if not os.path.exists(target) or os.path.getmtime(target) < max(map(os.path.getmtime, needed)):
+        if not build.is_newer(target, needed):
             said = cc.compile_file(os.path.join(FOLDER, name), target)
             if not os.path.exists(target):
                 raise RuntimeError(f'{name} does not go through: {said}')

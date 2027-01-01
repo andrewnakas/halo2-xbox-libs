@@ -84,8 +84,8 @@ def close(address, name, theirs, ours, what, limit=1):
 
 
 def function(o, c, name):
-    """One function by both entries: the result, and which error it reports. The arguments in the report are compared for the entry with arguments on
-    the stack; the other one leaves them out (math_finite.asm)."""
+    """Compare results and errors at both entries. Skip NaNs at the register entry. Compare arguments in reports only at the stack entry.
+    The dispatchers in math_finite.asm can omit them for register calls."""
     r = generator(name)
     exact = o.use_host_coprocessor(0x322b00, 0x373c00)
     seen = o.watch(0x322b00, 0x373c00)
@@ -210,7 +210,7 @@ def fragments(o, c):
 
 
 def whole_numbers(o, c):
-    """The conversion to a whole number, for numbers of 80 bits: first the last ones below 2^62, 2^63 and 2^64 and these themselves, then others."""
+    """The conversion to a whole number, for numbers of 80 bits: first values near powers of two, from 2^61 up to just below 2^64, with both signs."""
     r = generator('ftol2')
     f = c.function('ftol2_of', c_int64, ctypes.c_uint64, ctypes.c_uint)
     ends = [struct.pack('<QH', mantissa, 16383 + exponent | sign << 15) for exponent in (61, 62, 63) for sign in (0, 1)

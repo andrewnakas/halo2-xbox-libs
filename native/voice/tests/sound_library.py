@@ -70,12 +70,18 @@ class SoundLibrary:
     def sound_create_stream(self, description, out):
         """Makes a stream, which plays as soon as it has a packet."""
         flags, count, wave_format, callback, context, mixbins = self.memory.record_words(description, 's_stream_description', 6)
-        if not self.has_room():
-            return OUT_OF_MEMORY
+        # A stream takes two packets of mono PCM. At 8 kHz, 16 bits per sample take 16000 bytes per second.
+        pcm = struct.pack('<HHIIHHH', 1, 1, 8000, 16000, 2, 16, 0)
+        if count != 2 or self.console.side.read(wave_format, len(pcm)) != pcm:
+            raise ValueError('wrong packet capacity or voice stream format')
         if not self.table:
             self.table = self.console.place([self.console.side.callback(FIRST_METHOD + i) for i in range(len(STREAM_METHODS))])
             self.memory.holds_address(self.table)
-        stream = Stream(self.new_block(0x10, struct.pack('<4I', self.table, 0, 0, 0)), callback, context, count)
+        # new_block checks the allocation budget. A failed allocation leaves no stream to release.
+        record = self.new_block(0x10, struct.pack('<4I', self.table, 0, 0, 0))
+        if not record:
+            return OUT_OF_MEMORY
+        stream = Stream(record, callback, context, count)
         stream.bins = self.bins_at(mixbins)
         self.streams[stream.record] = stream
         self.memory.write(out, struct.pack('<I', stream.record))
@@ -115,6 +121,9 @@ class SoundLibrary:
             self.memory.write(arguments[0], struct.pack('<I', TAKES_PACKETS * (len(stream.packets) < stream.places) | PLAYING * bool(stream.packets)))
         elif name == 'add_packet':
             data, size, completed, status, context, _ = self.memory.record_words(arguments[0], 's_media_packet', 6)
+            # Each 20 ms packet holds 160 samples.
+            if size != 320 or len(stream.packets) >= stream.places:
+                raise ValueError('wrong voice packet size or no free slot')
             stream.packets.append((data, size, completed, status, context))
         return 0
 

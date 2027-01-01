@@ -235,7 +235,7 @@ def exactly_what_is_ready(g):
 
 @run
 def heap_of_the_kernel(g):
-    """The same with the usual source of memory, which asks the kernel."""
+    """A random row with the usual source of memory, which asks the kernel."""
     random_row(g, 4, usual=True)
 
 

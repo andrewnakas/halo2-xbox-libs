@@ -1,4 +1,4 @@
-"""Plug gamepads, memory units and headsets into a simulated USB controller and take them out. Files ending in _runs test one kind of device.
+"""Plug gamepads, memory units and headsets into a simulated USB controller and take them out. The _runs files cover devices and host requests.
 Here the devices share the controller. With 64 bits, as_seen_from_outside in usb_console.py filters both logs before comparison."""
 import random
 

@@ -1,9 +1,10 @@
-// Plays a small made-up tune through the sound library and writes it as a WAV file to the standard output:
+// Plays a tune through the sound library and writes a WAV file to standard output. Set RETAIL_XBE to your default.xbe first.
+// For two tones without the game see docs/examples/tune.cpp and the commands in docs/NATIVE.md.
 //
 //   build/native/x86-32-clang/tune > build/tune.wav
 //
-// Begin with main. The program does what a game does, in this order: it makes the device, gives samples to buffers and streams, starts them, and
-// calls DirectSoundDoWork again and again. Below the library the made-up console of the folder console/ stands in for the real one; play_for shows what a
+// Begin with main. The program does what a game does, in this order: it makes the device, starts the hum, then plays notes and feeds the stream
+// while calling DirectSoundDoWork. Below the library the made-up console of the folder console/ stands in for the real one; play_for shows what a
 // port has to do there: the clock goes on, the chip plays another 32 samples, and somebody takes them away.
 //
 // Three sounds take part: a plucked string for the melody, which is a buffer that plays once for each note; two soft voices, a stream that gets its
@@ -26,7 +27,7 @@ static short *g_string, *g_hum, *g_soft;          // the samples
 
 // ---- the output
 
-static uint32_t g_taken;                          // frames of the chip that were written: those with the numbers 1 to g_taken
+static uint32_t g_taken;                          // last frame accounted for, including those skipped at startup
 
 // Lets time pass. The kernel calls the library's interrupts and timers meanwhile, and the chip mixes a frame of 32 samples every 2/3 millisecond.
 static void play_for(uint32_t milliseconds)
@@ -56,7 +57,7 @@ static void put_head(uint32_t milliseconds)
 
 static short *room_for(uint32_t samples) { return (short *)ExAllocatePoolWithTag(samples * sizeof(short), k_program_tag); }
 
-// A plucked string after Karplus and Strong: noise goes round in a circle, and each time every sample becomes the mean of two neighbors.
+// A plucked string after Karplus and Strong: noise goes round in a circle, and each new sample is a slightly reduced mean of two neighbors.
 static void make_string()
 {
 	uint32_t noise = 1, i;
@@ -88,7 +89,7 @@ static void make_hum()
 		g_hum[i] = (short)(triangle(i, 128, 6000) + triangle(i, 64, 3000));
 }
 
-// The next samples of the soft voices: the left one is as low as the string, the right one a fifth higher.
+// The next samples of the soft voices: the left period is twice the string period, the right pitch about a fifth above the left.
 static void make_soft(uint32_t packet)
 {
 	uint32_t i;

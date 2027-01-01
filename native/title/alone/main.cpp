@@ -3,7 +3,7 @@
 //
 //   python native/build.py title --own=native/title/alone/main.cpp
 //
-// The clock is all that is real here. Nobody lends the console an address, so the title draws its 600 pictures alone and ends after ten seconds.
+// The clock is all that is real here. Nobody lends the console an address, so the title draws its 600 pictures alone and ends after about ten seconds.
 #include "console.h"
 #include <stdio.h>
 #include "values.h"

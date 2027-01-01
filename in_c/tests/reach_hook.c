@@ -1,5 +1,5 @@
-// Marks each address at which the original begins a piece of code without jumps, and so each function that is called: Reach in original.py. In Python this
-// would take a hundred times as long.
+// Marks the start of each block that runs in the range set by Reach in original.py.
+// Skip functions that the test replaces.
 #include <stdint.h>
 
 // Both have a byte for each address from 0 on. left_out: not 0 where the test stands in for a function of the original, which does not run then.

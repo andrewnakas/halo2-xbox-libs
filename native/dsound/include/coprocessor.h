@@ -4,7 +4,7 @@
 
 typedef __typeof__(0.0L) coprocessor_number;      // a long double: port.h gives `long` another meaning where it has 64 bits
 
-// Rounds to the nearest whole number, and to the even one of two that are equally near: fistp, and frndint.
+// Rounds with the current mode. In round-to-nearest mode, ties go to even.
 static inline long round_to_long(coprocessor_number value) { return (long)rintl(value); }
 
 // Cuts the fraction off. A number that is too large for the result, or none, gives 0x80000000: cvttss2si.

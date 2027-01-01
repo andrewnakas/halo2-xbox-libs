@@ -53,10 +53,10 @@ def title(t):
             raise Failed(f'{console} has drawn {count} pictures')
 
 
-def alone(processor='x86-32'):
-    """Builds the title with the main program of native/title/alone, and runs it: ten seconds long, for that one looks at a real clock. Returns whether it is
-    good, and what it has said."""
-    program = build.build('title', processor, own_files=[os.path.join(build.HERE, 'title', 'alone', 'main.cpp')])
+def alone(processor='x86-32', compiler='clang'):
+    """Builds the title with the main program of native/title/alone, and runs it: about ten seconds long, for that one looks at a real clock.
+    Returns whether it is good, and what it has said."""
+    program = build.build('title', processor, compiler, own_files=[os.path.join(build.HERE, 'title', 'alone', 'main.cpp')])
     done = subprocess.run([*build.PROCESSORS[processor][2], program], capture_output=True, text=True, timeout=60)
     return done.returncode == 0 and done.stdout.endswith('the program has ended\n'), done.stdout
 
@@ -73,8 +73,13 @@ class TitleTests(Consoles):
         return [(*entry[:3], sound_without_addresses(entry[3])) if entry[2] == 'S' else entry for entry in log]
 
     def run(self, pool, parts, programs, has_original=True):
-        processors = {name: processor for name in programs if (processor := name.removesuffix('-clang')) in build.PROCESSORS}
-        endings = {name: pool.submit(alone, processor) for name, processor in processors.items()} if 'alone' in parts else {}
+        endings = {}
+        if 'alone' in parts:
+            for name in programs:
+                compiler = 'gcc' if name.endswith('-gcc') else 'clang'
+                processor = name.removesuffix('-' + compiler)
+                if processor in build.PROCESSORS:
+                    endings[name] = pool.submit(alone, processor, compiler)
         yield from super().run(pool, [part for part in parts if part != 'alone'], programs, has_original)
         if endings:
             said = {name: ending.result() for name, ending in endings.items()}

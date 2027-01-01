@@ -284,7 +284,7 @@ extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_
 	return FALSE;
 }
 
-// Deletes a file. Returns FALSE on failure.
+// Marks a file for deletion and closes its handle, returning FALSE if the path names a directory or the operation fails.
 // @retail 0x2d6b6b
 BOOL WINAPI DeleteFileA(const char *path)
 {

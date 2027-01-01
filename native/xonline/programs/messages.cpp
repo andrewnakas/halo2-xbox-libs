@@ -1,6 +1,6 @@
 // The programs about messages between players. The first one lists those that wait, writes one with a text, a file and some values, and sends it to two
-// players, one of whom is the player itself. So the message comes back like any other: a notice tells of it, its details are read, and the file is
-// fetched. At the end the player deletes a message. The second one sends messages with a greeting that was spoken. Begin with messages.
+// players, one of whom is the player itself. So the message comes back like any other: a notice tells of it, its details are read, and the file is fetched.
+// The player asks to delete the last message twice and message 1 once. The second one sends messages with a greeting that was spoken. Begin with messages.
 #include "made_up_service.h"
 
 static const dword k_services[] = { k_service_messages, k_service_storage };
@@ -172,8 +172,8 @@ static void finish_with_a_greeting(const char *what, HRESULT started, s_draft *d
 	note("XOnlineMessageDestroy: %x", XOnlineMessageDestroy(draft));
 }
 
-// spoken_messages: the player sends such a message to itself and hears it. Then the same goes along when the player asks somebody to become a friend, and
-// invites two others. The two files are stored before the request itself goes out.
+// spoken_messages: the player sends itself a message and checks the downloaded greeting. Then the same goes along when the player asks somebody
+// to become a friend, and invites two others. The two files are stored before the request itself goes out.
 void spoken_messages()
 {
 	const qword k_session = 0x1122334455667788LL;
@@ -208,7 +208,7 @@ void spoken_messages()
 		draft = with_a_greeting(k_message_game_invite);
 		result = XOnlineGameInviteSend(0, 2, both, k_session, 0, draft, g_logon_event, &task);
 		finish_with_a_greeting("XOnlineGameInviteSend", result, draft, task);
-		draft = with_a_greeting(k_message_friend_request);       // and one that the player takes back at once
+		draft = with_a_greeting(k_message_friend_request);       // the player closes this request at once
 		note("XOnlineFriendsRequestEx: %x", XOnlineFriendsRequestEx(0, user(k_dora), draft, g_logon_event, &task));
 		close_request(&task);
 		note("XOnlineMessageDestroy: %x", XOnlineMessageDestroy(draft));

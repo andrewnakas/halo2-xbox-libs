@@ -49,7 +49,7 @@
 	extern _scale_floats:near
 	extern _fft_recombine_real:near
 	extern _fft_recombine_real_to:near	; void (const float *from, float *to, int count, int direction, const float *factors)
-	extern _g_short_forward_scaled:dword	; for n = 1, 2, 4, 8: the transforms that are written out (fft_short.asm), with a factor
+	extern _g_short_forward_scaled:dword	; for n = 1, 2, 4, 8, with a factor (n = 1 here, the others in fft_short.asm)
 	extern _g_short_forward:dword	; without
 	extern _g_short_inverse_scaled:dword	; the same back
 	extern _g_short_inverse:dword

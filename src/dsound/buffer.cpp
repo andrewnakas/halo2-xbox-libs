@@ -62,9 +62,9 @@ dword __stdcall c_buffer::release()
 	return c_voice::release();
 }
 
-// Stops the buffer and gives it other samples, `size` bytes; with a size of 0 it has none. If `data` is not null the samples are the
-// title's, which must keep the memory as long as the buffer uses it; else the buffer allocates the memory itself. Does nothing if
-// both are as before. Fails if there is no memory, or if too few processor voices or pages are free.
+// Stops to replace samples if the pointer or size differs from the stored values. The caller keeps supplied storage alive. A null
+// pointer and nonzero size request fresh storage even for the same size. Zero size removes the samples. Fails if memory, voices or
+// pages run short.
 // @retail 0x37c937
 HRESULT __stdcall c_buffer::set_data(void *data, dword size)
 {
@@ -106,8 +106,8 @@ HRESULT __stdcall c_buffer::stop()
 	return hardware->stop(0);
 }
 
-// Stops at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time in units
-// of 100 ns; a negative one counts from now. Can fail only if it is to stop at once and to leave its loop first; then it plays on.
+// Schedules a stop in 100 ns units, relative to now for negative times and immediate for zero or past times. Returns E_FAIL after
+// shutdown. If an immediate stop cannot leave the loop, playback continues.
 // @retail 0x37a87f
 HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
 {
@@ -129,7 +129,7 @@ HRESULT __stdcall c_buffer::pause(dword mode)
 	return hardware->pause(mode);
 }
 
-// Gets what the buffer does at the moment, as k_buffer_ bits.
+// Reports playback, pause and loop flags, counting a buffer still stopping as playing.
 // @retail 0x37a929
 HRESULT __stdcall c_buffer::get_status(dword *status)
 {
@@ -268,9 +268,9 @@ HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 	return c_voice::get_levels(levels);
 }
 
-// Sets where the buffer is, in units of the title's space. This function and those below need a buffer with k_voice_3d. With
-// k_ds3d_deferred in `deferred` the change is only marked: it takes effect with c_device::commit_deferred_settings, with the next
-// change by one of these functions without that flag, or when the buffer starts.
+// Sets the position of a buffer with k_voice_3d in game units. A
+// deferred position takes effect on a commit, an immediate update
+// or playback. A stopped buffer keeps the change until it starts.
 // @retail 0x37c3bf
 HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword deferred)
 {
@@ -330,7 +330,7 @@ HRESULT __stdcall c_buffer::set_rolloff_factor(float factor, dword deferred)
 	return c_voice::set_rolloff_factor(factor, deferred);
 }
 
-// Sets how the buffer takes part in the listener's reverb.
+// Sets direct and reflected levels, obstruction and occlusion for a 3-D buffer, optionally deferring the update.
 // @retail 0x37c4d2
 HRESULT __stdcall c_buffer::set_reverb(const s_voice_reverb_values *reverb, dword deferred)
 {

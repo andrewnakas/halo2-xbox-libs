@@ -14,7 +14,7 @@ extern "C"
 // s_team.flags, s_team_member.flags
 #define k_team_recruits 1                       // a recruiting message of this team or member is here
 #define k_team_invites 2                        // a game invitation of it is here
-#define k_team_member_4 4                       // The game treats this bit like k_team_recruits.
+#define k_team_member_4 4                       // The game reads this as an outgoing clan invitation and k_team_recruits as an incoming one.
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads
@@ -256,14 +256,14 @@ HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_
 	return result;
 }
 
-// Copies one team of a list (public entry).
+// Copies a team's details or returns E_FAIL if its ID is absent from the index built by XOnlineTeamEnumerateGetResults.
 // @retail 0x3afc50
 extern "C" HRESULT __stdcall XOnlineTeamGetDetails(s_team_list *list, s_user_id id, s_team *team)
 {
 	return g_online_client->teams_get_details(list, id, team);
 }
 
-// Copies one member of a list (public entry).
+// Copies a member's details or returns E_FAIL if the member is missing from the index built by the enumeration results call.
 // @retail 0x3afca3
 extern "C" HRESULT __stdcall XOnlineTeamMemberGetDetails(s_member_list *list, s_user_id id, s_team_member *member)
 {

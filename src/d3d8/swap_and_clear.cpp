@@ -29,7 +29,7 @@ void __stdcall d3d_set_picture_states();                                        
 void __stdcall d3d_film_before_swap();                                                          // film.cpp
 void __stdcall d3d_film_after_swap();                                                           // film.cpp
 
-// Saves the states that d3d_set_picture_states changes.
+// Saves shaders and render and texture states for a picture copy, saving pixel shader states only if a pixel shader is bound.
 // @retail 0x3f90f0
 void __stdcall d3d_save_states(s_saved_state *saved)
 {
@@ -142,7 +142,7 @@ void __stdcall d3d_save_targets(s_device *device)
 	device->saved_viewport = *(const s_viewport *)&device->viewport_x;
 }
 
-// Restores what d3d_save_targets has saved, and gives the references back.
+// Restores the saved color and depth targets, viewport and textures and releases the temporary references.
 // @retail 0x3f9580
 void __stdcall d3d_restore_targets(s_device *device)
 {
@@ -429,7 +429,7 @@ dword __stdcall D3DDevice_Swap(dword flags)
 	}
 	if (flags & k_swap_finish)
 	{
-		g_changes |= k_changed_lights | k_changed_lighting;      // the lights are sent again for each picture; the reason is not known
+		g_changes |= k_changed_lights | k_changed_lighting;      // mark lighting for the next draw
 		if (device->tool_command != 0 || device->tool_state != 0)
 			d3d_film_after_swap();
 	}
@@ -574,8 +574,8 @@ __forceinline void clear_rectangle(s_device *device, long &x, long &y, long &end
 	device->put = push + 7;
 }
 
-// Clears the target, depth and stencil in the given rectangles, or with `count` 0 in the whole viewport. The rectangles are cut to the viewport. What
-// the k_clear_ bits do not name stays. `z` goes from 0 to 1, `stencil` from 0 to 255, which is not checked.
+// Clears the selected color, depth and stencil values in rectangles clipped to the viewport or in the whole viewport for count
+// zero. A depth-only or stencil-only clear without a depth buffer leaves a swizzled target in linear mode.
 // @retail 0x3f9fc0
 void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil)
 {
@@ -658,9 +658,9 @@ enum e_definition
 };
 #define k_option_fits_programs 0x100     // the title wants the texture programs fitted to the textures
 
-// Sets the pixel shader, null = the texture stage states make the combiners' program. The definition goes to the chip at once, but for the texture
-// programs, which are sent before the next draw. The definition is also copied to the render states, unless the device is one without copies. The
-// record itself is not copied: it must stay in memory as long as it is set.
+// Sets the pixel shader. With null the texture stage states supply the combiners. The chip gets the texture programs before the next draw
+// and the other settings now, except that two zero final combiner words are skipped. A device that keeps copies also saves the shader states.
+// The shader record itself must stay in memory as long as it is set.
 // @retail 0x3fa3d0
 void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader)
 {

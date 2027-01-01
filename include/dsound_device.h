@@ -13,8 +13,8 @@ class c_device;
 class c_voice : public c_object                // 0x1c bytes
 {
 public:
-	class c_device *device;       // 0x8
-	c_hardware_voice *voice;      // 0xc
+	class c_device *device;       // 0x8: held until the voice is destroyed
+	c_hardware_voice *voice;      // 0xc: attach takes separate references to the hardware and settings of the buffer or stream
 	c_voice_settings *settings;   // 0x10
 	s_list entry;                 // 0x14, among the voices of the device that are placed in space
 
@@ -191,7 +191,7 @@ struct s_device_caps              // IDirectSound_GetCaps
 	dword free_voices;            // free processor voices that cannot be placed in space
 	dword free_3d_voices;         // and free ones that can
 	dword free_pages;             // of 4,096 bytes: memory that the voices could still read
-	dword memory;                 // bytes that the library has taken
+	dword memory;                 // bytes that the library has taken from the pool and contiguous memory
 };
 CHECK_SIZE(s_device_caps, 0x10);
 
@@ -211,7 +211,7 @@ public:
 	c_processor *processor;       // 0xc
 	s_list voices;                // 0x10, the voices that are placed in space
 	s_buffer *silence[k_silence_buffers];   // 0x18, they keep all mix bins but _mixbin_mixing running
-	void *silence_data;           // 0x28
+	void *silence_data;           // 0x28: one block of zeros shared by all the silence buffers
 
 	c_device();
 	virtual ~c_device();

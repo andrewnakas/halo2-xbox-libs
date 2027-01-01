@@ -2,8 +2,8 @@
 // begins. An address inside a page has to be searched: first the page of the top cache, which begins at a multiple of its size,
 // then the smaller page that was made of its allocation, and so on. So that this is not done each time, a second table
 // remembers the recent addresses, cut down to the smallest page size, with their pages. It is used after recent_threshold
-// searches, whatever their addresses (calls of find_recent), and then the beginnings of the allocations of each new page are entered as well. An
-// entry has room for one address: a new one takes the place of an old one. Begin with find_allocation and delete_allocation.
+// calls of find_recent. New pages then add addresses at regular intervals, see recent_step. An entry has room for one address.
+// A new one takes the place of an old one. Begin with find_allocation and delete_allocation.
 // @flags /O2 /GX
 #include "other_lib.h"
 
@@ -79,10 +79,9 @@ __forceinline bool c_find::find_recent(void *address, c_page **page)
 	return false;
 }
 
-// Takes a page out of the page table, and the beginnings of its allocations out of the recent addresses. As in the original an address
-// further on in an allocation, in another of the smallest pages than its beginning, stays in the table of recent addresses if somebody has
-// looked it up: who asks for it later gets the header of the page that has gone, which can stand for another page by then. If the table of
-// recent addresses is not in use at the moment (reset_recent), all of them stay.
+// Takes a page out of the page table and clears matching recent entries at the same intervals as insert_page. As in the original,
+// a lookup can put another address between those steps. Its entry can still point to the old header when that header stands for
+// another page. If the table of recent addresses is not in use at the moment (reset_recent), all of them stay.
 // @retail 0x32cff0
 void c_find::delete_page(c_page *page)
 {
@@ -94,7 +93,7 @@ void c_find::delete_page(c_page *page)
 		page->shared_link.remove(get_list(address));
 	if (recent_calls >= recent_threshold)
 	{
-		// all smallest pages in which an allocation of this page begins
+		// the same offsets as in insert_page
 		c_cache *cache = page->cache;
 		long step = recent_step(cache);
 		for (long offset = 0; offset < cache->page_size; offset += step)
@@ -198,7 +197,7 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 				if (result)
 				{
 					copy_result(&allocation, allocated, address, size);
-					if (remember)           // only the next step can use it, and only if it begins in the same smallest page
+					if (remember)           // remember the starting page only if both addresses round down to the same smallest page
 						remember = smallest_page_of(start) == smallest_page_of(allocation.address);
 				}
 			}
@@ -208,8 +207,8 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 	}
 	else
 	{
-		// The first one of all: the step begins at the top cache, without a page. As in the original the method is called on a null pointer;
-		// that does no harm, because it does not use `this`.
+		// The first step begins at the top cache, without a page. As in the original the method is called on a null pointer.
+		// Its body uses only the arguments.
 		page = 0;
 		remember = false;
 		allocation.address = 0;
@@ -270,8 +269,8 @@ bool c_find::delete_allocation(void *address, c_cache *start_cache)
 }
 
 // Finds the page of an address. *size gets the length of the allocations there, and `allocation`, if it is given, everything
-// about this one. False if there is no page. If the address is among the recent ones, the page that is remembered is taken without a look
-// at the page table; delete_page says when that one can be gone.
+// about this one. False if there is no page. A recent hit skips the search from the top. With `allocation` the search can still
+// follow a split into a smaller page. See delete_page for when a remembered page can be gone.
 // @retail 0x32d870
 bool c_find::find_allocation(void *address, s_allocation *allocation, c_cache *top_cache, long *size)
 {
@@ -418,7 +417,7 @@ void c_find::insert_page(c_page *page)
 		page->shared_link.insert_first(get_list(address));
 	if (recent_calls >= recent_threshold)
 	{
-		// all smallest pages in which an allocation of this page begins
+		// one step per allocation size or smallest page, whichever is larger
 		c_cache *cache = page->cache;
 		long step = recent_step(cache);
 		for (long offset = 0; offset < cache->page_size; offset += step)

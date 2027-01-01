@@ -150,7 +150,7 @@ extern "C" double __cdecl _decomp(double x, int *exponent_out)
 	return fraction;
 }
 
-// Returns the class of a number (_FPCLASS_.. of float.h).
+// Classifies a double by sign and kind, distinguishing zeros, denormals, normals, infinities and quiet or signaling NaNs.
 // @retail 0x372f59
 extern "C" int __cdecl _fpclass(double x)
 {

@@ -1,5 +1,5 @@
-// A file, or a section of the executable, from which the sound library can load effects (XAudioDownloadEffectsImage). These are functions of src/xapilib:
-// whatever name the library asks for, it gets the one file that there is.
+// Give XAudioDownloadEffectsImage one simulated file. Every path and executable section refers to the same bytes.
+// g_system.file_trouble selects the error to report when the library opens, measures or reads the file.
 #include "system.h"
 #include "win32_values.h"
 #include "win32_functions.h"
@@ -10,8 +10,8 @@
 
 static HANDLE const k_file_handle = (HANDLE)1;
 
-// Notes the error if there is this trouble with the file. Returns whether there is.
-static bool has(uint32_t trouble, dword error)
+// Set the Win32 error and return true when the test requested this failure.
+static bool file_error(uint32_t trouble, dword error)
 {
 	if (g_system.file_trouble == trouble)
 		SetLastError(error);
@@ -20,12 +20,12 @@ static bool has(uint32_t trouble, dword error)
 
 static HANDLE open_file()
 {
-	return has(_file_is_missing, ERROR_FILE_NOT_FOUND) ? INVALID_HANDLE_VALUE : k_file_handle;
+	return file_error(_file_is_missing, ERROR_FILE_NOT_FOUND) ? INVALID_HANDLE_VALUE : k_file_handle;
 }
 
 static dword size_of_file()
 {
-	return has(_file_is_empty, ERROR_HANDLE_EOF) ? 0 : g_system.file_size;
+	return file_error(_file_is_empty, ERROR_HANDLE_EOF) ? 0 : g_system.file_size;
 }
 
 extern "C"
@@ -35,7 +35,7 @@ extern "C"
 
 	int __stdcall ReadFile(HANDLE, void *to, dword size, dword *read, s_overlapped *)
 	{
-		if (has(_file_cannot_be_read, ERROR_READ_FAULT))
+		if (file_error(_file_cannot_be_read, ERROR_READ_FAULT))
 			return 0;
 		*read = MIN(size, g_system.file_size);
 		memcpy(to, g_system.file, *read);
@@ -45,6 +45,6 @@ extern "C"
 	int __stdcall CloseHandle(HANDLE) { return 1; }
 	HANDLE __stdcall XGetSectionHandleA(const char *) { return open_file(); }
 	dword __stdcall XGetSectionSize(HANDLE) { return size_of_file(); }
-	const void *__stdcall XLoadSectionByHandle(HANDLE) { return has(_file_cannot_be_read, ERROR_READ_FAULT) ? 0 : g_system.file; }
+	const void *__stdcall XLoadSectionByHandle(HANDLE) { return file_error(_file_cannot_be_read, ERROR_READ_FAULT) ? 0 : g_system.file; }
 	long __stdcall XFreeSectionByHandle(HANDLE) { return 1; }
 }

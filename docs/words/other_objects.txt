@@ -26,8 +26,8 @@
 32ee60 c_system_limits::~c_system_limits | Decrements the number of users of the system limits.
 32ee70 c_list::c_list | Starts a list with both links null.
 32efa0 c_list::~c_list | Clears both links without freeing any entries.
-32f010 c_find_link::c_find_link | Constructs the links that connect a page to its lists.
-32f070 c_find_link::~c_find_link | Runs the destructors of the page links.
+32f010 c_find_link::c_find_link | Starts a page with empty links for its bucket, header group and local page table.
+32f070 c_find_link::~c_find_link | Clears a page's local table, header group and bucket links without removing it from their lists.
 32f0d0 c_page::c_page | Sets the page address, size and owner and marks all allocations free.
 32f6e0 c_page::~c_page | Increments the page version so that a saved reference can be recognized as old.
 32f740 c_connections::c_connections | Starts a bucket without a heap, parent or page tables.

@@ -102,21 +102,21 @@ long __fastcall ohci_set_endpoint_state(s_host *, s_request *request)
 	return 0;
 }
 
-// Takes a request out of the control queue.
+
 // @retail 0x40d912
 void __fastcall ohci_unlink_control_request(s_host *host, s_request *request)
 {
 	host->control_queue.unlink(request);
 }
 
-// Takes a request out of the bulk queue.
+
 // @retail 0x40d94b
 void __fastcall ohci_unlink_bulk_request(s_host *host, s_request *request)
 {
 	host->bulk_queue.unlink(request);
 }
 
-// Takes a request out of the queue of an interrupt endpoint.
+
 // @retail 0x40d984
 void __fastcall ohci_unlink_interrupt_request(s_endpoint *endpoint, s_request *request)
 {
@@ -196,7 +196,7 @@ void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint)
 // Cancels a transfer. If it still waits in a queue, this finishes it with k_usb_canceled and returns 0. If the controller has it
 // already, this returns k_usb_canceling; ohci_finish_canceled finishes the transfer after the frame, unless it ends by itself
 // before that. The result is k_usb_canceling, too, if the transfer is being canceled already or its endpoint is being closed,
-// and k_usb_failed for an endpoint of a type that has no queue.
+// and k_usb_failed for a queued request on an endpoint other than control, bulk or interrupt.
 // @retail 0x40daa1
 long __stdcall ohci_cancel_request(s_host *host, s_request *request)
 {

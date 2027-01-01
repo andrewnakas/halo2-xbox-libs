@@ -1,7 +1,7 @@
 // Heap library: the caches. A cache is a bucket with two stacks in front of it, `ready` with allocations that can be handed out
-// and `deleted` with those that still have to go back to their pages. With the stacks most calls need no page at all. The first
-// allocation makes them; if stack_size is 0 or 1 there are none, and each call goes to the bucket. In the game's heap it is 0 for all
-// caches. Begin with new_allocation and delete_allocation.
+// and `deleted` with those that can go back to their pages or, with reuse_deleted, straight to a caller. With the stacks most
+// calls need no page at all. The first allocation tries to make the stacks if stack_size exceeds 1. The game uses no stacks.
+// Begin with new_allocation and delete_allocation.
 // @flags /O2 /GX /arch:SSE
 #include "other_lib.h"
 
@@ -33,8 +33,8 @@ c_cache::c_cache(long allocation, long size, long chunk, long page, bool reuse, 
 // Gets the memory of the two stacks. Without it the cache works as if it had none, and the next allocation tries again. But in a
 // heap with locks c_new_pages::new_permanent keeps its lock when it fails, so the next request to it waits forever, which can be
 // one for this same allocation. As in the original stack_size is a short, although the constructor takes sizes up to 0x1fffe:
-// one from 0x8000 on loses its upper bits, so that the stacks get fewer places than were asked for, or are never made; the
-// caches of the game's heap have no stacks.
+// sizes from 0x8000 through 0xffff become negative. Larger sizes lose the high bit. Only values stored as 2 or more can
+// give the cache stacks. The caches of the game's heap have no stacks.
 // @retail 0x32e0f0
 void c_cache::create_stacks()
 {
@@ -74,12 +74,10 @@ void *c_cache::new_data_page()
 	return new_past_stacks(this, true, k_usual_page);
 }
 
-// Takes an allocation back. Without stacks it goes to its page, and the result is false if the page does not take it. With
-// stacks it only waits in one of them, and the result is true even if the page will not take it later. With reuse_deleted, an
-// allocation that is not above the first page with room goes on the ready stack, if that is not full, and so does any if no page
-// has room: low addresses are used first, so that the higher pages become empty. All others go on the deleted stack. When that is
-// full they all go back to their pages, and the result is false if one of them could not. `version` is that of the page when it
-// was found.
+// Returns a block to its page or caches it. Without stacks the page checks the version and can reject the block.
+// With stacks a block can be accepted before that check. It goes directly on the ready stack only with reuse_deleted, room on the
+// stack and an address strictly below first_page_last_byte. Other blocks go on the deleted stack, where they too may be reused.
+// When that stack fills, all go back to their pages and a single rejection makes this call return false.
 // @retail 0x32e1f0
 bool c_cache::delete_allocation(void *address, c_page *page, long version)
 {
@@ -142,10 +140,10 @@ c_page *c_cache::find_page(void *address, c_find *find)
 	return find->find_page((void *)((size_t)address & mask), parent);
 }
 
-// Makes up to `requested` allocations. *actual gets how many there are. False if there is not even one. They all come from the
-// ready stack if it has enough; if it has not, reuse_deleted lets the deleted ones move there first. Otherwise they all come
-// from the pages, and if the ready stack is at most half full it gets another batch. A cache that has not made its stacks yet makes them
-// here and leaves them empty.
+// Fills up to requested slots and stores the count in *actual. A partial batch succeeds. If the ready stack can cover
+// the request, including any reusable deleted blocks, it supplies the whole batch. Otherwise the pages supply the batch
+// and refill a ready stack that is at most half full. With no active stacks this call takes the batch from pages and
+// tries to create empty stacks only if stack_size exceeds one.
 // @retail 0x32e360
 bool c_cache::multiple_new(long *actual, void **addresses, long requested)
 {
@@ -219,11 +217,11 @@ void *c_cache::new_allocation()
 		result = new_from_page(false, k_usual_page);
 	}
 	release();
-	prefetch(result, k_cache_line);         // the caller is going to use it
+	prefetch(result, k_cache_line);
 	return result;
 }
 
-// Makes an allocation past the stacks. The parameters and the result are those of c_bucket::new_from_page.
+// Allocates directly from a matching page under the cache lock, bypassing both stacks. Returns null on failure.
 // @retail 0x32e630
 void *c_cache::new_from_bucket(bool split, long size)
 {

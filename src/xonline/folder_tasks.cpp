@@ -138,7 +138,7 @@ HRESULT c_client::folder_make_step(s_folder_task *task)
 				result = path_cut_last(task->path, &task->position);
 				goto done;
 			}
-			if (strlen(task->path) != 2 || task->path[1] != ':')     // a drive alone counts as there
+			if (strlen(task->path) != 2 || task->path[1] != ':')     // accept a drive alone for errors other than a missing path or file
 			{
 				result = HRESULT_FROM_WIN32(error);
 				goto done;
@@ -346,7 +346,7 @@ out:
 }
 
 // Finds the next file or folder, or goes on with the task that the caller has given for them: one step finds, the next ones run the task until
-// it ends. When nothing more is found the last task runs. The name that was found is in task->path, in place of the pattern. Returns 0
+// it ends. When nothing more is found the last task runs if supplied. The name that was found is in task->path, in place of the pattern. Returns 0
 // while it goes on, then k_online_done, or an error, also one of the other tasks. If the task for a file ends with another success than
 // k_online_done, that is returned once, too, and the search goes on with the next call.
 // @retail 0x3c904d
@@ -431,7 +431,7 @@ void c_client::folder_task_stop_search(s_folder_task *task)
 	}
 }
 
-// Does the next step: make, delete or find (run function of the task). Sets the event each time, so that the next step follows at once.
+// Does the next step to make, delete or find (run function of the task). Sets the event each time if supplied.
 // @retail 0x3c9186
 HRESULT c_client::folder_task_run(s_folder_task *task)
 {
@@ -652,8 +652,8 @@ HRESULT c_client::folder_walk_end(s_walk_task *task)
 	return 0;
 }
 
-// Does the next step (run function of the task). Returns 0 while it goes on, then k_online_done, or an error. Sets the event each time, so that
-// the next step follows at once.
+// Does the next step (run function of the task). Returns 0 while it goes on, then k_online_done, or an error. Sets the event each time
+// if supplied, so that the next step follows at once.
 // @retail 0x3c9583
 HRESULT c_client::folder_walk_run(s_walk_task *task)
 {

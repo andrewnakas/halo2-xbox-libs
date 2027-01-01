@@ -208,7 +208,7 @@ static int control_packet(s_usb_gamepad *gamepad, s_usb_device *device, uint32_t
 }
 
 // The gamepad gets a packet of `size` bytes, or is asked for one. direction: 0 an order, 1 data for the device, 2 data for the console. Returns how many bytes
-// have moved, or k_usb_silence if neither the hub nor the gamepad behind it has this address.
+// have moved, k_usb_not_ready, k_usb_halt or k_usb_silence.
 int usb_gamepad_packet(s_usb_gamepad *gamepad, uint32_t address, uint32_t endpoint, uint32_t direction, uint32_t mark, uint8_t *data, uint32_t size)
 {
 	s_usb_device *device = &gamepad->hub;

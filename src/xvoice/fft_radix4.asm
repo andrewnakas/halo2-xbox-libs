@@ -343,7 +343,7 @@ _TEXT	segment para public 'CODE'
 	cfft_ordered _fft_radix4_forward_to
 
 	align 16
-; Transforms a vector forward, in place.
+; Computes an unscaled forward FFT of complex pairs in place from bit-reversed input.
 ; @asm 0x360710
 	cfft_in_place _fft_radix4_forward
 
@@ -354,7 +354,7 @@ _TEXT	segment para public 'CODE'
 	cfft_ordered _fft_radix4_inverse_to
 
 	align 16
-; Transforms a vector back, in place.
+; Computes an unscaled inverse FFT of complex pairs in place from bit-reversed input.
 ; @asm 0x361e30
 	cfft_in_place _fft_radix4_inverse
 

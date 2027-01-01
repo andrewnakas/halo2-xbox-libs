@@ -1,5 +1,5 @@
 // Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request. When it is the turn of one, the
-// kernel calls memory_unit_start_request, which hands it to memory_unit_control or memory_unit_read_write.
+// kernel calls memory_unit_start_request. It dispatches reads, writes and device controls. Internal controls have no case here.
 // A memory unit can write only whole erase blocks. So a write is cut up: the whole blocks in it are written first, then the part
 // of a block at each end. For such a part the rest of its block is read into the shared block, g_unit_globals.block, and then the
 // block is written as a whole. memory_unit_begin_partial_write starts one of these two:
@@ -192,8 +192,8 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 }
 
 // Tells the memory unit to check a range of its blocks by itself; no data is moved. The disk request has a pointer to the range,
-// an s_verify. As in the original the time for the answer is reckoned in whole 64 KB: for a smaller range it is 0, so that the
-// timer has run out before the memory unit can answer. From 41 MB on the time begins at 0 again, because only 16 bits of it are kept.
+// an s_verify. As in the original each whole 64 KiB allows one second for the answer. Below 64 KiB the timer is due at once.
+// Only 16 bits of the count of 10 ms units are kept. At 41 MiB the timeout wraps to 640 ms.
 // @retail 0x40b969
 void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
@@ -215,7 +215,7 @@ void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// Completes a read. If a sector begins with k_corrupt_mark, its data was lost in an earlier write: the mark is overwritten with
+// Completes a read. A sector beginning with k_corrupt_mark counts as lost, even if the data happens to match. The mark becomes
 // the word "FAIL", over and over, and the read ends with STATUS_DATA_ERROR unless it has failed anyway. If the caller's memory is
 // write protected, the protection is lifted for that moment.
 // @retail 0x40b9ea

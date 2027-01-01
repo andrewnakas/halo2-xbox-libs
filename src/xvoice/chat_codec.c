@@ -128,7 +128,7 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 	float *from;
 	int result, i, needs_frame;
 
-	// check the arguments
+
 	if (codec == 0 || codec->magic != k_chat_codec_magic)
 		return k_chat_codec_error_handle;
 	if (codec->type != k_chat_codec_decoder)
@@ -200,8 +200,7 @@ int chat_encoder_delete(s_chat_codec **codec)
 	return 0;
 }
 
-// Frees a decoder. Unlike chat_encoder_delete it leaves the pointer as it is; for an encoder it returns
-// k_chat_codec_error_not_decoder. The other errors as there. A decoder without a state is not expected, see chat_decoder_create.
+// Frees a chat decoder without clearing the caller's pointer, returning k_chat_codec_error_not_decoder for an encoder.
 // @retail 0x337ca0
 int chat_decoder_delete(s_chat_codec **codec)
 {

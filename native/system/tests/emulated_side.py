@@ -1,5 +1,5 @@
-"""The original library in the emulator Unicorn, with the same methods as NativeSide. Its machine code is read in place from the executable (RETAIL_XBE),
-through tools/image.py; nothing of it is written anywhere.
+"""The original library in the emulator Unicorn, with the same methods as NativeSide. The test copies sections from the executable (RETAIL_XBE)
+into emulator memory through tools/image.py.
 
 Where the library calls a function that the test answers for, the emulator finds the instruction hlt and stops. So there is one for each function of the
 kernel, for each of the game, for each function of another library that is not to run here, and one to which a function that the test has called returns.

@@ -25,14 +25,14 @@ struct s_console_setup            // what the test says about a console when it 
 {
 	char run[32];                 // which program runs, see programs.cpp
 	int64 date;                   // KeQuerySystemTime at the start
-	dword role;                   // which of the consoles of this run it is, from 0 on
+	dword role;                   // its part in the program, even when it runs alone
 	dword first_tick;             // KeTickCount at the start, in milliseconds
 	dword noise;                  // makes the random numbers of this console different from those of others
 	word cable;                   // 1 = the cable is connected
 	word chip;                    // 1 = the library drives a chip itself, 0 = it has the driver of cable_driver.cpp
 	byte mac[6];                  // its hardware address
 	word pad_3e;
-	dword memory_refused;         // the online library gets no memory the time with this number, 0 = it always gets some
+	dword memory_refused;         // the online library gets no memory the time with this number, 0 = the test refuses none
 	dword disk_delay;             // so many milliseconds longer than usual the hard disk takes for a transfer
 	dword disk_refused;           // the hard disk of the online library refuses the request with this number, 0 = none
 	dword pad_4c;
@@ -49,8 +49,8 @@ void tell(char kind, const void *data, dword size);    // an entry for the test,
 
 // ---- kept_memory.cpp
 
-void keep_memory_in_sight(const void *pool);           // from now on the test hears of each change in the blocks of this pool
-void tell_kept_memory();                               // of all since the last time
+void keep_memory_in_sight(const void *pool);           // selects the pool to compare on 32-bit builds
+void tell_kept_memory();                               // reports changes in the words under comparison
 
 // ---- system.cpp
 

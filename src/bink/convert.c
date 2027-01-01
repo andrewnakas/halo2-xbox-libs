@@ -14,10 +14,10 @@ void *__cdecl memcpy(void *, const void *, unsigned int);
 static u32 g_row_buffer_size;              // bytes
 static u8 *g_row_buffer;                   // room for two converted rows, for convert_and_copy
 static u8 *g_row_buffer_2;                 // the second one
-static s32 g_red_blue_swapped;             // red and blue have changed places in the tables of color differences
+static s32 g_red_blue_swapped;             // red and blue have changed places in the tables for the slow converters
 
-// What convert_prepare has chosen. Each fast converter is there twice: for rows that begin with an even column of the picture and
-// for rows that begin with an odd one, that is with the second pixel of a pair that shares U and V.
+// What convert_prepare has chosen. The fast converters have slots for rows that begin with an even column of the picture and
+// for rows that begin with an odd one, the second pixel sharing U and V. Both slots can hold the same function.
 static u32 g_fast_shift;                   // the fast converters take 1 << shift pixels at a time
 static convert_fast g_fast_odd;            // the fast converter; if the height is doubled, a function that calls the single one
 static convert_fast g_single_odd;          // the converter that the functions call that double the height
@@ -58,9 +58,9 @@ static __inline void stop_time(u32 *time)
 	}
 }
 
-// Makes sure that the row buffer has room for two rows of `size` bytes, and sets where the second one begins. As in the original
-// it is not checked whether there was memory: then the converters write from address 0 on, and because the size is noted all the
-// same, only a call for more room tries again.
+// Requests a buffer for two rows and places the second at the next
+// row boundary. Each row rounds up to 32 bytes. A failed allocation
+// records the size, so only a larger rounded request retries it.
 // @retail 0x3e9250
 static void convert_need_rows(u32 size)
 {
@@ -154,21 +154,21 @@ static void __stdcall convert_and_copy(u32 fours)
 	CONVERT_AND_COPY(g_single_even)
 }
 
-// Converts two rows that begin with an odd column, and doubles the height in the same way, by copies from the row buffer.
+// Converts two rows starting at an odd source column and copies each buffered row twice to double the height.
 // @retail 0x3e9530
 static void __stdcall convert_and_copy_odd(u32 fours)
 {
 	CONVERT_AND_COPY(g_single_odd)
 }
 
-#define k_rows_until_measured 2048           // once this many rows were converted with a choice, the next call begins a new trial
+#define k_rows_until_measured 2048           // start a new trial on the next call after the requested heights reach this sum
 
 // The trial of the two ways to double the height: one number in s_converter::trials.
 #define k_height_chosen   1                  // the choice is made; then the bits from 2 on count the rows since that
 #define k_height_copy     2                  // once chosen: the choice is to copy, else to convert twice. Before: the time of
                                              // converting twice comes next, else that of copying
 #define k_height_most     63                 // the highest score
-#define HEIGHT_SCORE(state) (((state) >> 2) & k_height_most)     // falls when copying was faster, rises when converting twice was
+#define HEIGHT_SCORE(state) (((state) >> 2) & k_height_most)     // falls when copying was faster, else rises
 #define HEIGHT_TIME(state) ((state) >> 8)             // ticks that converting twice took
 #define HEIGHT_NEW_PAIR(score) (((score) & k_height_most) << 2 | k_height_copy)     // the state in front of the next two times
 
@@ -255,8 +255,8 @@ static void __stdcall measure_height_odd(u32 fours)
 }
 
 // Sets how the height is doubled for the next `height` rows: in the way that is chosen, or in turns, so that both are measured.
-// The first call after 2,048 rows or more with one choice begins a new trial. Without a time stamp counter the rows are always
-// copied.
+// Each call counts its requested height. Once the sum reaches 2,048, the next call begins a new trial.
+// Without a time stamp counter the rows are always copied.
 // @retail 0x3e9750
 static void choose_height(u32 *trial, u32 height)
 {
@@ -311,7 +311,7 @@ static __inline void swap_tables(s32 *a, s32 *b)
 	swap_tables(TABLE(_table_u_blue), TABLE(_table_v_red)); \
 	swap_tables(TABLE(_table_u_green), TABLE(_table_v_green));
 
-// Returns the larger of two numbers.
+
 static __inline u32 larger(u32 a, u32 b)
 {
 	return a > b ? a : b;
@@ -475,9 +475,9 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 #define START_TIME(state) ((state) >> 8)              // ticks that the place of the surface took
 #define START_NEW_PAIR(score) (((score) & k_start_most) << 3)      // the state in front of the next two times
 
-// Ends the measuring of two rows, if it is under way, and takes in the time, in the same way as compare_heights. The place that
-// wins when the score has reached its end, 0 or 31, is chosen. As in the original it tests k_start_running even after a choice,
-// when the bit belongs to the count of rows: once an odd number of rows was copied, the choice is lost and a new trial begins.
+// Compares the times for aligning the source or destination and
+// picks a winner on a further win at the score limit. An odd row
+// count can set k_start_running again and restart the trial.
 // @retail 0x3e9be0
 static void compare_starts(void)
 {
@@ -519,7 +519,7 @@ static void compare_starts(void)
 	ALPHA = (u8 *)alpha + from_y * plane_width + from_x; \
 	ALPHA_2 = ALPHA + plane_width;
 
-// Sets FROM_U and FROM_V to the place from_x, from_y of the two color planes, which are after the brightness, V first. If red
+// Sets FROM_U and FROM_V at half the picture coordinates, rounded down. The color planes follow brightness, V first. If red
 // and blue change places, so do the tables of U and V; to exchange the planes, too, leaves each plane with its own factors.
 #define FIND_COLOR_PLANES \
 	if (flags & k_movie_swap_red_blue) \
@@ -563,8 +563,8 @@ static void compare_starts(void)
 	TO = TO_2 + surface_step; \
 	TO_2 = TO + pitch;
 
-// Moves the start of the surface back to a multiple of four bytes, and x forward by as many pixels: then x tells how a pixel lies in
-// memory. As in the original there is a branch for 3 bytes for a pixel, though all formats here have 2 or 4.
+// For 2-byte pixels starting two bytes off a 4-byte boundary, moves the base back one pixel and increases x by one.
+// The branch for 3-byte pixels is unused. All formats here have 2 or 4 bytes per pixel.
 static __forceinline void align_surface(u8 **to, u32 *x, u32 pixel_size)
 {
 	if (pixel_size == 2)

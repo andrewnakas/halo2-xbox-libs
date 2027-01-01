@@ -1,5 +1,5 @@
 // The converters of the movie player for surfaces with one bit of transparency and 5 for each of red, green and blue.
-// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and the movie has transparency.
+// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and transparency was decoded.
 //
 // Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the
 // width are shared with rgb16. They write 0 for the transparency, which is fully transparent, and leave the pointers to it where
@@ -17,84 +17,84 @@
 
 #pragma code_seg("BINK5551")
 
-// Converts one row without colors, doubled in height.
+// Writes one gray row at double height with the top alpha bit.
 // @retail 0x3f1d00
 static void rgba5551_gray_row_high(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows without colors, doubled in height.
+// Writes two gray rows at double height with the top alpha bit.
 // @retail 0x3f1d70
 static u32 rgba5551_gray_rows_high(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row without colors, doubled in width.
+// Writes one gray row at double width with the top alpha bit.
 // @retail 0x3f1e50
 static void rgba5551_gray_row_wide(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows without colors, doubled in width.
+// Writes two gray rows at double width with the top alpha bit.
 // @retail 0x3f1ec0
 static u32 rgba5551_gray_rows_wide(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row without colors, doubled in width and height.
+// Writes one gray row at twice the width and height with the top alpha bit.
 // @retail 0x3f1f90
 static void rgba5551_gray_row_both(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows without colors, doubled in width and height.
+// Writes two gray rows at twice the width and height with the top alpha bit.
 // @retail 0x3f2020
 static u32 rgba5551_gray_rows_both(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row with colors, doubled in height.
+// Writes one color row at double height with zero luma and one alpha bit.
 // @retail 0x3f2130
 static void rgba5551_color_row_high(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows with colors, doubled in height.
+// Writes two color rows at double height with zero luma and one alpha bit.
 // @retail 0x3f2220
 static u32 rgba5551_color_rows_high(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row with colors, doubled in width.
+// Writes one color row at double width with zero luma and one alpha bit.
 // @retail 0x3f23a0
 static void rgba5551_color_row_wide(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows with colors, doubled in width.
+// Writes two color rows at double width with zero luma and one alpha bit.
 // @retail 0x3f2490
 static u32 rgba5551_color_rows_wide(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row with colors, doubled in width and height.
+// Writes one color row at twice the width and height with zero luma and one alpha bit.
 // @retail 0x3f2600
 static void rgba5551_color_row_both(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows with colors, doubled in width and height.
+// Writes two color rows at twice the width and height with zero luma and one alpha bit.
 // @retail 0x3f2710
 static u32 rgba5551_color_rows_both(u32 count, u32 x)
 {
@@ -108,21 +108,21 @@ static void rgba5551_gray_row(u32 x, u32 count)
 	GRAY_ROW(PUT, 1)
 }
 
-// Converts two rows without colors.
+// Writes two gray rows with the top alpha bit.
 // @retail 0x3f2920
 static u32 rgba5551_gray_rows(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT, 1)
 }
 
-// Converts one color row to RGB with five bits per color and one alpha bit.
+// Writes one color row with zero luma and one alpha bit.
 // @retail 0x3f29d0
 static void rgba5551_color_row(u32 x, u32 count)
 {
 	COLOR_ROW_ONCE
 }
 
-// Converts two color rows to RGB with five bits per color and one alpha bit.
+// Writes two color rows with zero luma and one alpha bit.
 // @retail 0x3f2ac0
 static u32 rgba5551_color_rows(u32 count, u32 x)
 {
@@ -161,15 +161,15 @@ static s_converter g_rgba5551_converter =
 };
 #pragma data_seg()
 
-// Converts a rectangle of the movie to five bits per color and one bit of alpha.
+// Copies a rectangle to RGB with one alpha bit, dropping source alpha in grayscale and double-width MMX conversions.
 // @retail 0x3f2c20
 void __stdcall movie_copy_picture_rgba5551(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgba5551_converter)
 }
 
-// Converts changed 16 by 16 blocks and uncovered edges to five
-// bits per color and one bit of alpha. See convert_blocks.
+// Copies changed blocks and edges to RGB with one alpha bit,
+// dropping alpha in grayscale and double-width MMX conversions.
 // @retail 0x3f2c70
 void __stdcall movie_copy_blocks_rgba5551(BLOCKS_PARAMETERS)
 {

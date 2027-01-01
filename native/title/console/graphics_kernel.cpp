@@ -53,7 +53,7 @@ extern "C"
 			*result = option == k_settings ? k_ordinary_cable : graphics_shows_second_half();
 	}
 
-	// Switches the display to another mode, in steps, one after each retrace. Returns the next step, 0 = done.
+	// Simulates a mode change by returning the next step, or 0 when done.
 	ULONG NTAPI AvSetDisplayMode(PVOID, ULONG step, ULONG, ULONG, ULONG, ULONG) { return step < 2 ? step + 1 : 0; }
 
 	static PVOID g_saved_picture;

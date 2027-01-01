@@ -5,8 +5,8 @@ A list is a chain of endpoints. Each endpoint has a chain of descriptors, and ea
 chip is done with it takes out of the chain of the endpoint and puts in front of the list of finished descriptors, which the driver gets with an
 interrupt.
 
-What it does is written down as notes: each packet that has moved something, and what an ordinary driver never does, such as a packet with the wrong one of
-the two marks DATA0 and DATA1. Packets for which a device has nothing to say (NAK) are left out, because there is one every few milliseconds."""
+The notes include packets, stalls and missing answers. A wrong DATA0 or DATA1 mark on a noncontrol endpoint raises an assertion. Packets for
+which a device has nothing to say (NAK) are left out, because there is one every few milliseconds."""
 from console_memory import PHYSICAL
 from runs import Hardware
 from system_kernel import Trouble
@@ -59,7 +59,7 @@ class Endpoint:
 
 class UsbChip(Hardware):
     """The chip, with what is plugged in at its four ports. setup: `samples`: how many samples the sound chip plays in a frame, 48 if its clock and that of the
-    frames agree. `firmware`: the firmware has the chip at the start, and `asleep`: it is suspended. `number`: that of the first frame."""
+    frames agree. `firmware`: the firmware has the chip at the start, and `asleep`: it is suspended. `number`: the frame count before the first increment."""
     registers_at = (REGISTERS, 0x1000), (SOUND, 0x1000)
     works = True
 
@@ -228,7 +228,7 @@ class UsbChip(Hardware):
                 self.move_sound(memory, endpoint, number)
 
     def serve_others(self, memory):
-        """The control endpoints and the bulk endpoints get what is left of the frame: up to three control packets, then one bulk packet, and so on."""
+        """Each round serves the control list up to three times and the bulk list once. Each pass can move a packet per ready endpoint."""
         r, left = self.registers, BYTES_IN_FRAME
         lists = [(CONTROL_LIST, CONTROL_FILLED, CONTROL_HEAD, 3), (BULK_LIST, BULK_FILLED, BULK_HEAD, 1)]
         going = [entry for entry in lists if r[CONTROL] & entry[0] and r[COMMAND] & entry[1]]
@@ -240,7 +240,7 @@ class UsbChip(Hardware):
                     size = self.serve_list_once(memory, r[head])
                     if size is None:
                         break
-                    moved += size + 13                 # what a packet takes besides its data
+                    moved += size + 13                 # overhead charged once per pass
                 left -= moved
                 if not moved:
                     going.remove(entry)

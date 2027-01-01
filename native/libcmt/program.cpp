@@ -84,7 +84,7 @@ static int print_wide_list(wchar_t *buffer, size_t count, const wchar_t *format,
 	(stars == 0 ? PRINT(value, 77) : stars == 1 ? PRINT(star[0], value, 77) : PRINT(star[0], star[1], value, 77))
 
 // The message: the function, the characters that the buffer has room for, the numbers for the stars, the format, and the argument: its type as a
-// letter, and its bytes. After it always comes the number 77.
+// letter, and its bytes. The caller adds 77 after the argument.
 static void run_print(void)
 {
 	uint32_t kind = take_number(), count = take_number(), stars = take_number(), size, letter;
@@ -131,7 +131,7 @@ static void run_print(void)
 #define k_places 4
 #define k_place_size 80
 
-// The message: the text and the format. Four places wait for values; the answer is how many were stored, the places, and how much of the text is left.
+// The message: the text and the format. Four places wait for values; the answer is the return value of fscanf, the places and the count left.
 static void run_scan(void)
 {
 	uint32_t size, format_size;
@@ -251,6 +251,7 @@ extern "C"
 {
 	int crt_strncmp(const char *, const char *, size_t), crt_stricmp(const char *, const char *), crt_strnicmp(const char *, const char *, size_t);
 	char *crt_strncpy(char *, const char *, size_t), *crt_strpbrk(const char *, const char *), *crt_strrchr(const char *, int);
+	char *crt_strchr(const char *, int), *crt_strtok(char *, const char *);
 	char *crt_strstr(const char *, const char *);
 	size_t crt_strspn(const char *, const char *);
 	wchar_t *crt_wcscat(wchar_t *, const wchar_t *), *crt_wcschr(const wchar_t *, wchar_t), *crt_wcscpy(wchar_t *, const wchar_t *);
@@ -260,6 +261,13 @@ extern "C"
 	size_t crt_wcslen(const wchar_t *);
 	int crt_iswspace(wint_t), crt_iswalnum(wint_t), crt_toupper(int);
 	void crt_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
+}
+
+// strtok keeps the next token in the calling thread. This program has just one thread.
+extern "C" s_thread_data *_getptd()
+{
+	static s_thread_data thread;
+	return &thread;
 }
 
 // The answer for a pointer into the text: how many bytes from its beginning, or -1 for null.
@@ -299,6 +307,14 @@ static uint32_t call_string(uint32_t which, void *text, const void *other, uint3
 	case 21: return crt_towlower(count);
 	case 22: return crt_iswspace(count);
 	case 23: return crt_iswalnum(count);
+	case 24: return offset_in(a, crt_strchr(a, count));
+	case 25:
+	{
+		char *token = crt_strtok(a, b);
+		while (count-- && token)
+			token = crt_strtok(0, b);
+		return offset_in(a, token);
+	}
 	default: give_up("no such string function");
 	}
 	return 0;
@@ -331,6 +347,33 @@ static void run_sort(void)
 	crt_qsort(records, size / width, width, compare_first);
 	put_block(records, size);
 	free(records);
+}
+
+extern "C"
+{
+	char *crt_fgets(char *, int, FILE *);
+	size_t crt_fread(void *, size_t, size_t, FILE *);
+	size_t crt_fwrite(const void *, size_t, size_t, FILE *);
+}
+
+// A stream with eight bytes of its own. The file below it always fails (alone/without_files.cpp).
+static void run_buffer()
+{
+	unsigned int operation = take_number(), size = take_number(), count = take_number();
+	char buffer[] = "ab\ncdefg", data[] = "123456789abcdef";
+	FILE stream = {};
+	stream._flag = _stream_lent_buffer | (operation == 2 ? _IOWRT : _IOREAD);
+	stream._base = stream._ptr = buffer;
+	stream._cnt = stream._bufsiz = 8;
+	if (operation == 0)
+		put_number(crt_fgets(data, (int)count, &stream) == data);
+	else if (operation == 1)
+		put_number(crt_fread(data, size, count, &stream));
+	else
+		put_number(crt_fwrite(data, size, count, &stream));
+	put_number(stream._cnt);
+	put_number((stream._flag & _IOERR) != 0);
+	put_block(operation == 2 ? buffer : data, 8);
 }
 
 // ---- the control word and the status word of the coprocessor
@@ -382,6 +425,7 @@ int main()
 		case 6: run_control(); break;
 		case 7: run_exceptions(); break;
 		case 8: call_single(); break;
+		case 9: run_buffer(); break;
 		case (uint32_t)k_compare_values: compare_values(); break;
 		default: give_up("no such part");
 		}

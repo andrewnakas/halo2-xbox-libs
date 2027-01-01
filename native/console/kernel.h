@@ -88,18 +88,18 @@ byte *far_memory(dword number, dword size);            // number: one of these t
 // lie there: native/tests/around_the_original.py.
 extern byte g_interrupt_level;                         // PASSIVE_LEVEL, DISPATCH_LEVEL, or in an interrupt that of the device
 extern dword g_in_deferred_call;                       // not 0 while a deferred call runs
-extern int64 g_date;                                   // KeQuerySystemTime at the start
+extern int64 g_date;                                   // date at time zero, adjusted by NtSetSystemTime
 
 void deferred_calls_start();                           // forgets all calls and timers
 void run_deferred_calls();                             // runs those that wait, unless the interrupt level is too high
-void run_timers();                                     // queues the deferred calls of all timers that are due
+void run_timers();                                     // signals due timers and queues any deferred calls
 int64 timers_next_time();                              // when the first one is due, k_no_time = none runs
 int64 due_time(int64 time);                            // a time as the callers of the kernel give it, on the clock of the console
 
 // ---- interrupts.cpp
 
 void interrupts_start();
-void run_interrupts();                                 // calls the library for each chip that wants to be heard, until none does
+void run_interrupts();                                 // repeats while a routine handles an interrupt
 
 // ---- memory.cpp
 

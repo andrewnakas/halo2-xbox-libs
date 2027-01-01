@@ -124,7 +124,7 @@ to_im	textequ <[ebx + 20]>
 _fft_split_2	endp
 	fill 14
 
-; Transforms two numbers and multiplies the result by the factor.
+; Scales the sum and difference of two complex inputs stored as separate real and imaginary arrays.
 ; void fft_split_scaled_2(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353cc8 intel
 	public _fft_split_scaled_2
@@ -166,7 +166,7 @@ factor	textequ <[ebx + 24]>
 _fft_split_scaled_2	endp
 	fill 9
 
-; Transforms four numbers forward.
+; Computes a forward FFT of four complex numbers in separate real and imaginary arrays.
 ; void fft_split_forward_4(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353d38 intel
 	public _fft_split_forward_4
@@ -228,7 +228,7 @@ to_im	textequ <[ebx + 20]>
 _fft_split_forward_4	endp
 	fill 14
 
-; Transforms four numbers back.
+; Computes an unscaled inverse FFT of four complex numbers in separate real and imaginary arrays.
 ; void fft_split_inverse_4(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353e08 intel
 	public _fft_split_inverse_4
@@ -290,7 +290,7 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_4	endp
 	fill 14
 
-; Transforms four numbers forward, with the factor on the sums and differences of the first step.
+; Computes a scaled forward FFT of four complex numbers in separate real and imaginary arrays.
 ; void fft_split_forward_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353ed8 intel
 	public _fft_split_forward_scaled_4
@@ -362,7 +362,7 @@ factor	textequ <[ebx + 24]>
 _fft_split_forward_scaled_4	endp
 	fill 9
 
-; Transforms four numbers back, with the factor on the sums and differences of the first step.
+; Computes a scaled inverse FFT of four complex numbers in separate real and imaginary arrays.
 ; void fft_split_inverse_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353fc8 intel
 	public _fft_split_inverse_scaled_4
@@ -434,7 +434,7 @@ factor	textequ <[ebx + 24]>
 _fft_split_inverse_scaled_4	endp
 	fill 9
 
-; Transforms eight numbers forward, in three steps, see the head of the file.
+; Computes a forward FFT of eight complex numbers in separate real and imaginary arrays.
 ; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x3540b8 intel
 	public _fft_split_forward_8
@@ -609,7 +609,7 @@ to_im	textequ <[ebx + 20]>
 _fft_split_forward_8	endp
 	fill 5
 
-; Transforms eight numbers back.
+; Computes an unscaled inverse FFT of eight complex numbers in separate real and imaginary arrays.
 ; void fft_split_inverse_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x354368 intel
 	public _fft_split_inverse_8
@@ -784,7 +784,7 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_8	endp
 	fill 5
 
-; Transforms eight numbers forward, with the factor on the sums and differences of the first step.
+; Computes a scaled forward FFT of eight complex numbers in separate real and imaginary arrays.
 ; void fft_split_forward_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354618 intel
 	public _fft_split_forward_scaled_8
@@ -976,7 +976,7 @@ factor	textequ <[ebx + 24]>
 	ret
 _fft_split_forward_scaled_8	endp
 
-; Transforms eight numbers back, with the factor on the sums and differences of the first step.
+; Computes a scaled inverse FFT of eight complex numbers in separate real and imaginary arrays.
 ; void fft_split_inverse_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354908 intel
 	public _fft_split_inverse_scaled_8
@@ -1193,7 +1193,7 @@ to	textequ <[ebx + 12]>
 _fft_real_2	endp
 	fill 2
 
-; Transforms two real numbers and multiplies the result by the factor.
+; Writes the sum and difference of two real inputs, both multiplied by the scale factor.
 ; void fft_real_scaled_2(const float *from, float *to, float factor)
 ; @asm 0x354c28 intel
 	public _fft_real_scaled_2
@@ -1294,7 +1294,7 @@ to	textequ <[ebx + 12]>
 _fft_real_inverse_4	endp
 	fill 14
 
-; Transforms four real numbers, with the factor on the sums and differences of the first step.
+; Computes a scaled 4-point real FFT, packing the real values at frequencies 0 and 2 ahead of the complex pairs.
 ; void fft_real_forward_scaled_4(const float *from, float *to, float factor)
 ; @asm 0x354d38 intel
 	public _fft_real_forward_scaled_4
@@ -1335,7 +1335,7 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_4	endp
 	fill 1
 
-; Transforms back to four real numbers, with the factor on the values that the last sums and differences are made of.
+; Reconstructs 4 scaled real samples from a spectrum with frequencies 0 and 2 packed into the first two floats.
 ; void fft_real_inverse_scaled_4(const float *from, float *to, float factor)
 ; @asm 0x354da8 intel
 	public _fft_real_inverse_scaled_4
@@ -1531,7 +1531,7 @@ even_3	textequ <[esp + 4]>
 _fft_real_inverse_8	endp
 	fill 14
 
-; Transforms eight real numbers, with the factor on the sums and differences of the first step.
+; Computes a scaled 8-point real FFT, packing the real values at frequencies 0 and 4 ahead of the complex pairs.
 ; void fft_real_forward_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355058 intel
 	public _fft_real_forward_scaled_8
@@ -1611,7 +1611,7 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_8	endp
 	fill 10
 
-; Transforms back to eight real numbers, with the factor on the sums and differences of the first steps.
+; Reconstructs 8 scaled real samples from a spectrum with frequencies 0 and 4 packed into the first two floats.
 ; void fft_real_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355188 intel
 	public _fft_real_inverse_scaled_8

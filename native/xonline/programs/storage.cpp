@@ -7,7 +7,7 @@ static const qword k_date = 130000000000000000LL;
 static void *g_task;              // of the present transfer
 static byte g_data[40000], g_buffer[6000];
 
-// The name of a file at the server: that of a user, or of the game.
+// The name of a file at the server: that of a user, the game or a team.
 struct s_path { wchar text[k_storage_text_most]; };
 static s_path path_of(long facility, const wchar *name, qword team = 0)
 {
@@ -22,7 +22,7 @@ static s_path path_of(long facility, const wchar *name, qword team = 0)
 	return path;
 }
 
-// Lets a transfer that was just started run to its end, beside the logon, and notes how far it is whenever that has changed.
+// Lets a transfer that was just started run to its end, beside the logon, and notes changes in the reported percentage.
 static HRESULT transfer(const char *what, HRESULT started)
 {
 	dword percent = 0, last = 0;
@@ -41,7 +41,7 @@ static HRESULT transfer(const char *what, HRESULT started)
 	return result;
 }
 
-// The same once more if it fails, as a game would do, at most three times. Leaves the last task in g_task.
+// Up to three attempts in all, stopping on success. Leaves the last task in g_task.
 #define TRY(what, call) \
 	for (long tries = 0; ; tries++) \
 	{ \

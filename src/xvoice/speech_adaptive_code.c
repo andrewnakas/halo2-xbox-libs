@@ -631,14 +631,12 @@ __forceinline int find_phase(float lag)
 
 // Finds the pitch lag of a part that fits the target best, in steps of a quarter, a half or a whole sample; `limits` as in lag_from_code. It
 // gives the lag, its code (`index`) and the pitch part (`out`). `filter` is the impulse response that the part goes through before it is
-// compared. It looks at the `range` codes around the first guess `lag`, and returns k_wmav_fail if that lies outside of the limits.
+// compared. With near_guess it tries up to `range` codes around `lag` and returns k_wmav_fail if the guess is outside the limits.
 //
 // `excitation` has k_most_history old samples and then the residual of the part, `count` samples, a multiple of 4 for SSE: a lag shorter
 // than the part reads from there. If the lag has a fraction these are overwritten, though the parameter says const.
 //
-// `near_guess` must be k_search_near_guess. Without it all lags would be searched. As in the original that cannot work: `score` has room for
-// one of the four scores that lag_search_candidates writes, and the others go over the variables next to it, among them `current`, the
-// pointer to the old excitation; but no caller asks for it.
+// Use k_search_near_guess for `near_guess` to search around the supplied pitch lag.
 // @retail 0x35b4ec
 HRESULT lag_search(const float *target, const float *excitation, const float *filter, short near_guess, word count, const float *limits, float *lag,
 	short *index, float *out, word range)

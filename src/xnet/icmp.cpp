@@ -42,9 +42,9 @@ __forceinline dword header_size(const s_ip_header *header)
 	return (header->version & 0xf0) == k_ip_version_4 ? ip_header_size(header->version) : 0;
 }
 
-// Takes an ICMP message: follows a router that names a better one (redirect), and answers echo requests ("ping") if that is
-// switched on (k_search_answers_echo, which only the test of the settings sets). Damaged messages and all others are ignored,
-// and an echo request also if there is no memory for the answer.
+// Ignores broadcasts and loopback packets. Skips redirects in k_search_ppp_ready. Answers echo requests only when
+// k_search_answers_echo is set during a settings test. The source must be a host, the IP header must have no options,
+// and the request must fit k_echo_most_size. Without memory for the answer the request is dropped.
 // @retail 0x3dffcc
 void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword size)
 {

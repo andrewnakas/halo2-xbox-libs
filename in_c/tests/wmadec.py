@@ -17,7 +17,7 @@ class Codec(Structure):
     _fields_ = [('half_block', c_int), ('rise_end', c_int), ('fall_begin', c_int), ('rising_window', c_void_p), ('channels', Channel * 2)]
 
 
-# Where these stand in the original's records (include/wmadec_lib.h).
+# Sizes of the original records in bytes (include/wmadec_lib.h).
 CODEC_SIZE, CHANNEL_SIZE = 0x430, 0x70
 
 
@@ -49,8 +49,8 @@ def transform(o, c):
 
 
 def output(o, c):
-    """Whole blocks, handed out in several calls. All counts are multiples of 16 as long as the blocks overlap, some of them 0: with others the original
-    goes on with another function, or crashes."""
+    """Hand out each block in one or more calls. During the overlap request multiples of 16, including zero.
+    If a partial group remains in the overlap, the original calls write_samples with the count so far."""
     r = generator('output')
     write = c.function('stereo_write_samples_16', c_int, c_void_p, c_void_p, c_void_p)
     for case in range(400):

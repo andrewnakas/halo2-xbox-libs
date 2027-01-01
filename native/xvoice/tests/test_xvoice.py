@@ -102,7 +102,7 @@ def chat_encoder(o, r, turn):
     is_8khz = turn % 4 == 3
     samples = voice(r, 16000, r.choice((0.1, 0.2, 0.3)), r.choice((9000, 9000, 2000, 30000)))
     mask = None if turn % 3 else tuple(r.choice((-1.0, r.random())) for _ in range(4))
-    if turn % 12 == 6:                               # one or all of its values are beyond the highest, which is 1
+    if turn % 12 == 6:                               # try a value above 1 in all fields, then one at a time while the index is in range
         mask = tuple(3.0 if turn == 6 or i == turn // 12 - 1 else value for i, value in enumerate(mask))
     message = number(0) + number(mask is not None) + number(is_8khz) + block(struct.pack('<4f', *(mask or (0,) * 4))) + block(samples)
     return (f'{len(samples) // 2} samples, {8000 if is_8khz else 16000} a second, {"mask " + str([round(m, 2) for m in mask]) if mask else "no mask"}', message,
@@ -111,8 +111,8 @@ def chat_encoder(o, r, turn):
 
 @cases(40)
 def chat_decoder(o, r, turn):
-    """What the original's encoder has made, with packets that are lost or come in another order, and packets that no encoder has made: all bits are
-    possible there."""
+    """What the original's encoder has made, with packets that are lost or come in another order, and made-up packets. The random packets have their
+    continuation bit clear. A separate case alternates all ones with a packet ending in zero."""
     prepare(o)
     if turn == 0:
         what, packets = 'zeros', bytes(PACKET * 40)
@@ -246,7 +246,7 @@ def decoded_blocks(o, handle, form, most, piece, blocks):
                 if copied:
                     result = copied
                     break
-                if taken:                                # the caller's room is full
+                if taken:
                     break
             if result in (NOTHING_LEFT, NEED_DATA) or heard >= most:
                 break
@@ -269,9 +269,9 @@ def speech_encoder(o, r, turn):
 
 
 def decoding(o, coded, blocks, most, piece=0, kept=False):
-    """The message to the program with which it decodes these blocks, and what the original makes of them. coded: what original_speech_encoder has returned, as a
-    dictionary; most: how many samples may come out; piece: how many bytes of them are taken at once, 0 = all that are ready. With pieces the program asks for
-    the time of each one, too. kept: also tells what the decoder keeps."""
+    """The message to the program with which it decodes these blocks, and what the original makes of them. coded: what original_speech_encoder
+    has returned, as a dictionary; most: sample count to reach before stopping, piece: how many bytes of them are taken at once, 0 = all that are
+    ready. With pieces the program asks for the time of each one, too. kept: also tells what the decoder keeps."""
     form = bytearray(coded['its numbers'])
     struct.pack_into('<H', form, 12, WMAV_TAG)
     o.forget()
@@ -324,7 +324,7 @@ def swells(r, rate):
 
 
 def pops(r, rate):
-    """A voice, and then four sounds of 4 to 12 ms, each after half a second of silence."""
+    """A voice, and then four sounds of 4 to 12 ms, each after 0.45 to 0.6 seconds of near silence."""
     values = list(struct.unpack(f'<{int(rate * 0.4)}h', voice(r, rate, 0.4)))
     for _ in range(4):
         values += silence(r, int(rate * r.uniform(0.45, 0.6)))
@@ -361,9 +361,8 @@ def other_sounds(o, r, turn):
 
 @cases(3)
 def long_speech(o, r, turn):
-    """Speech of 4.2 seconds: two voice mails, one that is too loud and one with pauses, and one in a better format. The encoder looks 11 to 14 packets ahead:
-    only when speech is longer than three seconds does it write packets before the end, and moves all that it keeps on by one packet each time. In the loud
-    mail more ways are nearly equal, so only its packets are compared, not what the encoder itself hears of them. All are decoded again."""
+    """Encode 4.2 seconds of speech, long enough to exercise the lookahead buffer. The first case is loud. The other two have pauses.
+    Only the second requests the encoder's output samples. All three are decoded again."""
     prepare(o)
     rate, bytes_per_second, loudness = ((8000, 625, 40000), (8000, 625, 9000), (16000, 1500, 9000))[turn]
     samples = voice(r, rate, 4.2, loudness)
@@ -602,8 +601,9 @@ def floats_of(words):
 
 
 def other_words(a, b):
-    """Compares what put_kept has told of the original and of a build: the numbers of the words that are others, or None if the blocks are others. Addresses have to lead
-    to the same place. Floats may be off by a fiftieth of the largest number near them, and samples by two steps."""
+    """Compares what put_kept has told of the original and of a build: the numbers of the words that are others, or None if the blocks are
+    others. Addresses inside blocks must match by block and offset. For other addresses the test uses ranges. Floats may be off by a fiftieth of
+    the largest number near them, and samples by two steps."""
     (ours, x), (theirs, y) = words_kept(a), words_kept(b)
     if [size for _, size in ours] != [size for _, size in theirs]:
         return None

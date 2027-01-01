@@ -146,7 +146,7 @@ static dword note_sessions(s_found_session *last)
 	return count;
 }
 
-// The console that looks for a session: it searches until there is one, joins, leaves, and looks for that one alone.
+// The console that looks for a session: it tries up to five searches. It joins a session, looks it up by ID, then leaves.
 static void be_the_guest()
 {
 	s_query_attribute wanted[2];

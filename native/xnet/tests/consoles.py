@@ -1,10 +1,11 @@
-"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/programs or native/xonline/programs, and everything
-that they send and notice is compared, byte for byte and with its time. xonline takes all of this from here.
+"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/programs or native/xonline/programs, and the tests compare
+their logs, including times. Memory comparisons allow for addresses and are skipped for 64-bit builds. xonline takes all of this from here.
 
 A run is a function that gets a Run. It puts machines and consoles on the cable, says what happens to the packets, lets the time pass, and says what
 the consoles have to notice; so it is a test even without the original. At the end of a test stands TESTS = Consoles(name of the library, its runs), which
 native/run_tests.py runs, and FAULTS for its --faults."""
 import importlib
+import struct
 import traceback
 
 import build
@@ -28,8 +29,14 @@ class Runs(dict):
     """The runs of one file: @run puts a function into it, under its name."""
 
     def __call__(self, function):
-        self[function.__name__] = function
+        self.update({function.__name__: function})
         return function
+
+    def update(self, runs):
+        repeated = self.keys() & runs.keys()
+        if repeated:
+            raise ValueError(f'duplicate runs: {sorted(repeated)}')
+        super().update(runs)
 
 
 class Run:
@@ -70,10 +77,12 @@ class Run:
         return [(time, data) for time, who, kind, data in self.world.log if who == name and kind[0] == 'F' and wanted(data)]
 
     def finish(self):
-        """What holds at the end of each run: all programs have ended, nothing has stopped a console, no memory is left behind that the
-        original gives back, and each kind of misfortune that a row names has come to pass."""
+        """What holds at the end of each run: the remaining consoles report the end of their programs, none reports a stop and each
+        kind of misfortune in the rows has occurred. Check the count left in use unless left_behind is None."""
         if self.world.stopped:
             raise Failed(self.world.stopped)
+        if not self.world.consoles:
+            raise Failed(f'{self.name} has no console')
         for name, row in self.world.fates.items():
             met = {kind[1] for _, who, kind, _ in self.world.log if who == name and kind[0] == 'F'}
             if set(row) - met - {'.'}:
@@ -86,8 +95,8 @@ class Run:
 
 
 def one_run(library, name, command, around=None):
-    """One run, in one of several processes. command: see NativeConsole. around: from console_around_the_original(); with both the first console has the
-    original and the other one the build. Returns what has failed, or an empty text, the log, and whether there was more than one console."""
+    """One run, in one of several processes. command: see NativeConsole. around: from console_around_the_original(); with both, console a has the
+    original and the others the build. Returns what has failed, or an empty text, the log, and whether more than one console remains."""
     def make(console):
         if around and (not command or console == 'a'):
             return importlib.import_module(importlib.import_module('test_' + library).TESTS.original).OriginalConsole(around)
@@ -143,10 +152,10 @@ class Consoles:
         self.library, self.runs, self.parts, self.original, self.devices = library, runs, list(runs), original, dict(devices)
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these runs with each build, with the original, and with one console of each kind: `mixed` has the original and the first build, and each build
-        with 64 bits has such a pair, too. A run with a single console has no such pairs. programs: the name of a build -> (its program, the command in front of
-        it or an empty list). Yields for each run its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to
-        say)."""
+        """Runs these runs with each build and, if available, the original and mixed pairs. `mixed` has the original and the first build, and
+        each build with 64 bits has such a pair, too. Only runs ending with several consoles get pairs. programs: the name of a build -> (its
+        program, the command in front of it or an empty list). Yields for each run its name, how many log entries it has apart from memory, and a
+        dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
             around = importlib.import_module(self.original).console_around_the_original(self.library)
@@ -167,9 +176,13 @@ class Consoles:
                 other = found[right][1]
                 if build.has_64_bits(built.get(kind, kind)):           # these tell nothing of their memory
                     log, other = ([entry for entry in one if entry[2] != 'M'] for one in (log, other))
-                difference, remark = first_difference(log, other, self.devices), ''
-                if difference and build.has_64_bits(built.get(kind, kind)):
-                    difference, remark = first_difference(self.without_addresses(log), self.without_addresses(other), self.devices), 'equal but for addresses'
+                try:
+                    difference, remark = first_difference(log, other, self.devices), ''
+                    if difference and build.has_64_bits(built.get(kind, kind)):
+                        difference, remark = first_difference(self.without_addresses(log), self.without_addresses(other), self.devices), 'equal but for addresses'
+                except struct.error as error:
+                    results[kind] = False, f'incomplete log entry: {error}'
+                    continue
                 said = [failed] if failed else []
                 if difference:
                     said.append(f'differs from {right} at {difference}')

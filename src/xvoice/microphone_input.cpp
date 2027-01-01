@@ -136,7 +136,7 @@ HRESULT c_microphone_input::start_mail(byte *buffer, DWORD size)
 	return E_FAIL;
 }
 
-// Writes the size of the mail into its header, see c_mail_encoder::write_sizes.
+// Updates the RIFF and data lengths in the recording's header using the total byte count as the data length.
 // @retail 0x3348ac
 void c_microphone_input::finish_mail(byte *buffer, DWORD size)
 {

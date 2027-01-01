@@ -39,7 +39,7 @@
 		} \
 	}
 
-// Sets what the task has to do; it is not begun yet.
+// Sets the next cache operation and its inputs, clearing the previous result, state and transfer without starting work.
 // @retail 0x3bedb1
 void c_cache_task::prepare(dword kind, void *key, void *data, s_query *query, long save)
 {
@@ -366,7 +366,7 @@ HRESULT c_client::cache_save_and_close(c_cache *cache, c_cache_task *task)
 	return result;
 }
 
-// Starts to read the data of a record.
+// Starts reading the selected cache record and marks the task finished if the transfer cannot start.
 // @retail 0x3c05d9
 HRESULT c_cache_task::start_read()
 {
@@ -383,8 +383,8 @@ HRESULT c_cache_task::start_read()
 	return result;
 }
 
-// Waits for the data, in two parts if it is longer than the buffer, and checks it. A good record becomes the latest. A damaged one is
-// removed (in memory) and is an error, and so is one whose second part cannot be asked for; an error of the disk leaves the record there.
+// Waits for the data, in two parts if it is longer than the buffer, and checks it. A good record becomes the latest. A failed check
+// or failure to start the second read removes the record in memory. A transfer that reports an error leaves it in place.
 // @retail 0x3c060e
 HRESULT c_cache_task::run_read()
 {
@@ -508,7 +508,7 @@ HRESULT c_client::cache_write_latest(c_cache *, c_cache_task *task, void *key, v
 	return task->start_write_latest();
 }
 
-// Starts to write the entry of the table.
+// Starts writing the cache index entry for a key without writing the record's data.
 // @retail 0x3c0990
 HRESULT c_client::cache_write_key(c_cache *, c_cache_task *task, void *key)
 {
@@ -516,8 +516,8 @@ HRESULT c_client::cache_write_key(c_cache *, c_cache_task *task, void *key)
 	return task->start_write_key();
 }
 
-// Opens the file and starts to read its head and table. If the file is new or the read cannot start, it sets the size of the file and starts
-// to write an empty head and table. What happens if the read starts and fails later, run_open says.
+// Opens the file. If GetLastError gives ERROR_ALREADY_EXISTS it starts to read the head and table. Otherwise, or if the read cannot
+// start, it sets the file size and starts to write an empty head and table. See run_open for a later read failure.
 // @retail 0x3c09ad
 HRESULT c_cache_task::start_open()
 {
@@ -526,7 +526,6 @@ HRESULT c_cache_task::start_open()
 		goto done;
 	if (GetLastError() == ERROR_ALREADY_EXISTS)
 	{
-		// the file was there: reads its head
 		transfer = &cache->transfer;
 		result = cache->read_head(transfer);
 		if (SUCCEEDED(result))
@@ -535,7 +534,6 @@ HRESULT c_cache_task::start_open()
 			goto done;
 		}
 	}
-	// it is new, or cannot be read
 	result = cache->set_file_size();
 	if (FAILED(result))
 		goto done;
@@ -675,7 +673,7 @@ HRESULT c_cache_task::start_part(c_range *part)
 	return result;
 }
 
-// Starts with the first piece of the data.
+// Starts the first part of a cache write and ends the task immediately if that transfer cannot start.
 // @retail 0x3c0c28
 HRESULT c_cache_task::start_write_data()
 {
@@ -769,7 +767,7 @@ HRESULT c_client::cache_task_run(c_cache_task *task)
 	return result;
 }
 
-// Starts to write the data of a record.
+// Locates the current record's data blocks and starts writing them separately from the index entry.
 // @retail 0x3c0e11
 HRESULT c_client::cache_write_data(c_cache *cache, c_cache_task *task, void *data)
 {
@@ -778,7 +776,7 @@ HRESULT c_client::cache_write_data(c_cache *cache, c_cache_task *task, void *dat
 	return task->start_write_data();
 }
 
-// Fills in a task that has nothing to do yet.
+// Prepares an idle cache task with its client, event and callbacks for running and closing it.
 // @retail 0x3c0e3b
 void c_cache_task::init_cache_task(c_cache *cache, void *event, c_client *client)
 {

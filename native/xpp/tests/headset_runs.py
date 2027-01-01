@@ -149,7 +149,7 @@ def headset_pulled_out(g):
 
 @run(samples=48.02, number=0x7000)
 def the_two_clocks_drift(g):
-    """The clock of the sound chip is a little fast: after some seconds the frames of USB become shorter. Meanwhile their count goes beyond 0x8000, which the
+    """The clock of the sound chip is a little fast: the driver changes the frame interval register. Meanwhile their count goes beyond 0x8000, which the
     chip tells the driver by an interrupt of its own."""
     ear = Headset()
     g.hardware.plug(port_of(0), ear)

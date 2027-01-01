@@ -1,4 +1,4 @@
-"""A home router that passes a port on to a console if it is asked by UPnP: it answers the search that goes to all devices (SSDP), gives its description, and
+"""A home router that records UPnP port requests. It answers the search that goes to all devices (SSDP), gives its description, and
 takes the request for the port (SOAP), the last two through streams on the home network, without protection. The texts are in texts.py."""
 import struct
 

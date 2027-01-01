@@ -1,3 +1,3 @@
 //== cpu_identify, all of it
-	// Yes, as on the console: the codec then takes the ways for SSE, whose C versions give the console's results on any processor.
+	// Selects the C replacements for the SSE paths regardless of the host processor.
 	g_cpu_features = 1 << k_feature_sse;

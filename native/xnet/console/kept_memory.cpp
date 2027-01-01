@@ -1,10 +1,10 @@
-// Tells the test what the libraries have in their blocks of memory: with each note of a program goes an entry of the kind M with all words that have changed
-// since the last one. So a run hears of a record with a wrong number even if nobody asks for that number before the end. Begin with tell_kept_memory.
+// Tells the test what the libraries have in their blocks of memory: on 32-bit builds each note starts a check of the pool. Entries of kind M
+// give its location once and then the words under comparison that have changed, if any. Begin with tell_kept_memory.
 // native/xnet/tests/kept_memory.py compares these entries.
 #include "console.h"
 #include <stddef.h>
 
-#if __SIZEOF_POINTER__ == 4              // with 64 bits the records are longer, and nothing could be compared
+#if __SIZEOF_POINTER__ == 4              // some records grow on 64-bit builds, so their words no longer line up
 enum { k_most_words = 0x1000, k_shadow_size = 0x100000 };
 
 // From where to where the program lies, with its variables and the stacks of its threads.

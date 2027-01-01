@@ -1,4 +1,4 @@
-// A made-up sound chip for src/dsound: its registers and its memory are plain arrays, and it keeps a log of every write in order. Begin with the
+// A made-up sound chip for src/dsound: its registers and its memory are plain arrays, and it logs writes in order until the log fills, then counts them. Begin with the
 // functions at the end. The library writes and reads through chip_write and chip_read; whoever has the clock says with chip_go_to what time it
 // is, and asks chip_interrupts afterward whether the chip wants to be heard.
 //

@@ -94,7 +94,7 @@ def copy_sources(folder):
 
 @functools.lru_cache(None)
 def build_game_side(kernel):
-    """Builds these functions. kernel: the names of the functions that the test answers for, in the order of KERNEL. Returns the path of the program and their
+    """Builds these functions. kernel: the names of the functions that the test answers for, in the order of NAMES. Returns the path of the program and their
     addresses."""
     folder = os.path.join(build.OUT, 'original-d3d8')
     paths = [os.path.join(build.HERE, 'console', 'without_system.cpp'), *copy_sources(folder)]

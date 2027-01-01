@@ -54,7 +54,7 @@ extern "C"
 	// Tells the geometry of the disk, or how large a partition is: 750 MB, as on the console those for temporary files, and 8 GB for the whole disk.
 	NTSTATUS NTAPI NtDeviceIoControlFile(HANDLE handle, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK io, ULONG code, PVOID, ULONG, PVOID answer, ULONG size)
 	{
-		const dword k_heads = 255, k_sectors = 63;      // those of any large disk
+		const dword k_heads = 255, k_sectors = 63;      // heads and sectors per track for the simulated disk
 		const MEDIA_TYPE k_fixed_disk = (MEDIA_TYPE)12; // FixedMedia of Win32
 		const s_place *place = place_behind(handle);
 

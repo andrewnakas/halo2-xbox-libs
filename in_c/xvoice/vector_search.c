@@ -1,7 +1,7 @@
 // Finds the smallest or the largest element of a vector together with its index, and the index of an element of known value.
 //
 // The C version of src/xvoice/vector_search.asm. Its functions for whole blocks of elements are in vector_extremes.c:
-//   smallest_short_of_blocks (0x366ba2), largest_short_of_blocks (0x366c12)      vector_extreme_short, which takes any count
+//   smallest_short_of_blocks (0x366ba2), largest_short_of_blocks (0x366c12)      vector_extreme_short, which takes any positive count
 //   smallest_float_of_blocks (0x366d42), largest_float_of_blocks (0x366da1)      extreme_float_of_blocks
 #include <stdint.h>
 #include "signal.h"

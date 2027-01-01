@@ -1,8 +1,8 @@
 # Where is the answer?
 
-Use the table to find the function that answers a question and the file that defines it. Bold rows link to library guides.
-Each guide explains what the library does, where to start and how the files fit together. The xapilib guide also covers `src/imports`.
-The xonline guide covers `src/xonlines`.
+These pages explain the source of the libraries inside the Xbox game Halo 2: Direct3D, sound, the network and the others. See the
+[project overview](../README.md) or [build a library on a PC](NATIVE.md). To try one without the game, copy [four small programs](NATIVE.md#four-programs-without-the-game).
+They pack a file, read a gamepad, mix two tones and send a datagram.
 
 See the [project README](../README.md) for the retail build. To run a library on a PC or port a game, start with [NATIVE.md](NATIVE.md).
 
@@ -120,8 +120,9 @@ See the [project README](../README.md) for the retail build. To run a library on
 - [RENAMES.tsv](RENAMES.tsv) has the addresses, names and files of functions here. For those built from the game, look for `upstream:` in
   [status.csv](../config/status.csv).
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.
-- Find files by subject in `docs/files/` and functions by address in `docs/words/`. For zlib see the
-  [wrappers](../src/zlib/one_call.cpp) and [original functions](words/zlib_orig.txt).
+- [Slips of the original](SLIPS_OF_THE_ORIGINAL.md) shows how each mistake can affect a program and when a port should keep it.
+- `docs/words/` has a sentence for each function that stands in the source with its address. Of zlib it has only the two entries; the head
+  of [one_call.cpp](../src/zlib/one_call.cpp) has the others. `docs/files/` has the subject of each file.
 - What the game does with an answer is not here. The code of the game is in
   [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled).
 - Many tables are only declared here, and what is in them is in the executable. [globals.csv](../config/globals.csv) says where. A native program

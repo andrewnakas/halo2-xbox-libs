@@ -26,7 +26,7 @@ short harmonic_phases_create(s_harmonic_phases **out)
 	return result;
 }
 
-// Frees the state of harmonics_make_phases.
+// Releases the decoder's saved harmonic phase and spacing if present, leaving the caller's pointer unchanged.
 // @retail 0x34ac80
 void harmonic_phases_free(s_harmonic_phases **state)
 {

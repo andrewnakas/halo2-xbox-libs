@@ -1,5 +1,5 @@
 // Opening files, reading and writing, positions and sizes. Begin with CreateFileA and ReadFile. A call with an s_overlapped record
-// names the position itself and can go on after the function has returned. GetOverlappedResult, at the end, waits for such an
+// names the position itself and can go on after the function has returned. GetOverlappedResult, at the end, can wait for such an
 // operation.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
@@ -68,7 +68,7 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	status = NtCreateFile(&file, access | SYNCHRONIZE | FILE_READ_ATTRIBUTES, &attributes, &io, 0, flags & k_create_attributes, share, create, options);
 	if (!NT_SUCCESS(status))
 	{
-		// two of the kernel's errors get other numbers here than everywhere else
+		// these two errors override the usual translation of the kernel status
 		XapiSetLastNTError(status);
 		if (status == STATUS_OBJECT_NAME_COLLISION)
 			SetLastError(ERROR_FILE_EXISTS);

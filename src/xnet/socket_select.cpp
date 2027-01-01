@@ -88,8 +88,8 @@ __forceinline void collect_ready(c_stack *stack, s_select_entry *entries, long c
 
 // Waits until a socket of the three sets has an event. `timeout`: seconds and microseconds; two zeros only look, a null pointer
 // waits without a limit. The sets then hold only the sockets with events, each once. What the caller gives for `count` does not
-// matter. Returns how many entries of the sets had an event (0 if the time has run out), or SOCKET_ERROR. A socket that stands twice
-// in one set, or in two sets, counts twice.
+// matter. Returns the number of ready entries or SOCKET_ERROR. A socket counts each time it tests ready, even within one set.
+// Only the first report of a connection includes k_event_connected.
 // @retail 0x3ce714
 long c_stack::call_select(long count, s_fd_set *read, s_fd_set *write, s_fd_set *except, const long *timeout)
 {

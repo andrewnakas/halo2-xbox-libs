@@ -189,8 +189,8 @@ store_complex_sum_and_leave macro
 
 _TEXT	segment para public 'CODE'
 
-; Calculates the sum of the products a[i] * b[i]. Single elements go first, until a is at a multiple of 16; then 16 at a time, in one loop if b
-; is at such a place too and in another if not; then the rest alone.
+; Sums products of corresponding floats. If a lacks 16-byte alignment, even a zero count includes the first pair.
+; After aligning a, separate loops handle groups of 16 according to the alignment of b, followed by the remaining pairs.
 ; xmm7 and xmm6 gather four sums each. xmm2 and xmm3 wait with the last eight products of a turn: the next turn adds xmm2 to xmm7 and xmm3 to
 ; xmm6, but after the last one it is the other way round. The order matters for the rounding.
 ; void sum_products_float(const float *a, const float *b, int count, float *sum)
@@ -582,8 +582,8 @@ store:
 _sum_products_short_scaled	endp
 	align 16
 
-; Calculates the sum of the products of two complex vectors, scaled and limited like that of sum_products_short_scaled. mm6: re*re and im*im,
-; subtracted at the end; mm7: re*im and im*re.
+; Sums complex products in 32 bits, then scales and clips each component to 16 bits.
+; mm6 holds the real and imaginary products for subtraction, mm7 the cross products for addition.
 ; void sum_products_complex_short_scaled(const complex short *a, const complex short *b, int count, complex long *sum, int scale)
 ; @asm 0x366370
 	public _sum_products_complex_short_scaled
@@ -645,7 +645,7 @@ store:
 _sum_products_complex_short_scaled	endp
 	align 16
 
-; Calculates the sum of the products of a real and a complex vector; both its parts are scaled and limited like that of sum_products_short_scaled.
+; Sums real times complex products in 32 bits, then scales and clips each component to 16 bits.
 ; void sum_products_real_complex_short_scaled(const short *a, const complex short *b, int count, complex long *sum, int scale)
 ; @asm 0x366480
 	public _sum_products_real_complex_short_scaled
@@ -705,7 +705,7 @@ _sum_products_real_complex_short_scaled	endp
 	align 16
 
 ; Calculates the sum of the products of elements of 16 bits, as a number of 64 bits. It is exact but for two neighbors in the loop whose products
-; are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. The two below have the same fault. ebx:ecx is the sum, ebp the counter.
+; are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. ebx:ecx is the sum, ebp the counter.
 ; void sum_products_short(const short *a, const short *b, int count, __int64 *sum)
 ; @asm 0x366590
 	public _sum_products_short
@@ -846,7 +846,7 @@ store:
 _sum_products_real_complex_short	endp
 	align 16
 
-; Calculates the sum of the products of two complex vectors, each part as a number of 64 bits, in the same registers.
+; Sums complex products in 64 bits per component, with possible overflow in 32-bit pairs.
 ; void sum_products_complex_short(const complex short *a, const complex short *b, int count, complex __int64 *sum)
 ; @asm 0x366780
 	public _sum_products_complex_short

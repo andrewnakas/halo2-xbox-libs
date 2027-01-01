@@ -7,8 +7,8 @@ using namespace XHVNamespace;
 
 #define k_mail_packet_buffer_size 187  // of c_remote_talker::packet in the mail mode, bytes; only the first 10 are ever used
 
-// Forgets who it was and what it was to play; the object can then be used for another talker. Only the chat and loopback modes call this:
-// a mail would play on. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix
+// Forgets who it was and what it was to play; the object can then be used for another talker. In mail mode playback continues
+// with two frames cleared. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix
 // bin of the next talker who gets this object, that talker is heard at all ports where the last one was, although `priorities` says that
 // nobody hears the new one there. The game sets those of all ports one after the other, so there it does not last.
 // @retail 0x3356e8
@@ -53,7 +53,7 @@ __forceinline void c_remote_talker::free_packet_and_samples()
 	samples = 0;
 }
 
-// Frees what the chat mode or the loopback mode needed.
+// Closes the stream and releases the chat or loopback decoder, packet queue and audio buffers.
 // @retail 0x3357ce
 void c_remote_talker::shut_down_chat()
 {
@@ -158,7 +158,7 @@ void c_remote_talker::process_loopback_frame()
 	}
 }
 
-// Returns the lowest, that is the best, of the priorities for all ports.
+// Returns the lowest priority number across all four headsets and the speakers, or k_priority_mute if all are muted.
 // @retail 0x3359d0
 DWORD c_remote_talker::get_first_priority()
 {
@@ -415,7 +415,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 	s_wave_format format = {0};
 	s_stream_description description = {0};
 
-	// the outputs
+
 	mixbin_volumes = (s_mixbin_volume *)voice_engine_allocate(max_mixbins * sizeof(s_mixbin_volume), k_tag_buffers);
 	if (mixbin_volumes == 0)
 	{
@@ -446,7 +446,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 		goto done;
 	}
 
-	// the stream
+
 	format.extra_size = 0;
 	format.channels = 1;
 	format.rate = k_stream_rate;

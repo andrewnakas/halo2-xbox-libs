@@ -7,7 +7,7 @@
 #include <string.h>
 #include "signal.h"
 
-// Copies bytes; the areas must not overlap. The original returns the number of bytes, which nothing uses.
+// Copies bytes. The areas must not overlap. The original returns the byte count. The test checks it.
 // Stands for copy_bytes (0x35bb50) and stream_copy_bytes (0x35c540).
 void copy_bytes(const void *source, void *dest, int bytes)
 {

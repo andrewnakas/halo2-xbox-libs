@@ -23,7 +23,7 @@ typedef struct s_push_buffer
 
 extern s_push_buffer g_push_buffer;        // `put` and `limit` of g_device
 
-// Makes room and returns the new value of `put`. Supply the equivalent of D3DDevice_MakeSpace in src/d3d8/push_buffer.cpp.
+// Makes room and returns the new value of `put`. Supply the equivalent of D3DDevice_MakeSpace in src/d3d8/small_functions.cpp.
 uint32_t *push_make_space(void);
 
 // render_states.c, shaders_and_targets.c

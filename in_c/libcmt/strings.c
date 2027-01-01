@@ -71,7 +71,7 @@ char *crt_strpbrk(const char *text, const char *set)
 	return *text == 0 ? 0 : (char *)text;
 }
 
-// Returns the address of the last `c` in the text, or null if there is none. With 0 for `c` it finds the end.
+// Returns the address of the last byte equal to (char)c in the text, or null if there is none. With 0 for `c` it finds the end.
 // Stands for strrchr (0x321fa0).
 char *crt_strrchr(const char *text, int c)
 {

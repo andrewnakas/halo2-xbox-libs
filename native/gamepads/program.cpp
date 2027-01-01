@@ -1,12 +1,13 @@
-// A PC program that gives the USB library simulated gamepads. For real gamepads, replace the actions in main with input from your devices
+// A PC program that gives the USB library simulated gamepads. For one pad and one report see docs/examples/program.cpp.
+// For real gamepads, replace the actions in main with input from your devices
 // and send them the speeds from gamepad_motors. console/usb_console.h declares the six functions the program uses to drive the console.
 //
 // The library belongs to a console on which one thing happens after the other. So a lock lets one thread of the program in at a time: begin with c_in_library.
-// The clock of the console follows that of the program, which has gamepads of the PC and says what they do (gamepad_press). One thing has to be known: the
+// The program advances the clock in play_picture and supplies simulated input with gamepad_press. One thing has to be known: the
 // library asks a gamepad only every few milliseconds, so what a player does is there a moment later, and a button that was pressed and let go within that
 // moment never arrives.
 //
-// The program says in words what a game sees, and tests/test_gamepads.py has the same words.
+// tests/test_gamepads.py checks the ordinary output. native/tests/own_answers.py checks --ports.
 #pragma push_macro("long")        // the headers of the system need that of the compiler: see native/port.h
 #undef long
 #include <pthread.h>
@@ -18,8 +19,10 @@
 #include "usb_console.h"
 
 // What a program calls of the library
+struct s_capabilities;
 extern "C"
 {
+	dword __stdcall XInputGetCapabilities(s_input *input, s_capabilities *capabilities);
 	void __stdcall XInitDevices(dword count, s_preallocation *types);
 	long __stdcall XGetDeviceChanges(s_device_type *type, dword *insertions, dword *removals);
 	s_input *__stdcall XInputOpen(s_device_type *device_type, dword port, dword socket_index, s_polling *polling);
@@ -113,7 +116,7 @@ static dword play_until_change()
 	exit(1);
 }
 
-// Sets the motors of a player. Returns false if the last order for them is not over yet: then the game tries again in the next picture.
+// Sets the motors of a player. Returns false while the last order is pending. The program reports the refusal.
 static bool set_motors(dword player, word left, word right)
 {
 	c_in_library here;
@@ -150,7 +153,9 @@ static void *move_a_stick(void *)
 	return 0;
 }
 
-int main()
+static int check_ports();
+
+int main(int argc, char **argv)
 {
 	const s_gamepad_data pressed = { 0x10, 0, { 255 }, { 32767, -32768, 100, -100 } }, only_one_button = { 0x10 }, nothing = {};
 	s_preallocation wanted[1] = { { &XDEVICE_TYPE_GAMEPAD_TABLE, k_players } };
@@ -161,6 +166,9 @@ int main()
 	XInitDevices(1, wanted);
 	for (dword i = 0; i < k_players; i++)
 		g_players[i].motors = (s_feedback *)g_room_for_motors[i];
+
+	if (argc == 2 && !strcmp(argv[1], "--ports"))
+		return check_ports();
 
 	// 1. A gamepad is put in. The game hears of it after a while: the library gives a new device time, resets it and asks what it is
 	gamepad_plug(0, true);
@@ -217,5 +225,131 @@ int main()
 	const s_gamepad_data *data = (const s_gamepad_data *)g_players[0].state.data;
 	gamepad_motors(0, &left, &right);
 	printf("pressures %u %u %u %u, motors %u %u\n", data->analog[0], data->analog[1], data->analog[2], data->analog[7], left, right);
+	return 0;
+}
+
+// ---- Extra checks for --ports
+
+// Four pads and five hubs use nine control endpoints and thirteen interrupt endpoints.
+// Setup needs one control endpoint. The spare memory unit needs one control and two bulk endpoints.
+static bool pool_for_four()
+{
+	const s_host_globals &pool = g_host_memory;
+	// One tail per control or bulk queue and three descriptors per interrupt queue leave the rest for requests.
+	// The 26 endpoints, 52 tails and interrupt slots, 13 control and 32 bulk descriptors fit in two pages.
+	size_t descriptors = pool.last_descriptor - pool.first_descriptor + 1;
+	size_t bytes = (byte *)(pool.last_descriptor + 1) - pool.areas[0];
+	if (descriptors != 52 + pool.control_limit + pool.bulk_limit || bytes > 8192 || 8192 - bytes >= sizeof(s_transfer_descriptor))
+		return false;
+	// The root took the first node. The free list must still reach every other node once.
+	byte index = g_usb_nodes.first_free;
+	for (int i = 1; i < g_usb_nodes.count; i++)
+	{
+		if (index != i)
+			return false;
+		index = g_usb_nodes.nodes[index].next_free;
+	}
+	return true;
+}
+
+// Closing an attached pad releases its handle. The same port can open again with a separate endpoint for motors.
+static void reopen(void *)
+{
+	s_polling polling = { k_polling_automatic | k_polling_out_endpoint, 4, 4, 0 };
+	XInputClose(g_players[3].gamepad);
+	g_players[3].gamepad = XInputOpen(&XDEVICE_TYPE_GAMEPAD_TABLE, 3, 0, &polling);
+}
+
+// The simulated pad uses every bit of its 18 input and four motor bytes. The report header is cleared.
+static void capabilities(void *parameter)
+{
+	byte *bytes = (byte *)parameter;
+	if (XInputGetCapabilities(g_players[3].gamepad, (s_capabilities *)bytes))
+		bytes[0] = 0;
+}
+
+static int failed(const char *rule)
+{
+	printf("failed: %s\n", rule);
+	return 1;
+}
+
+// A change belongs to one port. Replacing a pad between reads sets both bits for that port.
+static int check_ports()
+{
+	// One check on memory unit block sizes requires a power of two greater than one.
+	if (memory_unit_is_power_of_two_above_one(1) || !memory_unit_is_power_of_two_above_one(2)
+		|| memory_unit_is_power_of_two_above_one(511) || !memory_unit_is_power_of_two_above_one(512)
+		|| memory_unit_is_power_of_two_above_one(513) || memory_unit_lowest_bit(512) != 9)
+		return failed("memory unit block sizes");
+	if (!pool_for_four())
+		return failed("pool for four");
+	for (dword i = 0; i < k_players; i++)
+		gamepad_plug(i, true);
+	gamepads_pass_time(2000);
+	s_changes changes;
+	if (!XGetDeviceChanges(&XDEVICE_TYPE_GAMEPAD_TABLE, &changes.came, &changes.went) || changes.came != 15 || changes.went)
+		return failed("four insertions");
+	gamepads_wait_for(open_and_close, &changes);
+	for (dword i = 0; i < k_players; i++)
+		if (!g_players[i].gamepad)
+			return failed("open all four");
+
+	gamepads_wait_for(reopen, 0);
+	s_input *pad = g_players[3].gamepad;
+	if (!pad || !pad->out_endpoint)
+		return failed("open motor endpoint");
+	static byte bits[25];
+	gamepads_wait_for(capabilities, bits);
+	if (bits[0] != 2 || bits[1] || bits[2])
+		return failed("subtype and report header");
+	for (unsigned i = 3; i < sizeof(bits); i++)
+		if (bits[i] != 255)
+			return failed("capability mask");
+
+	// With bit stuffing, 32 data bytes and 13 overhead bytes take 420 bit times.
+	// The low speed threshold allows 8 data bytes at one eighth the speed, or 1568 bit times.
+	s_host *host = HOST(pad->device->node->controller);
+	if (((s_endpoint *)pad->in_endpoint)->bandwidth != 420 || host->registers->low_speed_threshold != 1568)
+		return failed("USB timing");
+	for (dword i = 0; i < k_players; i++)
+	{
+		s_gamepad_data data = {};
+		data.analog[i + 4] = 32 + i;
+		gamepad_press(i, &data);
+		if (!set_motors(i, i + 1, 65535 - i) || g_players[i].motors->status != ERROR_IO_PENDING)
+			return failed("pending motor order");
+	}
+	play_picture();
+	for (dword i = 0; i < k_players; i++)
+	{
+		word left, right;
+		gamepad_motors(i, &left, &right);
+		const s_gamepad_data *data = (const s_gamepad_data *)g_players[i].state.data;
+		printf("port %u: %u %u %u %u\n", (unsigned)i, data->analog[i + 4], left, right, (unsigned)g_players[i].motors->status);
+	}
+	gamepad_plug(3, false);
+	gamepads_pass_time(100);
+	if (XInputSetState(pad, g_players[3].motors) != ERROR_DEVICE_NOT_CONNECTED)
+		return failed("motors after removal");
+	gamepad_plug(3, true);
+	gamepads_pass_time(500);
+	if (!XGetDeviceChanges(&XDEVICE_TYPE_GAMEPAD_TABLE, &changes.came, &changes.went) || changes.came != 8 || changes.went != 8)
+		return failed("replacement");
+	gamepads_wait_for(open_and_close, &changes);
+	if (g_input_devices_used != 4 || !g_players[3].gamepad || play_picture())
+		return failed("one notification per replacement");
+
+	// An insertion followed by removal between reads cancels out.
+	gamepad_plug(2, false);
+	play_until_change();
+	gamepad_plug(2, true);
+	gamepads_pass_time(500);
+	gamepad_plug(2, false);
+	gamepads_pass_time(100);
+	if (XGetDeviceChanges(&XDEVICE_TYPE_GAMEPAD_TABLE, &changes.came, &changes.went) || changes.came || changes.went)
+		return failed("brief insertion");
+	if (g_input_devices_used != 3)
+		return failed("removed pad still holds a slot");
 	return 0;
 }

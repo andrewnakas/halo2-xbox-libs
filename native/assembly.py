@@ -34,7 +34,7 @@ def is_assembly(line):
 
 
 def end_of_assembly(lines, at):
-    """The line behind a piece of assembly that begins at `at`. What follows it without other code in between belongs to it."""
+    """The line behind a piece of assembly that begins at `at`. Only consecutive __asm statements belong to the same piece."""
     while at < len(lines) and is_assembly(lines[at]):
         if re.match(r'\s*__asm\s*(\{.*)?$', without_comment(lines[at]).rstrip()):              # a block in braces
             while '}' not in without_comment(re.sub(r';.*', '', lines[at])):
@@ -61,8 +61,8 @@ def head_of_function(lines, at):
 
 
 def replaced(text, instead, name, elsewhere=()):
-    """A source whose assembly is replaced. instead: what pieces() gives for it. elsewhere: functions that in_c/ has; where one of them is assembly here,
-    only its declaration stays. The lines keep their numbers for the messages of the compiler."""
+    """A source whose assembly is replaced. instead: what pieces() gives for it. For an @asm function supplied by in_c/ or native/, keep only the declaration
+    unless instead supplies the whole body. The lines keep their numbers for the messages of the compiler."""
     lines, out, used = text.split('\n'), [], set()
     function, number, at = None, 0, 0
     if ('in front', 0) in instead:

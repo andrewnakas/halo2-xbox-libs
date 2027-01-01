@@ -1,5 +1,5 @@
-"""The runs of native/pc/tests/runs, for all processors. What a run says of its steps, and the files that it leaves, have to be the same as with the build for
-x86 with 32 bits, whose kernel test_pc_steps.py has compared step by step. So this shows what 64 bits or another processor change."""
+"""The runs of native/pc/tests/runs, for all processors. Compare output and files with a 32-bit x86 build. Ignore log times and partition0.bytes.
+For gcc, allow a difference of one step per sound sample."""
 import array
 import os
 import re
@@ -15,7 +15,7 @@ GOOD_ENDS = {'next_program': 3}                        # how a run ends if all i
 
 
 def play(name, command):
-    """Plays a run. Returns its lines, with one more for each file that it has left: the path and the content."""
+    """Plays a run. Returns its lines, with one more for each file except BY_CHANCE, then the exit status. A timeout gives just one line."""
     folder = tempfile.mkdtemp(prefix='runs-', dir=build.OUT)
     try:
         done = subprocess.run([*command, folder, name], capture_output=True, timeout=TIME_LIMIT)
@@ -33,15 +33,17 @@ def play(name, command):
 
 
 def nearly_the_same(ours, theirs):
-    """Whether two lines have the same file with samples of 16 bits, each at most one step apart: gcc rounds some of them in another way (docs/NATIVE_SOUND.md)."""
-    if not ours.partition(': ')[0].endswith('.raw') or len(ours) != len(theirs):
+    """GCC may round a 16-bit sample one step differently in the same file (docs/NATIVE_SOUND.md)."""
+    path, separator, data = ours.partition(': ')
+    other, mark, reference = theirs.partition(': ')
+    if not separator or not mark or path != other or not path.endswith('.raw') or len(data) != len(reference) or len(data) % 4:
         return False
-    samples = [array.array('h', bytes.fromhex(line.partition(': ')[2])) for line in (ours, theirs)]
-    return all(abs(one - other) <= 1 for one, other in zip(*samples))
+    a, b = (array.array('h', bytes.fromhex(text)) for text in (data, reference))
+    return len(a) == len(b) and all(abs(x - y) <= 1 for x, y in zip(a, b))
 
 
 def difference(name, ours, theirs, may_round):
-    """The first line that differs, in words, or an empty text. A run has to end well, too: two that crash at the same place would be equal."""
+    """Report a failed run or the first difference. Return an empty string on success."""
     if ours[-1] != f'it ends with {GOOD_ENDS.get(name, 0)}':
         return ', after '.join(line[:200] for line in ours[:-3:-1])
     for ours_line, theirs_line in zip(ours, theirs):
@@ -55,8 +57,14 @@ class SameWords:
 
     @property
     def parts(self):
-        with open(os.path.join(build.HERE, 'pc', 'tests', 'runs', 'main.cpp'), encoding='utf-8') as file:
-            return re.findall(r'\{ "(\w+)", \w+ \}', file.read())
+        folder = os.path.join(build.HERE, 'pc', 'tests', 'runs')
+        with open(os.path.join(folder, 'runs.h'), encoding='utf-8') as file:
+            declared = set(re.findall(r'^void (\w+)\(\);', file.read(), re.M))
+        with open(os.path.join(folder, 'main.cpp'), encoding='utf-8') as file:
+            rows = re.findall(r'\{\s*"(\w+)",\s*(\w+)\s*\}', file.read())
+        if not rows or sorted(rows) != sorted((name, name) for name in declared):
+            raise ValueError('each PC run in runs.h must appear once under its own name in main.cpp')
+        return [name for name, _ in rows]
 
     def run(self, pool, parts, programs, has_original=True):
         """Yields for each run its name, how many lines it has, and a dictionary: the build -> (whether it is good, what is to say)."""

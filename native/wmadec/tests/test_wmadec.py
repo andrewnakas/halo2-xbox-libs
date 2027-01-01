@@ -1,9 +1,10 @@
-"""The music decoder: made-up sound files (sound_stream.py) are opened and played through the entry that the game uses. Other groups run what no title can
-reach, files that end within their header, and single functions."""
+"""Compare WMA playback with the original. Follow whole from made_up_file to play for the in-memory decoder.
+Other groups test disk reads, packet queues, short headers and individual functions."""
 import struct
 
 import sound_stream
 from beside import AT, MEMORY_OF_THE_GAME, block, cases, number
+from sound_stream import codec_of, words
 from compare_values import values_of
 from calculating import Calculations, floats_near, samples_near, words_near
 from single_calls import NUMBER, Address, Floats, Hidden, Qword, one_is_missing, record_of, single_case
@@ -19,9 +20,9 @@ ERROR_OF_DISK, INVALID_HANDLE, WAITED_TOO_LONG = 23, 6, 0x102
 (ADD_REFERENCE, RELEASE, GET_INFO, GET_STATUS, ADD_PACKET, END_AFTER_PACKETS, RESTART, GET_POSITION, GET_SIZE, DO_NOTHING, GET_DESCRIPTION, GET_TEXTS, SEEK,
  IGNORE_NUMBER) = range(14)
 # places of fields: of c_audio_file (src/wmadec/audio_file.cpp), and of s_stream, s_decoder and s_codec (include/wmadec_lib.h)
-STREAM, BUFFER, FIELD_3C, CALLBACK, PAUSE_EVENT, PAUSED_EVENT, STOP_EVENT, FILE = 0x34, 0x38, 0x3c, 0x48, 0x50, 0x54, 0x5c, 0x60
+BUFFER, FIELD_3C, CALLBACK, PAUSE_EVENT, PAUSED_EVENT, STOP_EVENT, FILE = 0x38, 0x3c, 0x48, 0x50, 0x54, 0x5c, 0x60
 OVERLAPPED_EVENT, THREAD, BUFFER_SIZE, FREE_PACKETS, QUEUED_PACKETS, KEEP_FILE, IS_ASYNCHRONOUS = 0x74, 0x98, 0xa4, 0xac, 0xb4, 0xbc, 0xc4
-DECODER_OF_STREAM, DATA_OF_DECODER, SAMPLES_TO_DROP, WRITE_SAMPLES = 0x158, 0xc, 0x3b8, 0x3f8
+DATA_OF_DECODER, SAMPLES_TO_DROP, WRITE_SAMPLES = 0xc, 0x3b8, 0x3f8
 # what an s_stream keeps of the header besides: name in s_stream -> its place and its size
 KEPT = {'secret': (0x42, 0x22), 'secret_size': (0x64, 4), 'protection': (0x68, 0x10), 'key_id': (0x78, 0x20)}
 EXTRA_SIZE = 0xb4                                        # and behind it the address of `extra`
@@ -29,8 +30,9 @@ EXTRA_SIZE = 0xb4                                        # and behind it the add
 READER_SIZE, READER_POSITION = 0x8c, 0x38
 READER = {'buffer': 0x34, 'flags': 0x40, 'stream_begin': 0x4c, 'buffer_size': 0x50, 'stream_end': 0x5c, 'has_no_spare': 0x88}
 KNOWS_SIZE, STREAM_BEGIN = 0x10, 100                     # a flag of it, and where the file begins, counted from the start of the stream
-RATES = {8000: (500, 1000, 2000), 11025: (1000, 2000), 16000: (1500, 2500, 5000), 22050: (2000, 4000, 8000), 32000: (4000, 6000, 12000),
-         44100: (4000, 8000, 12000, 20000), 48000: (8000, 16000, 24000)}
+# Test inputs for made_up_file. Each sample rate in Hz maps to byte rates per channel.
+BYTE_RATES = {8000: (500, 1000, 2000), 11025: (1000, 2000), 16000: (1500, 2500, 5000), 22050: (2000, 4000, 8000), 32000: (4000, 6000, 12000),
+              44100: (4000, 8000, 12000, 20000), 48000: (8000, 16000, 24000)}
 
 
 class Disk:
@@ -73,10 +75,6 @@ class Disk:
     def size(self, a):
         self.error = INVALID_HANDLE
         return len(self.data) if a(0) == DISK else 0xffffffff
-
-
-def words(o, address, count=1):
-    return struct.unpack(f'<{count}I', o.read(address, 4 * count))
 
 
 def prepare(o):
@@ -137,14 +135,8 @@ class Queue:
             self.end_first_packet(False)
 
 
-def codec_of(o, file):
-    """The decoder of an object and its codec."""
-    decoder, = words(o, words(o, words(o, file + STREAM)[0] + DECODER_OF_STREAM)[0])
-    return decoder, words(o, decoder)[0]
-
-
-def what_nothing_calls(o, file, samples, wanted, channels):
-    """The function that takes samples away again, the one that hands out data of the decoder's own, and the one that only returns 0."""
+def check_decoder_helpers(o, file, samples, wanted, channels):
+    """Mirror check_decoder_helpers in program.cpp after playback."""
     found, size, place = [], 2 * channels, o.place(bytes(8))
     decoder, codec = codec_of(o, file)
     o.write(codec + SAMPLES_TO_DROP, number(wanted // size // 3))
@@ -236,7 +228,7 @@ def play(o, data, wanted, steps, way=OF_THE_GAME, buffer_size=0, bad_read=0, is_
         done, status = words(o, place, 2)
         found += [('bytes of sound', done), ('status', status), ('samples', o.read(buffer, wanted))]
     if way == OF_ANY_NUMBER:
-        found += what_nothing_calls(o, file, filled[0][0], wanted, form[2])
+        found += check_decoder_helpers(o, file, filled[0][0], wanted, form[2])
     found.append(('references left', method(o, file, RELEASE)))
     return found + [('handles that were closed', disk.closed), ('signals', disk.signals)]
 
@@ -244,10 +236,9 @@ def play(o, data, wanted, steps, way=OF_THE_GAME, buffer_size=0, bad_read=0, is_
 TREES = None
 
 
-def made_up_file(o, r, turn, rates=RATES, options=None, is_tight=False, has_gap=False, fields=sound_stream.Fields(), more_names=()):
-    """A sound file. rates: for each number of samples a second the bytes for a channel; options: None = any; is_tight and fields: see sound_stream.py; has_gap:
-    a superframe is missing; more_names: names with their values for the header. Returns its description in words, its header, the packets, its format, and how
-    many milliseconds it lasts."""
+def made_up_file(o, r, turn, rates=BYTE_RATES, options=None, is_tight=False, has_gap=False, fields=sound_stream.Fields(), more_names=()):
+    """Return description, header, packets, format and duration in ms. Given options can still gain block sizes or per-block weights.
+    has_gap omits a superframe. more_names adds header fields. See sound_stream.py for is_tight and fields."""
     global TREES
     version = r.choice((1, 2, 2, 2))
     rate = r.choice([rate for rate in (8000, 11025, 16000, 22050, 32000, 44100, 44100, 44100, 48000) if rate in rates])
@@ -263,7 +254,7 @@ def made_up_file(o, r, turn, rates=RATES, options=None, is_tight=False, has_gap=
     frame = 512 if rate <= 16000 else 1024 if rate <= 22050 or rate == 32000 and version == 1 else 2048
     size = frame * byte_rate // rate                                      # bytes of a frame
     form.superframe_size = max(size, 40) if not options & sound_stream.HEADERS else max(size * r.randrange(2, 6), 100 * channels)
-    # a file without packets, for what the original calculates from the format
+    # one zero-filled packet lets the original open the file and calculate the decoder settings
     _, probe, _ = open_file(o, sound_stream.file_header(form, 1000, 1, 1000, 0) + bytes(1000))
     if not probe:
         raise ValueError(f'the original does not open a file with {form}')
@@ -284,7 +275,8 @@ def made_up_file(o, r, turn, rates=RATES, options=None, is_tight=False, has_gap=
 
 
 def steps_for(r, form, duration, wanted, others=()):
-    """Buffers up to the end of the sound and one more. Some of them begin with one of the `others`, where 0 stands for a jump to any time."""
+    """Estimate the number of full buffers from the duration and add two. Some of them begin with one of the `others`, where 0 stands for a jump
+    to any time."""
     count = duration * form.rate * form.channels * 2 // 1000 // wanted + 2
     return [r.choice(others) or r.randrange(duration + 100) if others and r.random() < 0.2 else GOES_ON for _ in range(count)]
 
@@ -306,7 +298,7 @@ def whole(o, r, turn):
 
 
 # bytes a second for a channel that are so few that the decoder takes other tables
-LOW_RATES = {32000: (1000, 1500, 2000), 44100: (1500, 2000, 2500), 48000: (2000, 3000)}
+LOW_BYTE_RATES = {32000: (1000, 1500, 2000), 44100: (1500, 2000, 2500), 48000: (2000, 3000)}
 FIELDS = (dict(length=2), dict(sequence=1), dict(sequence=2, offset=1), dict(sequence=4, offset=2), dict(correction=False), dict(padding=0),
           dict(correction=False, length=2, sequence=1, offset=1), dict(payload_length=1))
 
@@ -317,9 +309,9 @@ def odd_files(o, r, turn):
     to the end, and very few bytes a second."""
     prepare(o)
     headers, fields = sound_stream.HEADERS, FIELDS[turn // 4]
-    small = {16000: (500, 750)} if fields.get('payload_length') == 1 else RATES           # a payload then has 255 bytes at most
+    small = {16000: (500, 750)} if fields.get('payload_length') == 1 else BYTE_RATES           # a payload then has 255 bytes at most
     odd = (dict(fields=sound_stream.Fields(**fields), rates=small), dict(options=headers | r.randrange(2), has_gap=True),
-           dict(options=r.randrange(2), is_tight=True), dict(rates=LOW_RATES))[turn % 4]
+           dict(options=r.randrange(2), is_tight=True), dict(rates=LOW_BYTE_RATES))[turn % 4]
     lyrics = ('WM/Lyrics', r.randbytes(r.randrange(0x81, 1000))), ('WM/Mood', b''), ('WM/Year', b'2004')          # the first is longer than one read
     name, head, packets, form, duration = made_up_file(o, r, turn, more_names=lyrics, **odd)
     wanted = 2 * form.channels * 2048
@@ -398,7 +390,7 @@ def cut_off(o, r, turn):
     return f'{name}, {ends} bytes', b''.join(messages), sum(found, [])
 
 
-REQUESTS = 30                                            # for memory at most, while a file is opened
+REQUESTS = 30                                            # cases per format, including one with no allocation refused
 
 
 @cases(2 * REQUESTS)

@@ -8,11 +8,11 @@
 // s_method.flags: what happens to a call that comes too early. Without any of them it goes on at once
 #define k_limit_add 1                    // it waits, after the wait of the last one
 #define k_limit_refuse 2                 // it fails
-#define k_limit_replace 4                // it waits, and the last one is given up if it still runs
+#define k_limit_replace 4                // unless refused, it waits and marks the last request for replacement if still recorded
 
 // Notes a call of a method and says in *delay how many ms it has to wait. If the last call was too short a time ago, this one waits, is
-// refused (k_online_too_often), or waits and takes the place of the last one, as the flags of the method say. The last one is given up only if
-// it still runs, and the first call of all never is, because its request is not noted. *number is the number of the call for
+// refused (k_online_too_often), or waits and takes the place of the last one, as the flags of the method say. Only a recorded request
+// can be replaced. Neither the first call nor a datagram records a request pointer. *number is the number of the call for
 // web_request_end_call. For service 0, k_no_service and a method that is not in the table of its service nothing is noted, and delay and
 // number are 0; any other service must be one of k_service_... `size` is not used.
 // @retail 0x3c164b
@@ -63,7 +63,6 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 		else
 			request = 0;               // the first call is noted without its request: no later one can take its place
 store:
-		// note the call
 		count = entry->count++;
 		s_call *call = &entry->calls[slot];
 		call->time = now;
@@ -110,11 +109,11 @@ HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 }
 
 // Does the step for the state of a request, looks at the time-out, and at the end sets the result. `steps` has one function for each
-// state below `count`; `count` itself is the state of a request that has ended. Unless a transfer has just begun it sets the event, so
-// that the next step follows at once. Returns what the step returns, mostly 0. At the end it is the result of the request: its own error,
+// state below `count`. State `count` means the request has ended. It signals the event if supplied unless k_request_event_comes is set.
+// Returns what the step returns, mostly 0. At the end it returns the request error if there is one,
 // else that of the server (the number in the line X-Err, or k_e_service_specific_error for a bad status), else k_online_done.
 //
-// Three results bypass the step that closes the connection. It stays open until cleanup.
+// These three results bypass the close step. A failure in step 4 of a download can also skip it. Cleanup closes any open socket.
 // k_online_replaced means a later request takes the place of this one. Each call returns it without saving it in request->result.
 // k_e_timeout means request->timeout ms have passed since request->started. Zero means no limit. A change of state starts
 // the clock again, and so does a download that tries another server while connecting.
@@ -124,7 +123,6 @@ HRESULT c_client::web_request_run_steps(s_web_request *request, const request_st
 {
 	HRESULT result = 0;
 	dword state = request->state;
-	// the step
 	if (request->state < count)
 	{
 		if (request->flags & k_request_replaced)
@@ -177,7 +175,7 @@ done:
 	return result;
 }
 
-// Writes the address in the form of the socket functions. Always returns 0.
+// Builds an IPv4 socket address, converting the service port to network byte order and preserving the IP address.
 // @retail 0x3c1ec3
 HRESULT c_client::web_request_get_address(const s_service_address *address, s_socket_address *out)
 {
@@ -217,8 +215,8 @@ __forceinline void forget_if_counted(c_client *client, s_web_request *request)
 	}
 }
 
-// Closes the socket of a request, its file (not with k_request_keeps_file) and its event if web_request_make_event has made it, takes the
-// request out of the table of limits and calls the callback for the end. May be called more than once: what is closed is marked, but the
+// Closes the socket. Closes the file unless k_request_keeps_file is set. Forgets the call and runs the end callback if supplied.
+// It then closes the event if web_request_make_event made it. May be called more than once. What is closed is marked, but the
 // callback runs each time.
 // @retail 0x3c1f83
 void c_client::web_request_shut_down(s_web_request *request)
@@ -255,7 +253,7 @@ void c_client::web_request_shut_down(s_web_request *request)
 	}
 }
 
-// Shuts it down and frees it (cleanup function of a request or download).
+// Shuts down the request or download and returns its memory to the library heap or the title according to its allocation.
 // @retail 0x3c2032
 void c_client::web_request_free(s_web_request *request)
 {

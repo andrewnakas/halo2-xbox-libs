@@ -1,6 +1,6 @@
-"""The tests of the online library. Here stand the runs in which a program calls single parts of it: which made-up server is there, and what the console
-has to find out. The runs of the whole library are in the files runs_*.py, one for each subject. The programs are in native/xonline/programs, under the same
-names."""
+"""The tests of the online library. Here stand the runs in which a program calls single parts of it: which made-up server is there, and what the
+console has to find out. The runs of the whole library are in the files runs_*.py, one for each subject. The programs are in
+native/xonline/programs. Several runs can use the same program."""
 import datetime
 
 from compare_values import compare_in

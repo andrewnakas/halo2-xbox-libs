@@ -404,12 +404,12 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; Finds the smallest float.
+; Stores the smallest float in *result. The vector must contain at least one element.
 ; @asm 0x36bcb0
 	extreme_32f _vector_smallest_float, minss, minps
 	align 16
 
-; Finds the smallest double.
+; Stores the smallest of the vector's doubles in *result. An empty vector gives zero.
 ; @asm 0x36bda0
 	extreme_64f _vector_smallest_double, jl, jl, ja
 
@@ -418,7 +418,7 @@ _TEXT	ends
 ; In the original this is another object file.
 _TEXT$2	segment para public 'CODE'
 
-; Finds the smallest short.
+; Stores the smallest short in *result. The vector must contain at least one element.
 ; @asm 0x36bfa0
 	extreme_16s _vector_smallest_short, pminsw
 
@@ -427,17 +427,17 @@ _TEXT$2	ends
 ; In the original this is another object file.
 _TEXT$3	segment para public 'CODE'
 
-; Finds the largest float.
+; Stores the largest float in *result. The vector must contain at least one element.
 ; @asm 0x36c070
 	extreme_32f _vector_largest_float, maxss, maxps
 	align 16
 
-; Finds the largest double.
+; Stores the largest of the vector's doubles in *result. An empty vector gives zero.
 ; @asm 0x36c160
 	extreme_64f _vector_largest_double, jge, jb, jg
 	align 16
 
-; Finds the largest short.
+; Stores the largest short in *result. The vector must contain at least one element.
 ; @asm 0x36c360
 	extreme_16s _vector_largest_short, pmaxsw
 

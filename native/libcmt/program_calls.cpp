@@ -3,9 +3,9 @@
 #include "message.h"
 #include "crt_names.h"
 #include "crt_float.h"
-// of the library, but in no header
 extern "C"
 {
+int32_t crt_MulDiv(int32_t, int32_t, int32_t);
 int _ZeroTail(unsigned long *fraction, int bit);
 int _IncMan(unsigned long *fraction, int bit);
 int _RoundMan(unsigned long *fraction, int precision);
@@ -39,5 +39,5 @@ int _handle_exc(unsigned int flags, double *result, unsigned int control);
 	SINGLE(_ZeroTail), SINGLE(_IncMan), SINGLE(_RoundMan), SINGLE(_IsZeroMan), SINGLE(_ShrMan), SINGLE(long_double_to_double), \
 	SINGLE(long_double_to_float), SINGLE(__addl), SINGLE(__add_12), SINGLE(__shl_12), SINGLE(__shr_12), SINGLE(__mtold12), SINGLE(__ld12mul), \
 	SINGLE(__multtenpow12), SINGLE($I10_OUTPUT), SINGLE(_cropzeros), SINGLE(_forcdecpt), SINGLE(_positive), SINGLE(_isctype), SINGLE(_d_inttype), \
-	SINGLE(_fpclass), SINGLE(_powhlp), SINGLE(_sptype), SINGLE(_set_exp), SINGLE(_decomp), SINGLE(_errcode), SINGLE(_umatherr), SINGLE(_handle_exc)
+	SINGLE(_fpclass), SINGLE(_powhlp), SINGLE(_sptype), SINGLE(_set_exp), SINGLE(_decomp), SINGLE(_errcode), SINGLE(_umatherr), SINGLE(_handle_exc), SINGLE(crt_MulDiv)
 #include "single_calls.h"

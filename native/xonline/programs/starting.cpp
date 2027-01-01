@@ -27,7 +27,7 @@ void start_client()
 	EXECUTABLE->certificate->version = 3;
 	EXECUTABLE->certificate->region = 1;
 	online_signature_install();
-	for (long tries = 0; tries < 2; tries++)           // a game that has no memory for it makes some and tries again
+	for (long tries = 0; tries < 2; tries++)           // retry once on any startup failure
 	{
 		HRESULT result = XOnlineStartup(0);
 		note("XOnlineStartup: %x", result);

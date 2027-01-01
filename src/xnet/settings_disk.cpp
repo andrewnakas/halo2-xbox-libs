@@ -220,8 +220,8 @@ long __stdcall network_set_forwarded_port(word number)
 	return 1;
 }
 
-// Starts the search for an address, with the settings on the disk, if none has begun yet or the last one has ended without an address
-// (k_search_off).
+// Starts the search for an address if the state is k_search_off and the settings can be read from disk. A refused renewal
+// can leave this state with an address still in use.
 // @retail 0x3cfd2e
 void c_client::network_configure_if_idle()
 {

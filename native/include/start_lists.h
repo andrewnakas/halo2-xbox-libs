@@ -1,5 +1,5 @@
 // Lists of functions that the linker puts together (native/xapilib/lists.ld): what runs when the program starts and when it ends, and hooks for starting
-// another title. A library puts a pointer to its function into a part of a section, and the linker sorts the parts by what follows the $ in their names: so the
+// another title. A library puts a pointer to its function into a part of a section, and the linker script groups the parts by the letters after $. The
 // pointers of all libraries stand between the two ends of their list, A and Z, which are 0. The names of the sections are those of Visual C++.
 #pragma once
 

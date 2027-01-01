@@ -178,7 +178,7 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 }
 
 // Prepares the parameters that came from the effect: turns the ends of the delay lines from bytes into samples, four bytes each,
-// clears field_0 of the filters, and sets field_1a4. Must run only once for the same parameters, because it changes the ends in
+// sets field_1a4 and clears field_0 of the filters. Must run only once for the same parameters, because it changes the ends in
 // place.
 // @retail 0x3833e9
 void c_reverb_converter::prepare()
@@ -213,7 +213,7 @@ void c_reverb_converter::set_reflections_volume(float factor)
 		program->reflections_volumes[i] = float_to_long(factor * g_reflections[i].volume * g_fraction_16);
 }
 
-// Sets when the first reflection comes.
+// Sets the first reflection delay in seconds, truncating to whole samples at the reverb rate.
 // @retail 0x38327c
 void c_reverb_converter::set_reflections_delay(float seconds)
 {

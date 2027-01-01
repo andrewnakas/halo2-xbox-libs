@@ -15,7 +15,7 @@ there the time counts: native/xnet/tests/world.py."""
 import bisect
 import zlib
 
-LONG = 128                                             # bytes of memory that are printed; of more only the check sum is
+LONG = 128                                             # bytes to print before giving the total size and checksum of a longer block
 ON_THE_STACK = 0x5354414b                              # stands for each address on the stack, because these differ from side to side
 
 
@@ -29,7 +29,7 @@ def value_of(value):
 
 
 def call_of(name, arguments):
-    """A call as it stands in a program. A name that is several words, for something that is no call, stays alone."""
+    """A call as it stands in a program. A name that is no identifier stands alone if there are no arguments."""
     return f'{name}({", ".join(map(value_of, arguments))})' if arguments or name.isidentifier() else name
 
 
@@ -78,7 +78,7 @@ def first_difference(ours, theirs, words, pair=None):
         a, b = (entries[at] if at < len(entries) else None for entries in (ours, theirs))
         if a == b or pair and (a, b) != pair:
             continue
-        if a and b and a[:2] == b[:2] and a[0] == 'memory':              # only what differs
+        if a and b and a[:2] == b[:2] and a[0] == 'memory':
             same = next((i for i in range(0, min(len(a[2]), len(b[2])), 4) if a[2][i:i + 4] != b[2][i:i + 4]), 0)
             a, b = (('memory', entry[1] + same, entry[2][same:same + 32]) for entry in (a, b))
         call = next((entry for entry in reversed(ours[:at + 1]) if entry[0] in ('call', 'time')), None)

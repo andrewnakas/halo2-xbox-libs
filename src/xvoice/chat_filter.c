@@ -71,7 +71,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 		j = i + 1;                       // not used, is here for the compiler only
 		for (k = 0; k <= i; k++)
 			sum += now[k] * correlation[i + 1 - k];
-		// a stable filter has only coefficients between -1 and 1
+		// a stable filter has reflection coefficients between -1 and 1
 		reflection = sum / left;
 		if (reflection > 0.999899983f)
 			reflection = 0.999899983f;

@@ -189,7 +189,7 @@ def endpoint(address, kind, size, interval=0):
 
 
 class Gamepad(Device):
-    """A gamepad, by itself. It sends a report when a button or a stick has changed.
+    """A gamepad, by itself. Each press queues a report, even for the same state.
 
     A report: 0, its size, a bit for each digital button, 0, a byte for each of the eight analog buttons, then the two sticks, x and y as 16 bits each."""
     name = 'a gamepad'
@@ -316,7 +316,7 @@ class Headset(Device):
         super().__init__()
         self.voice, self.heard, self.spoken = voice, b'', 0
         self.settings = {}
-        self.lost = []                                 # what happens to the next frames of the microphone: 'short', 'empty' or '' for nothing
+        self.lost = []                                 # what happens to the next frames of the microphone: 'short', 'empty', 'long' or '' for nothing
 
     def orders(self, kind, order, value, index, length):
         if (kind, order) == (0x41, 3):

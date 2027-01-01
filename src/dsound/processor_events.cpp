@@ -17,9 +17,9 @@ BOOLEAN __stdcall processor_interrupt(PKINTERRUPT, void *context)
 	return (BOOLEAN)((c_processor *)context)->handle_interrupt();
 }
 
-// Notes what an interrupt was about and does at once what cannot wait: takes a voice out of its list if the front end reports its
-// end, lets the front end go on, and starts the encoder again after an error. Looking at what the voices have played is left to
-// the deferred procedure. Returns 1 if the interrupt was the processor's, else 0.
+// Notes the interrupt and handles front end traps and encoder errors at once. A voice end can remove the voice from its list
+// if voice_ended accepts it. The deferred procedure checks what the voices have played.
+// Returns 1 if the interrupt was the processor's, else 0.
 // @retail 0x37f1f0
 dword c_processor::handle_interrupt()
 {
@@ -40,7 +40,7 @@ dword c_processor::handle_interrupt()
 	return ours;
 }
 
-// Does for the kernel what the interrupt has left for later: the deferred procedure of the processor.
+// Drains pending audio processor interrupts and polls voices when playback needs attention.
 // @retail 0x37f0ac
 void __stdcall processor_dpc(PKDPC, void *context, void *, void *)
 {

@@ -145,8 +145,8 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 	return count;
 }
 
-// Writes `count` items of `size` bytes. Returns the number of whole items that were written; 0 for a size of 0. Otherwise a number below
-// `count` means an error, with the same exception as for _fwrite_lk.
+// Writes whole items. The byte count wraps at 32 bits. A zero total returns zero. If it wraps to a nonzero value, the
+// call can report all items written after writing only the reduced byte count.
 // @retail 0x3228bb
 extern "C" size_t __cdecl fwrite(const void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -205,7 +205,7 @@ done:	;
 
 // Fills the empty buffer of a stream for getc, and makes the buffer first if there is none. Returns the first character, or EOF at the
 // end of the file (sets _IOEOF) or on failure (sets _IOERR). A stream that is not open, or that only stands for memory (_IOSTRG), gives
-// EOF without a flag. If fseek has made the buffer a small one, it has its full size again from the next time on.
+// EOF without a flag. If fseek has made the buffer a small one, the first successful fill restores its full size for later reads.
 // @retail 0x325e51
 extern "C" int __cdecl _filbuf(FILE *stream)
 {
@@ -236,7 +236,7 @@ extern "C" int __cdecl _filbuf(FILE *stream)
 	return *(unsigned char *)stream->_ptr++;
 }
 
-// The beginning of _flsbuf and _flswbuf: makes the stream one that is written to, with a buffer unless it is the console, and sets `size`
+// The beginning of _flsbuf and _flswbuf makes a buffer if needed, except for stdout and stderr on the console. It sets `size`
 // and `written` to 0. Returns `failure` from the function (sets _IOERR) if the stream cannot be written to: if it is for reading only, if
 // it stands for memory, or if it is for both and was read last, but not up to the end of the file.
 #define BEGIN_WRITING(stream, file, failure) \
@@ -280,8 +280,8 @@ extern "C" int __cdecl _filbuf(FILE *stream)
 		_lseek(file, 0, SEEK_END);
 
 // Takes a character from putc when the buffer is full or there is none: writes the buffer, or makes one, and puts the character in as
-// the first. stdout and stderr get no buffer if they are the console: there the character is written at once. Returns the character as
-// a number from 0 to 255, or EOF on failure (sets _IOERR).
+// the first. On the console stdout and stderr keep any buffer they have. Without a large buffer the character goes straight
+// to the file. Returns the character as a number from 0 to 255, or EOF on failure (sets _IOERR).
 // @retail 0x322fb1
 extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 {

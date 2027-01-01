@@ -1,4 +1,5 @@
-"""zlib: data of many kinds is packed and unpacked, also with too little room, cut off, altered, and with settings that it refuses."""
+"""Compare program.cpp with the original. Start with packing for one call or pieces for a stream.
+Without the game, own_answers.compression borrows sample and KINDS. See own_streams.py for the other checks."""
 import struct
 
 from beside import Cases, block, cases, number
@@ -75,7 +76,7 @@ def run(o, name, pack, level, room, own_memory, data):
 
 
 def far_triples(r, size):
-    """Bytes in which three neighbors come back after about 4,096 bytes: from there on zlib does not take so short a match."""
+    """Repeat triples at distances around 4,096 bytes. deflate_slow discards three-byte matches beyond that distance."""
     data = bytearray(r.randbytes(size))
     for at in range(4097, size - 3, 5):
         back = r.choice((4095, 4096, 4097))
@@ -156,8 +157,9 @@ class Stream:
 WANTS_DICTIONARY = b'\x78\xbb\x81\x72\x63\x54\0\0'         # the head of a stream that asks for a dictionary with this checksum
 
 
-def signed(number):
-    return number - (1 << 32) if number >> 31 else number
+def signed(status):
+    """Interpret the original's 32-bit return value as a signed zlib status."""
+    return status - (1 << 32) if status >> 31 else status
 
 
 def in_pieces(o, level, window_bits, memory_level, strategy, is_unknown, data, steps, unpack_steps):
@@ -210,8 +212,8 @@ REFUSED = (6, 16, 8, 0, 0), (6, 7, 8, 0, 0), (6, 15, 10, 0, 0), (6, 15, 8, 3, 0)
 
 @cases(80)
 def pieces(o, r, turn):
-    """Packing and unpacking piece by piece, with all kinds of flushes, windows, sizes of the state and strategies, which one_call.cpp never asks for. After a
-    flush that is not finished the next steps ask for the same one, as zlib.h wants it."""
+    """Packing and unpacking piece by piece, with all kinds of flushes, windows, sizes of the state and strategies, which one_call.cpp never asks
+    for. Each packing flush is requested twice. The second step offers no input and more room for output."""
     kind, level, window_bits = KINDS[turn % 5], r.randrange(-1, 10), r.choice((9, 10, 12, 15))
     data = sample(r, kind, r.choice((0, 10, 700, 5000, 20000)))
     if turn % 3 == 0:
@@ -232,7 +234,7 @@ def pieces(o, r, turn):
             steps.append((0, flush, 40000))
     for _ in range(r.randrange(60)):
         unpack_steps.append((r.choice((1, 2, 3, 20, 500)), r.choice((0, 1, 100, 3000)), SYNC_FLUSH if r.randrange(3) else FINISH))
-    if turn % 5 == 2:               # each byte comes alone, also those of the checksum at the end
+    if turn % 5 == 2:               # offer one byte at a time for up to 1,000 steps, then finish with the rest
         unpack_steps = [(1, 3000, SYNC_FLUSH)] * 1000
     message = number(2) + b''.join(number(n) for n in settings) + block(data)
     message += block(b''.join(map(number, sum(steps, ())))) + block(b''.join(map(number, sum(unpack_steps, ()))))

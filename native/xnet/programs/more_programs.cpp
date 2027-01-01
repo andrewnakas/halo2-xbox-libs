@@ -1,4 +1,4 @@
-// Without the online library there are no more programs than those of programs.cpp. native/xonline has its own file in the place of this one.
+// XNet's empty program list. To add a program and keep both file functions, see docs/examples/more_programs.cpp.
 #include "basics.h"
 
 extern const s_program g_more_programs[] = { { 0, 0 } };

@@ -66,7 +66,7 @@ SIZES = {'char': 1, 'signed char': 1, 'unsigned char': 1, 'bool': 1, 'short': 2,
 
 
 def size(name, types):
-    """what an argument of this type is for the machine: its size in bytes, `float`, or the name of a record"""
+    """how declarations are compared. Use byte counts for known integers and addresses. Keep names such as float, double, void and record names."""
     for _ in range(20):
         if re.search(r'[*&(\[]', name):
             return 4                    # an address
@@ -94,7 +94,7 @@ def split(function):
 
 
 def declared(path):
-    """the functions and variables with C names that a file declares, but for its own: (name, what they are for the machine, their type)"""
+    """functions and variables with C names, including definitions but excluding statics and built-ins. Each entry gives the name, form and type."""
     types, found = {}, set()
 
     def visit(node):

@@ -165,8 +165,8 @@ void c_stack::dhcp_send()
 	message->magic = k_dhcp_magic;
 	if (search_state == k_search_inform || search_state == k_search_renew || search_state == k_search_rebind)
 		message->client_address = new_address.value;
-	// the options, each with its number, its size and its content: first the type of the message, then the name of this console, unless
-	// the message is only k_dhcp_inform
+	// the options, each with its number, its size and its content. The type comes first. The host name follows if set,
+	// except in k_dhcp_inform.
 	byte *out = options;
 	*out++ = k_dhcp_option_type;
 	*out++ = 1;

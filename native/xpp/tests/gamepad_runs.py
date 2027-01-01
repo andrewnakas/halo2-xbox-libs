@@ -9,7 +9,7 @@ from usb_devices import TOGETHER, Device, Gamepad, Headset, Hub, MemoryUnit, Ref
 
 @run
 def one_pad(g):
-    """A gamepad is there from the start: it is found, opened and read, and its first button is pressed."""
+    """A gamepad is there from the start: it is found and opened. The player presses the first button before the game reads the state."""
     pad = Gamepad()
     g.hardware.plug(port_of(0), pad)
     start(g)

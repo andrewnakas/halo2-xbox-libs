@@ -55,8 +55,8 @@ void pulse_from_code(short code, short track_size, short pulses, short *position
 // Finds the 5, 7 or 10 pulses on five tracks that meet the target best, among the combinations that it tries, and writes their codes; with 7
 // the first two tracks have two pulses each. `out` gets the code vector and `gain` its gain, never negative. `effort`, 1 to 4, tells how many
 // combinations are kept from track to track. Returns 0; an error of the search; or, though `out` and `gain` are found then, k_wmav_unexpected
-// for a part that does not have 80, 40 or 20 samples. As in the original a count of pulses other than 5, 7 or 10 is no error: nothing is
-// searched or written then, and `out` and `gain` stay as they were; no mode has such a count.
+// for a part that does not have 80, 40 or 20 samples. With another pulse count nothing is searched
+// or written and `out` and `gain` stay as they were. The check of the part length still applies.
 // @retail 0x359873
 int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, s_wmav_packet *packet, short effort)
 {

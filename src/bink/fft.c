@@ -10,7 +10,7 @@
 // @symbol makewt 0x36d450        fills the table of cosines and sines for the complex transform
 // @symbol makect 0x36d5a0        fills the table of cosines for rdft and ddct
 // @symbol bitrv2 0x36d620        puts each complex value where its index points with the bits in reversed order
-// @symbol bitrv2conj 0x36da60    the same, and turns the sign of the imaginary parts
+// @symbol bitrv2conj 0x36da60    reorders by reversed index bits and negates each imaginary part
 // @symbol bitrv216 0x36df20      the order of bitrv2 for 16 complex values, their signs stay
 // @symbol bitrv216neg 0x36e000   the order that the backward transform needs, for 16 complex values
 // @symbol bitrv208 0x36e130      the order of bitrv2 for 8 complex values, their signs stay
@@ -30,9 +30,9 @@
 // @symbol dctsub 0x370ed0        turns between the cosine transform and the real one
 // @symbol cftfx41 0x3710b0       the last steps for 64 or 128 numbers, which are 32 or 64 complex values
 // @symbol cftexp1 0x371120       all steps after the first, one after the other, first kind
-// @symbol cftexp2 0x371520       the same for the second kind
-// @symbol cftrec1 0x3719c0       the same as cftexp1 for long ones: one step, then cftrec1 or cftrec2 for each quarter
-// @symbol cftrec2 0x371a60       the same as cftexp2 for long ones: one step, then cftrec1 or cftrec2 for each quarter
+// @symbol cftexp2 0x371520       finishes a transform of the second kind in successive stages
+// @symbol cftrec1 0x3719c0       splits a long transform into quarters of kinds 1, 2, 1 and 1
+// @symbol cftrec2 0x371a60       splits a long transform into quarters of kinds 1, 2, 1 and 2
 // @symbol cftfsub 0x371b00       the whole complex transform, forward
 // @symbol cftbsub 0x371c30       the whole complex transform, backward
 // @symbol rdft 0x371d60          the Fourier transform of real values, forward or backward; an entry

@@ -107,7 +107,7 @@ int64 due_time(int64 time)
 	return time < 0 ? kernel_time() - time : time - g_date;
 }
 
-// Starts a timer, which then queues its deferred call once, or again every `period` milliseconds. TRUE if it ran already.
+// Starts a timer. If supplied, its call is due once or every period milliseconds. TRUE if the timer was pending.
 extern "C" BOOLEAN NTAPI KeSetTimerEx(PKTIMER timer, LARGE_INTEGER due, LONG period, PKDPC call)
 {
 	BOOLEAN ran = KeCancelTimer(timer);

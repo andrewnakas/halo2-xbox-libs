@@ -104,7 +104,7 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 	dword count;
 	dword total = size;
 	dword first_size;
-	// the pieces of the data, with the size in front if the socket wants it
+	// the pieces of the data, with the size in front for a split packet
 	if (split)
 	{
 		first_size = size;
@@ -386,7 +386,7 @@ done:
 }
 
 // Closes one or both directions of a socket for datagrams (`how`: k_socket_send_closed, k_socket_receive_closed) and ends its
-// waiting requests. Returns 0.
+// waiting requests in the directions being closed. Returns 0.
 // @retail 0x3df28f
 long c_stack::udp_shutdown(s_socket *socket, long how)
 {

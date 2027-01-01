@@ -154,7 +154,9 @@ class Player:
         return [round(loudness(data[at:at + 3200])) for at in range(0, len(data) - 3199, 3200)]
 
     def end(self):
+        # The last release closes every stream and gives the sound device back.
         self.g.expect('somebody still has it', self.call('Release') == 0)
+        self.g.expect('sound still in use', not self.g.kernel.streams and self.g.kernel.devices == 0)
 
 
 def another_console(g):
@@ -362,6 +364,32 @@ def numbers_start_over(g):
 
 
 @run
+def packets_at_zero(g):
+    """Across 4095 to 0, queued duplicates fail, late copies are ignored and only whole packets reach the decoder."""
+    player = Player(g, lambda sample: 0, others=1)
+    player.enter(CHAT)
+    remote = player.know(200)
+
+    def send(data, expected=0):
+        result = player.call('SubmitIncomingVoicePacket', *remote, data, len(data))
+        g.expect(f'{data[:2].hex()} returned {result:x}', result == expected)
+
+    send(packet(1, 4094, 10))
+    send(packet(1, 4094, 11), E_FAIL)
+    for _ in range(2):
+        send(packet(1, 4093, 12))
+    send(packet(1, 0, 30))
+    send(packet(1, 4095, 20))
+    send(packet(1, 1, 40) + packet(1, 2, 50) + packet(1, 3, 60)[:9])
+    for _ in range(25):
+        player.frame()
+    # Both runs log the input to the decoder. The queue repeats the last frame once. Chat then plays silence.
+    expected = [bytes([n]) * 8 for n in (10, 20, 30, 40, 50, 50)]
+    g.expect(f'wrong frames {g.kernel.decoded}', g.kernel.decoded == expected)
+    player.end()
+
+
+@run
 def numbers_jump(g):
     """The packets of a player elsewhere suddenly have numbers that are far from those before, as if packets of a whole minute had been lost. The first ones are
     dropped, and then the queue starts over with the new numbers."""
@@ -422,6 +450,11 @@ def long_speech(g):
     player.end()
 
 
+def uses_sample_mail_format(g):
+    """The rate table sets the block size even for the simulated encoder. Only without_the_game.py sets sample_folder."""
+    return getattr(g.side, 'sample_folder', None) is not None
+
+
 @run
 def mail(g):
     """A voice mail of a second is recorded, played in the headphone, and then in the center speaker until the title stops it."""
@@ -437,7 +470,17 @@ def mail(g):
         player.frame()
     g.expect(f'the title is told {player.told}', len(player.told) == 1 and player.told[0][:3] == ('recorded', 0, 1000))
     size = player.told[0][3]
-    g.expect(f'it has {size} bytes', g.memory.read(letter, 4) == b'RIFF' and 400 < size < room - 100)
+    header = g.memory.read(letter, 92)
+    riff, riff_size, wave, format_size = struct.unpack_from('<4sI8sI', header)
+    tag, channels, rate, byte_rate, block_size, bits, extra, valid_bits, mask = struct.unpack_from('<HHIIHHHHI', header, 20)
+    data, data_size = struct.unpack_from('<4sI', header, 84)
+    g.expect('wrong mail header', (riff, wave, format_size, data) == (b'RIFF', b'WAVEfmt ', 64, b'data'))
+    g.expect('wrong mail format', (tag, channels, rate, byte_rate, bits, extra, valid_bits, mask) == (10, 1, 8000, 625, 16, 46, 16, 4))
+    if uses_sample_mail_format(g):
+        # One second takes five 240 ms blocks. Both size fields count the 92-byte header again.
+        g.expect(f'wrong block size {block_size}', block_size == 150)
+        g.expect(f'wrong mail size {size}', size == 842)
+        g.expect(f'wrong RIFF and data sizes {riff_size}, {data_size}', (riff_size, data_size) == (926, 842))
     before = len(player.ears[0].heard)
     g.expect('it cannot be played', player.call('VoiceMailPlay', 0, size, letter, 0) == 0)
     for _ in range(80):
@@ -445,7 +488,9 @@ def mail(g):
     g.expect(f'the title is told {player.told[1:]}', player.told[1:] == [('stopped', 0)])
     heard = player.heard()[before // 3200:]
     g.expect(f'the headphone plays {heard}', max(heard) > 2000)
+    # Speaker playback sends the message only to the center channel at full volume.
     g.expect('it cannot be played', player.call('VoiceMailPlay', 0, size, letter, 1) == 0)
+    g.expect('mail missed the center speaker', any(s.bins == {CENTER: 0} for s in g.kernel.streams.values()))
     for _ in range(10):
         player.frame()
     g.expect('it cannot be stopped', player.call('VoiceMailStop', 0) == 0)
@@ -477,7 +522,9 @@ def without_memory(g):
         if player.engine:
             for mode in LOOPBACK, CHAT, MAIL:
                 result = player.call('EnableProcessingMode', g.variable(mode))
-                g.expect(f'the mode {mode} says {result:x}', result in (0, OUT_OF_MEMORY))
+                # A failed allocation must reach the caller even when cleanup succeeds.
+                expected = OUT_OF_MEMORY if g.kernel.rooms < 0 else 0
+                g.expect(f'the mode {mode} says {result:x}', result == expected)
             player.end()
         g.expect(f'{len(g.kernel.blocks) - before} blocks are left', len(g.kernel.blocks) == before)
     pieces = g.run_out_of_memory(make)
@@ -535,6 +582,8 @@ def title_says_who_speaks(g):
         player.frame()
     g.expect(f'the title is told {player.told}', player.told == [PUT_IN] and len(player.ears[0].heard) > 0)
     g.expect('nobody can enter the mode', player.call('SetProcessingMode', 0, chat) == 0)
+    # A registered local player cannot stop mail before mail mode is enabled.
+    g.expect('stopped mail without mail mode', player.call('VoiceMailStop', 0) == E_FAIL)
     status = g.place([7, 7])
     for frame in range(60):
         player.speaks = int(20 <= frame < 40)
@@ -556,7 +605,13 @@ def more_players_than_places(g):
     fifth one finds no place. One is heard in several speakers, is muted there for a while, and then another one gets another mix bin for a headphone."""
     player = Player(g, lambda number: 0)
     player.enter(CHAT)
+    # Each remote starts muted in all four headphones and the center speaker.
+    streams = list(g.kernel.streams.values())
+    silent = {FIRST_BIN + i: SILENT for i in range(4)}
+    silent[CENTER] = SILENT
+    g.expect('wrong initial outputs', len(streams) == 4 and all(s.bins == silent for s in streams))
     others = [player.know(200 + i) for i in range(4)]
+    g.expect('wrong headphone', all(s.bins == {**silent, FIRST_BIN: 0} for s in streams))
     g.expect('a fifth one has a place', player.call('RegisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
     g.expect('one is there twice', player.call('RegisterRemoteTalker', *others[0]) == E_FAIL)
     g.expect('nobody has left', player.call('UnregisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
@@ -580,12 +635,19 @@ def more_players_than_places(g):
             priorities(3, 1, 2, 0)
         if frame == 60:
             priorities(0, 1, 2, 3)
-            bins = g.place([3, g.place([CENTER, 0, 0, -600 & 0xffffffff, 1, -600 & 0xffffffff])])
+            # All four speaker volumes change together. Headphone volumes survive muting and unmuting.
+            bins = g.place([4, g.place([CENTER, 0, 0, -600 & 0xffffffff, 1, -600 & 0xffffffff, 3, -1200 & 0xffffffff])])
             g.expect('not in the speakers', player.call('SetMixBinMapping', *others[1], SPEAKERS, bins) == 0)
         if frame in (70, 80):
             g.expect('it is not muted', player.call('SetPlaybackPriority', *others[1], SPEAKERS, MUTED if frame == 70 else 5) == 0)
+        if frame in (60, 70, 80):
+            mapped = [s.bins for s in streams if 3 in s.bins]
+            levels = {60: (0, -600, -600, -1200), 70: (SILENT,) * 4, 80: (0,) * 4}
+            expected = {**silent, FIRST_BIN: 0, **dict(zip((CENTER, 0, 1, 3), levels[frame]))}
+            g.expect(f'wrong outputs at frame {frame}: {mapped}', mapped == [expected])
         if frame == 90:
             g.expect('no other mix bin', player.call('SetMixBinMapping', *others[2], 0, g.place([1, g.place([FIRST_BIN, -1200 & 0xffffffff])])) == 0)
+            g.expect('wrong headphone level', sum(s.bins[FIRST_BIN] == -1200 for s in streams) == 1)
         for i, xuid in enumerate(others):
             if (frame // 20 + i) % 4:
                 data = packet(1, frame, 20 * (i + 1))
@@ -652,7 +714,7 @@ def packets_twice_and_late(g):
 def mails_go_wrong(g):
     """The codec fails at each step of a voice mail that is recorded or played, and once in a chat. Some mails have little room, one is none, one is stopped
     by the next one, and during one the headset is pulled out."""
-    player = Player(g, voice_of(200))
+    player = Player(g, lambda number: 4098 if number % 2 else 8194)
     player.enter(MAIL)
     letter = g.place(bytes(0x1000))
 
@@ -667,6 +729,16 @@ def mails_go_wrong(g):
         return told
     go_on(3)
     player.told = []
+    # Only whole 20 ms frames count. The simulated encoder starts a second block at frame 13.
+    sample_format = uses_sample_mail_format(g)
+    for request, duration, size in ((239, 220, 242), (240, 240, 242), (259, 240, 242), (260, 260, 392)):
+        told = record(request)
+        g.expect(f'{request} ms gave {told}', len(told) == 1 and told[0][:3] == ('recorded', 0, duration))
+        if sample_format:
+            g.expect(f'{request} ms gave {told}', told[0][3] == size)
+    if sample_format:
+        # Each sample pair averages to 6146, or level 48 in the simulated codec.
+        g.expect('wrong level after downsampling', g.memory.read(letter + 92, 150) == bytes([48]) * 150)
     # mails with much room and with little
     sizes = {room: record(1000, room)[-1][3] for room in (0x800, 200, 191, 92)}
     g.expect(f'the mails have {sizes} bytes', sizes[0x800] > 500 and 92 <= sizes[92] <= sizes[191] <= sizes[200] < 300)
@@ -754,14 +826,19 @@ def title_is_late(g):
 @run
 def chat_codec_fails(g):
     """A player hears themselves, and the codec fails for a while. Then it refuses the mask for a voice, and takes the next one."""
-    player = Player(g, voice_of(200))
+    player = Player(g, without_a_pause)
     player.enter(LOOPBACK)
     mask, results = struct.pack('<4f', -1.0, 0.9, -1.0, -1.0), []
     for step in 'chat_codec_encode_16khz', 'chat_codec_decode', 'chat_codec_make_voice_effect', '':
         g.kernel.let_fail(step)
+        # A rejected mask cancels the old effect. The next successful mask takes effect again.
+        g.kernel.last_effect = None
         results.append(player.call('SetVoiceMask', 0, mask))
         for _ in range(30):
             player.frame()
+        if step != 'chat_codec_encode_16khz':
+            expected = bytes(16) if step == 'chat_codec_make_voice_effect' else mask
+            g.expect(f'wrong effect after {step}', g.kernel.last_effect == expected)
     g.expect(f'the masks: {results}', results == [0, 0, E_FAIL, 0])
     player.end()
 

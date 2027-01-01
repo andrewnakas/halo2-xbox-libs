@@ -73,7 +73,7 @@ HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit
 	return k_wmav_ok;
 }
 
-// Tells how many decoded samples wait for the caller.
+// Reports unread samples from the active speech or music buffer, returning a count of zero if neither is active.
 // @retail 0x33a8d6
 void decoder_waiting_samples(s_wmav_decoder *decoder, dword *count)
 {
@@ -161,8 +161,7 @@ HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 }
 
 // Moves the stream to a position in the packet, `used`, which counts bits. If it lies within a byte, the rest of that byte is
-// made ready, and `used` moves on to the end of it. Returns k_wmav_fail past the end of the packet. As in the original a position
-// within the first byte past the end of the packet gives k_wmav_fail only after that byte was read; no caller asks for one.
+// made ready, and `used` moves on to the end of it. Returns k_wmav_fail for a position past the end of the packet.
 // @retail 0x33aa44
 HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 {
@@ -249,7 +248,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *unused_data, dword u
 	decoder->state = k_decoder_new_packet;
 	decoder->begins_inside = 0;
 	decoder->time_pending = 0;
-	// 3. The packet begins with a superframe
+	// 3. No bits to join. On a fresh start this can also follow a skip.
 	if (decoder->left_bits == 0 && decoder->stream.bit_count == 0)
 	{
 		decoder->next_step = k_step_kind;
@@ -273,7 +272,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *unused_data, dword u
 		decoder->stream.read = stream.read;
 		goto done;
 	}
-	// 5. The packet begins within a superframe: join its bits up to the next whole byte to the ones left over
+	// 5. Join the bits up to the next byte to those left over. Speech comes here even with left_bits zero if bits remain.
 	decoder->begins_inside = 1;
 	decoder_take_packet_time(decoder);
 	stream = decoder->stream;
@@ -282,8 +281,8 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *unused_data, dword u
 		goto done;
 	if (stream.bit_count + decoder->stream.bit_count <= 32)
 	{
-		// As in the original these shifts are by 32 if no bits come before the next whole byte, and the result of that is not defined; that
-		// does no harm, because stream_skip_to has set `bits` to 0 then, and 0 stays 0 on any processor.
+		// As in the original both shifts of stream.bits are by 32 at a byte boundary. stream_skip_to
+		// has set it to 0. The x86 shifts leave it at 0. C leaves the result undefined.
 		decoder->stream.bits = decoder->stream.bits << stream.bit_count | stream.bits << (32 - stream.bit_count) >> (32 - stream.bit_count);
 		decoder->stream.bit_count += stream.bit_count;
 		decoder->stream.read = stream.read;
@@ -312,7 +311,7 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 	decoder->music_length = 0;
 	if (decoder->superframes > 0)
 	{
-		// get more bits of the packet if none are left
+
 		if (decoder->stream.bit_count == 0)
 		{
 			result = stream_fetch_bits(&decoder->stream, &added);
@@ -330,7 +329,7 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 		}
 		if (decoder->stream.bit_count > 0)
 		{
-			// take the bit
+
 			bit = (short)(decoder->stream.bits << (32 - decoder->stream.bit_count) >> 31);
 			decoder->stream.bit_count--;
 			if (decoder->first_kind_pending)

@@ -200,7 +200,7 @@ extern "C"
 	PVOID NTAPI MmAllocateContiguousMemory(SIZE_T size) { return MmAllocateContiguousMemoryEx(size, 0, 0xffffffff, 0, PAGE_READWRITE); }
 	PVOID NTAPI MmAllocateSystemMemory(SIZE_T size, ULONG) { return MmAllocateContiguousMemory(size); }
 
-	// Returns how many pages are free again.
+	// Frees the block and returns the given size in whole pages, rounded down.
 	ULONG NTAPI MmFreeSystemMemory(PVOID memory, SIZE_T size)
 	{
 		MmFreeContiguousMemory(memory);

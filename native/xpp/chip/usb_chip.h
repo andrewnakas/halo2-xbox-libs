@@ -1,4 +1,4 @@
-// A made-up USB controller in C with a gamepad at each of its four ports, for a program that has the gamepads of a PC and wants to keep the USB library
+// A made-up USB controller in C with room for a gamepad at each of its four ports, for a program that has the gamepads of a PC and wants to keep the USB library
 // (native/gamepads). The driver of the library talks to it through its registers and through lists in memory, as the public standard OHCI (Open Host
 // Controller Interface) says. What a player plugs in is two devices for it: a small hub, and behind that the gamepad itself.
 //
@@ -6,7 +6,7 @@
 // or taken out, and with usb_gamepad_press what the player does; how fast the motors shall run is in s_usb_gamepad.
 //
 // native/xpp/tests/usb_chip.py is the same chip in Python. It also has memory units and headsets, and writes down what goes over the bus: the library is
-// compared with the original on that one. This one has no devices for sound and stops at a list for them.
+// compared with the original on that one. This one has no devices for sound and stops at a ready endpoint for sound.
 #pragma once
 #include <stdint.h>
 

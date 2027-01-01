@@ -1,5 +1,5 @@
-// The functions of the two codecs. The test is asked first: it answers with numbers of its own, or says that the codec shall do it. For a call that the
-// engine makes, the linker takes __wrap_NAME in place of NAME (asked, in native/build.py).
+// For the codec functions below, the test can supply an answer or let the codec handle the call.
+// native/build.py asks the linker to use __wrap_NAME in place of NAME for these calls.
 #include "xhv_lib.h"
 #include "console.h"
 
@@ -7,8 +7,8 @@
 
 typedef size_t (*codec_function)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t);
 
-// Each argument is as long as an address, so it does no harm to take more than there are. With 32 bits a time is two of them, and the most that a function has
-// are 15; the last one does not fit into the message, and the test does not need it.
+// The wrappers pass arguments in address-sized slots. On 32-bit targets the time takes two slots. speech_encoder_encode uses all 15.
+// The test needs only the first 14, which fit in one message.
 #define CODEC_FUNCTION(name) \
 	extern "C" void __real_##name(); \
 	extern "C" size_t __wrap_##name(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f, size_t g, size_t h, size_t i, size_t j, size_t k, \

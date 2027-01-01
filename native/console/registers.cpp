@@ -1,7 +1,7 @@
 // Notices each access of a library to the registers of a chip, and each look at watched memory. Begin with map_registers.
 //
-// Nobody may touch these pages. When the library does it all the same, the system tells of it. On an x86 it calls page_is_touched: that asks the console for
-// the value of the register, puts it there and opens the page, and the processor does this one instruction. Then instruction_is_done closes the page again
+// Nobody may touch these pages. When the library does it all the same, the system tells of it. On an x86 it calls page_is_touched: that gets the value for a read,
+// opens the page and puts the value there, and the processor does this one instruction. Then instruction_is_done closes the page again
 // and tells what was written. On an ARM registers_on_arm.cpp does the instruction itself.
 #ifndef k_around_the_original
 #include <stdio.h>
@@ -130,7 +130,7 @@ static void open_page(size_t address)
 	g_notes.open.pages[g_notes.open.pages[0] != 0] = page;       // one instruction can touch two: movs
 }
 
-// Asks the console for the value of the register, or tells it that watched memory is read, and opens the page. An address that is neither ends the program.
+// Opens a page for a register or any part of a watched page. Reports reads of the watched bytes only. Other pages end the program.
 void page_is_touched(size_t place, bool is_write, const byte *instruction)
 {
 	if (is_register(place))

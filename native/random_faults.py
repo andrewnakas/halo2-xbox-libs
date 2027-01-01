@@ -59,7 +59,7 @@ def sources_of(library):
 
 @functools.lru_cache(None)
 def headers_of(file):
-    """All files that a source includes from src/, include/ or in_c/, directly or through others."""
+    """Follow quoted includes in the including file's folder and in include/, even inside conditional blocks."""
     found, waiting = set(), [file]
     while waiting:
         one = waiting.pop()
@@ -195,7 +195,7 @@ class Built:
             self.known.update(made)
 
     def measure(self):
-        """What each run reaches, as a Reached. It is kept in a file as long as neither the program nor a test changes."""
+        """Cache coverage by measured program and the Python tests in the shared, system, network and library test folders."""
         measured = reached.build_to_measure(self.library, self.compilers)
         programs = [os.path.join(os.path.dirname(measured), name) for name in build.programs_of(self.library)]
         mark = hashlib.sha1()
@@ -434,12 +434,12 @@ def functions_from(folder):
 
 
 def is_in_the_original(file, function):
-    """Whether the executable has a function. The folders `orig` have public packages, of which it only took a part; everywhere else it has all."""
+    """Check function names against the symbol list only in orig/. Accept macros and everything outside orig/."""
     folder = os.path.dirname(file)
     return os.path.basename(folder) != 'orig' or function.startswith('#define') or function in functions_from(folder)
 
 
-# Only these network sources participate. Leave out protected traffic, authentication and shared headers.
+# For checks without the game, limit network changes to these sources. Skip shared headers and filter function names in all_faults.
 NETWORK_FILES = """address arp chip dhcp icmp ip lookup packets routes socket_calls socket_options socket_select
 sockets tcp_connection tcp_data udp checksum""".split()
 
@@ -471,8 +471,8 @@ def all_faults(library, target=None):
 
 
 def in_a_row(faults, seed):
-    """The faults in the order that the seed gives them, in which the kinds take turns. A change of the sources only moves the faults of the functions that it
-    touches: the place of a fault depends on its text, and not on its line."""
+    """The faults in the order that the seed gives them, in which the kinds take turns. Within each kind, sort by a hash of the seed, file, function, kind,
+    text before and after the change, and occurrence number."""
     times, kinds = collections.Counter(), {kind: [] for kind in fault_places.KINDS}
     for planted in faults:
         words = f'{planted.file} {planted.fault.function} {planted.fault.kind} {planted.before} {planted.after}'
@@ -484,7 +484,7 @@ def in_a_row(faults, seed):
 
 def carried_over(planted, path, there):
     """The same fault for another copy of its file, `there`, whose lines can have other numbers. Returns its first byte, the line and the column in that copy;
-    or None if the text is another one there."""
+    or None if no matching line has the same bytes through the end of the change."""
     if path == there:
         return planted.fault.start, planted.fault.line_there, planted.fault.column
     ours, theirs = fault_places.Source(path), fault_places.Source(there)
@@ -621,8 +621,8 @@ def summary(library, results):
 
 
 def search(library, seed=1, count=40, only=0, without_game=False):
-    """Tries the first `count` faults of a library in the order that the seed gives. only: the number of one fault, for which all runs that notice it are named.
-    Returns whether each is found or changes nothing."""
+    """Try up to `count` faults in seed order, skipping those the compiler refuses. With `only`, try just that fault.
+    Return true if the requested count is met and every fault is found or changes nothing."""
     start, results = time.monotonic(), {}
     os.makedirs(FOLDER, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers:

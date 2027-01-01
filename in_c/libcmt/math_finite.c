@@ -1,4 +1,4 @@
-// sinh, cosh, tanh and exp of ordinary numbers, and the logarithms, which nothing here uses.
+// sinh, cosh, tanh and exp of ordinary numbers, and the logarithms, used here only by the tests.
 //
 // The C version of src/libcmt/math_finite.asm. All four are made of 2 to a power: e^x is 2^(x * log2(e)). See math_entries.c for the functions
 // themselves, which also take 0, infinite numbers and NaNs.
@@ -132,14 +132,14 @@ static double logarithm(double x, long double log_of_2, int *error)
 	return (double)(log_of_2 * log2l(x));
 }
 
-// Returns the natural logarithm. Nothing in this program uses it.
+// Returns the natural logarithm.
 // Stands for __fFLN (0x3736c6), log_of_zero (0x3736e0) and log_of_infinity (0x3736f0).
 double math_log(double x, int *error)
 {
 	return logarithm(x, k_ln_2, error);
 }
 
-// Returns the logarithm to base 10. Nothing in this program uses it. The original has it inside of log_of_infinity (0x3736f0).
+// Returns the logarithm to base 10. The original has it inside of log_of_infinity (0x3736f0).
 double math_log10(double x, int *error)
 {
 	return logarithm(x, k_log10_2, error);

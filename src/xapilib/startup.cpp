@@ -159,9 +159,9 @@ void WINAPI XapiRestrictCodeSelectorLimit(void)
 	}
 }
 
-// Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the first four bytes of the
-// instruction, with that number, are the expected ones. What this repairs does not show. Then lowers the limit of the kernel's code
-// segment, unless a debug monitor runs.
+// Changes the number in one instruction of the kernel from 0x20 to 0x28. It checks five builds (4034 only on retail kernels)
+// and writes only if the first four bytes of the instruction, with that number, are the expected ones. What this repairs does
+// not show. Without a debug monitor it then calls XapiRestrictCodeSelectorLimit.
 // @retail 0x2d1e74
 void WINAPI XapiApplyKernelPatches(void)
 {
@@ -225,7 +225,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 		ready = FALSE;
 		goto done;
 	}
-	// D: is the disc drive, unless the drive is connected already
+	// on a home console D: is the disc drive, unless the drive is connected already
 	if (!(XboxHardwareInfo.Flags & XBOX_HW_FLAG_ARCADE))
 	{
 		status = IoCreateSymbolicLink(&g_drive_d, &g_cdrom_device);
@@ -276,8 +276,8 @@ done:
 	return ready;
 }
 
-// Starts the library: makes the process heap, connects the drives, and restarts the console into the title's update if there is a
-// good one and this program is not that update itself (XapipUpdateRebootIfNecessary). If the title cannot run here, the console
+// Starts the library, makes the process heap and connects the drives. The game can restart into its update if its path begins
+// with the current or saved target of drive D: (XapipUpdateRebootIfNecessary). If the title cannot run here, the console
 // restarts into the dashboard, which is told the reason.
 // @retail 0x2d1b4e
 void WINAPI XapiInitProcess(void)

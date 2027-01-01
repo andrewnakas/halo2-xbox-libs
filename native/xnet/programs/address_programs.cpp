@@ -20,7 +20,7 @@ void lease()
 	Sleep(1000);
 	start_network(k_parameters_choose_without_dhcp);
 	wait_for_address();
-	Sleep(700000);                // the half of the lease: it has to be renewed
+	Sleep(700000);                // past the renewal time for the 20-minute lease in the lease test
 	wait_for_address();
 	stop_network();
 }

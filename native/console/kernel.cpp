@@ -1,6 +1,5 @@
 // The clock of a made-up console, and what happens while it goes on. Nothing here looks at a real clock, and no code takes any time: the time only goes
-// on when the test or the program says so, when all threads wait, or when somebody waits by looking at the clock again and again. So each run is the same
-// every time. Begin with kernel_run.
+// on when the test or the program says so, when all threads wait, or when somebody waits by looking at the clock again and again. Begin with kernel_run.
 #include "kernel.h"
 
 const dword k_looks_of_waiting = 100;             // who looks at the clock so often at the same moment must be waiting for it
@@ -34,7 +33,7 @@ static void do_due_work()
 	run_timers();
 }
 
-// Goes from one moment at which something is due to the next one, up to `until`. In each of them the threads that wait no more run last.
+// Goes from one moment at which something is due to the next one, up to `until`. Checks for work again after the threads run.
 void kernel_run(int64 until)
 {
 	for (;;)
@@ -70,7 +69,7 @@ static void pass_time_alone(dword units)
 	do_due_work();
 }
 
-// A thread sleeps so long, and the others go on. Without threads, or where nobody may sleep, only the chips and the timers do.
+// A thread sleeps so long, and the others go on. Without threads, or where nobody may sleep, the chips, interrupts and timers go on.
 void kernel_pass_time(dword units)
 {
 	LARGE_INTEGER time;

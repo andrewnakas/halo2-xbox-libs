@@ -8,7 +8,7 @@ static uint32_t magnitude(int32_t a)
 	return a < 0 ? 0 - (uint32_t)a : (uint32_t)a;
 }
 
-// Rounds a * b / c to the nearest integer, with ties away from zero. Returns -1 for c = 0 or a magnitude above INT32_MAX.
+// Rounds a * b / c to nearest, ties away from zero, except for c = INT32_MIN. Returns -1 for c = 0 or a magnitude above INT32_MAX.
 // This excludes INT32_MIN even as a negative result. As a divisor, INT32_MIN keeps its sign bit when negated.
 // The arithmetic shift then gives a rounding bias of 0xc0000000. For example, crt_MulDiv(0, 1, INT32_MIN) returns -1.
 // Stands for MulDiv (0x373a40), which has a piece of code for each combination of signs.

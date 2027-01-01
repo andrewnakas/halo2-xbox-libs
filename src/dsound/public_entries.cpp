@@ -15,7 +15,7 @@ extern "C"
 	long __stdcall XFreeSectionByHandle(void *section);
 }
 
-// The movie player, which calls some of them, is C code, so all of these are C functions.
+// These entries have C linkage. The movie player calls some of them from C.
 extern "C"
 {
 
@@ -53,7 +53,7 @@ HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_ma
 	{
 		if (flags & k_image_in_section)
 		{
-			// from a section of the executable
+
 			handle = XGetSectionHandleA(name);
 			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
@@ -72,7 +72,7 @@ HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_ma
 		}
 		else
 		{
-			// from a file
+
 			handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
@@ -133,7 +133,7 @@ HRESULT __stdcall IDirectSound_GetSpeakerConfig(s_device *device, dword *configu
 	return static_cast<c_device *>(device)->get_speaker_configuration(configuration);
 }
 
-// Reads `size` bytes of the state of an effect.
+// Reads bytes at an offset in the running effect's state, excluding pending writes.
 // @retail 0x37b5e6
 HRESULT __stdcall IDirectSound_GetEffectData(s_device *device, dword effect, dword offset, void *data, dword size)
 {
@@ -155,7 +155,7 @@ HRESULT __stdcall IDirectSound_SetMixBinHeadroom(s_device *device, dword mixbin,
 	return static_cast<c_device *>(device)->set_mixbin_headroom(mixbin, headroom);
 }
 
-// Starts all voices that wait for each other (_pause_for_group) and for nothing else.
+// With a nonzero group count, resumes voices that have started and are paused only for the group.
 // @retail 0x37b657
 HRESULT __stdcall IDirectSound_SynchPlayback(s_device *device)
 {
@@ -184,15 +184,15 @@ HRESULT __stdcall IDirectSound_CommitDeferredSettings(s_device *device)
 	return static_cast<c_device *>(device)->commit_deferred_settings();
 }
 
-// Sets how many meters a unit of the title's space has. This function and the next four set values of the listener; `deferred`
-// may be k_ds3d_deferred, which c_device::set_distance_factor explains.
+// Sets meters per game unit for the listener,
+// committing pending changes unless deferred.
 // @retail 0x37d506
 HRESULT __stdcall IDirectSound_SetDistanceFactor(s_device *device, float factor, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_distance_factor(factor, deferred);
 }
 
-// Sets how strong the Doppler effect is.
+// Sets the listener's multiplier for pitch shifts due to motion, optionally deferring the change.
 // @retail 0x37d52a
 HRESULT __stdcall IDirectSound_SetDopplerFactor(s_device *device, float factor, dword deferred)
 {
@@ -228,8 +228,8 @@ dword __stdcall IDirectSoundBuffer_Release(s_buffer *buffer)
 	return static_cast<c_buffer *>(buffer)->release();
 }
 
-// Does nothing and returns 0. The title calls it when it has written the pieces that IDirectSoundBuffer_Lock gave it; the processor
-// reads the memory itself.
+// Does nothing and returns 0. The movie player calls it after writing the pieces from IDirectSoundBuffer_Lock.
+// The processor reads the memory itself.
 // @retail 0x379f40
 HRESULT __stdcall sound_buffer_unlock(s_buffer *, void * /* first piece */, dword /* bytes */, void * /* second piece */, dword /* bytes */)
 {
@@ -265,7 +265,7 @@ HRESULT __stdcall IDirectSoundBuffer_Pause(s_buffer *buffer, dword mode)
 	return static_cast<c_buffer *>(buffer)->pause(mode);
 }
 
-// Gets what a buffer does at the moment, as k_buffer_ bits.
+// Reports playback, pause and loop flags, counting a buffer still stopping as playing.
 // @retail 0x37b75b
 HRESULT __stdcall IDirectSoundBuffer_GetStatus(s_buffer *buffer, dword *status)
 {
@@ -353,8 +353,8 @@ HRESULT __stdcall IDirectSoundBuffer_GetVoiceProperties(s_buffer *buffer, s_voic
 	return static_cast<c_buffer *>(buffer)->get_levels(levels);
 }
 
-// Sets where a buffer is, in units of the title's space. This function and the next six need a buffer with k_voice_3d; `deferred`
-// may be k_ds3d_deferred, which c_buffer::set_3d_position explains.
+// Places a 3-D buffer in game coordinates. A deferred change waits for a 3-D update while the voice plays.
+// An immediate change to the same voice can trigger that update.
 // @retail 0x37c668
 HRESULT __stdcall IDirectSoundBuffer_SetPosition(s_buffer *buffer, float x, float y, float z, dword deferred)
 {
@@ -382,7 +382,7 @@ HRESULT __stdcall IDirectSoundBuffer_SetMinDistance(s_buffer *buffer, float dist
 	return static_cast<c_buffer *>(buffer)->set_min_distance(distance, deferred);
 }
 
-// Sets how strong the Doppler effect of a buffer is.
+// Scales the pitch shift from buffer motion in combination with the listener's Doppler factor.
 // @retail 0x37c69d
 HRESULT __stdcall IDirectSoundBuffer_SetDopplerFactor(s_buffer *buffer, float factor, dword deferred)
 {
@@ -396,7 +396,7 @@ HRESULT __stdcall IDirectSoundBuffer_SetRolloffFactor(s_buffer *buffer, float fa
 	return static_cast<c_buffer *>(buffer)->set_rolloff_factor(factor, deferred);
 }
 
-// Sets how a buffer takes part in the listener's reverb.
+// Sets a 3-D buffer's direct and reflected levels, obstruction and occlusion now or at the next update.
 // @retail 0x37c6e5
 HRESULT __stdcall IDirectSoundBuffer_SetI3DL2Source(s_buffer *buffer, const s_voice_reverb_values *reverb, dword deferred)
 {
@@ -417,14 +417,14 @@ HRESULT __stdcall IDirectSoundStream_SetPitch(c_media_object *stream, long pitch
 	return static_cast<c_stream *>(stream)->set_pitch(pitch);
 }
 
-// Sets one of the two oscillators of a stream.
+// Sets stream oscillator zero for volume, pitch and filter modulation or oscillator one for pitch alone.
 // @retail 0x37b809
 HRESULT __stdcall IDirectSoundStream_SetLFO(c_media_object *stream, const s_oscillator *oscillator)
 {
 	return static_cast<c_stream *>(stream)->set_oscillator(oscillator);
 }
 
-// Sets one of the two envelopes of a stream.
+// Sets a stream envelope, applying pitch and filter changes only for envelope zero.
 // @retail 0x37b80e
 HRESULT __stdcall IDirectSoundStream_SetEG(c_media_object *stream, const s_envelope *envelope)
 {
@@ -466,7 +466,7 @@ HRESULT __stdcall IDirectSoundStream_SetOutputBuffer(c_media_object *stream, s_b
 	return static_cast<c_stream *>(stream)->set_output(output);
 }
 
-// Pauses a stream or lets it go on; `mode` is an e_pause.
+// Pauses or resumes a stream, optionally holding packets before playback or waiting for a synchronized start.
 // @retail 0x37b822
 HRESULT __stdcall IDirectSoundStream_Pause(c_media_object *stream, dword mode)
 {

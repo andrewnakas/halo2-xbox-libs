@@ -162,7 +162,7 @@ done:
 _fft_columns_to_rows	endp
 
 	align 16
-; Does the same as fft_columns_to_rows for a source in two arrays.
+; Multiplies four split columns by complex factors and writes four rows of pairs, conjugating the factors for an inverse FFT.
 ; void fft_split_columns_to_rows(const float *re, const float *im, complex *dest, const float *factors, int direction, int stride, int count)
 ; @asm 0x36a700
 	public _fft_split_columns_to_rows
@@ -318,7 +318,7 @@ store_two_rows_apart macro
 	endm
 
 	align 16
-; Does the same as fft_rows_to_columns with two arrays as the result.
+; Scatters four rows of grouped real and imaginary values into four columns of separate real and imaginary arrays.
 ; void fft_split_rows_to_columns(float *re, float *im, const float *source, int stride, int count)
 ; @asm 0x36aea0
 	public _fft_split_rows_to_columns
@@ -454,12 +454,12 @@ name	endp
 	endm
 
 	align 16
-; Joins the two halves of a forward transform.
+; Combines the even and odd terms of a forward FFT in place. Sums go in the first half and differences in the second.
 ; @asm 0x36af90
 	last_step _fft_forward_join_halves, subps, addps
 
 	align 16
-; Joins the two halves of an inverse transform.
+; Combines the even and odd terms of an inverse FFT in place. Sums go in the first half and differences in the second.
 ; @asm 0x36b3d0
 	last_step _fft_inverse_join_halves, addps, subps
 
@@ -529,12 +529,12 @@ name	endp
 	endm
 
 	align 16
-; Joins the two halves of a forward transform, in two arrays.
+; Joins the halves of a forward FFT in separate real and imaginary arrays, putting sums first and differences second.
 ; @asm 0x36b810
 	last_step_apart _fft_split_forward_join_halves, subps, addps
 
 	align 16
-; Joins the two halves of an inverse transform, in two arrays.
+; Joins the halves of an inverse FFT in separate real and imaginary arrays, putting sums first and differences second.
 ; @asm 0x36ba60
 	last_step_apart _fft_split_inverse_join_halves, addps, subps
 

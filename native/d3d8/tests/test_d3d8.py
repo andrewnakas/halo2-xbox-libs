@@ -1,6 +1,5 @@
-"""The graphics library: what a game calls, from the device to the swap, and everything that the chip is told. The calls and their values are made up; the rows of
-random calls are the same in each run. Begin with triangle in device_runs.py. Here are the runs in which the game writes into the library's tables or asks it
-questions, the random ones, and the list of all."""
+"""Compare graphics calls and chip commands with the original. Start with triangle in device_runs.py.
+RUNS collects the device, texture and drawing tests. This file adds direct table writes, queries and repeatable random calls."""
 import random
 import struct
 import zlib
@@ -8,7 +7,9 @@ import zlib
 import device_runs
 import drawing_runs
 import texture_runs
+from beside import VARIABLES
 from game import Games
+from game_side import SHARED
 from graphics_calls import (A8R8G8B8, CLEAR_ALL, CUBE, D16, DXT1, LINEAR_R5G6B5, LINEAR_X8R8G8B8, P8, PLAIN_INDICES, R5G6B5, STAGE_STATES, STATES,
                             TRIANGLES, TWO_SIDED, VERTEX_BLEND, VOLUME, any_float, any_matrix, any_value, floats, identity, make_device, make_shader,
                             make_streams, make_texture, projection, set_any_stage_state, set_any_state, slots)
@@ -29,16 +30,16 @@ def own_tables(g):
     make_device(g)
     g.call('d3d_set_vertex_shader', 0x1d2)
     stream = g.place([1, g.physical([r.random() for _ in range(300)]) & 0xfffffff, 0])
-    g.write_table(0x408458, [36, 0, stream])               # g_stream_sources[0]: stride, distance, buffer
+    g.write_table(VARIABLES['g_stream_sources'], [36, 0, stream])  # stride, offset, buffer
     indices = g.place(struct.pack('<6H', *range(6)))
     for turn in range(60):
         changed = 0x40                                      # the streams
         for _ in range(5):
             stage, state = r.randrange(4), r.randrange(12)
-            g.write_table(0x404dd0 + 128 * stage + 4 * state, [any_value(r, STAGE_STATES[state])])
+            g.write_table(SHARED['g_stage_states'] + 128 * stage + 4 * state, [any_value(r, STAGE_STATES[state])])
             changed |= 1 << stage
             state = r.randrange(92, 124)
-            g.write_table(0x407498 + 4 * state, [any_value(r, STATES[state])])
+            g.write_table(SHARED['g_render_states'] + 4 * state, [any_value(r, STATES[state])])
             changed |= 0x2000 | 0x100 | 0x1000 | 0x200
         for side in range(2):
             g.set_member('materials', [r.random() for _ in range(16)] + [r.choice((0.0, 1.0, 5.0, 20.0, 80.0, 500.0))], 68 * side)
@@ -55,7 +56,7 @@ def own_tables(g):
         g.call('D3DDevice_SetRenderStateNotInline', TWO_SIDED, int(turn % 3 == 0))
         g.call('D3DDevice_SetRenderStateNotInline', VERTEX_BLEND, r.choice((0, 0, 1, 3)))
         g.call('d3d_set_matrix', r.choice((0, 6, 7, 8, 9)), g.place(any_matrix(r)))
-        g.write_table(0x407490, [g.memory.read32(0x407490) | changed])        # g_changes
+        g.write_table(SHARED['g_changes'], [g.memory.read32(SHARED['g_changes']) | changed])
         if turn >= 30:                                      # and the push buffer is full somewhere in the middle of the call
             drawing_runs.fill_segment(g, 3 * (turn - 30) + 1)
         if turn % 2:

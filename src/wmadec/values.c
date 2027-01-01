@@ -102,7 +102,7 @@ long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, lo
 	return result;
 }
 
-// Reads the values of a channel, if it is coded. The results are those of channel_read_values_to.
+// Reads a coded channel's values up to value_count and returns 0 without reading bits for an uncoded channel.
 // @retail 0x390118
 long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword *bits_counted)
 {
@@ -113,8 +113,8 @@ long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword
 	return result;
 }
 
-// Reads the values of all channels that are coded. If the data runs out the next call goes on at the same place. The results are those of
-// channel_read_values_to.
+// Reads the values of all channels that are coded. A retry resumes at the same value except for the
+// missing sign described in channel_read_pair. The results are those of channel_read_values_to.
 // @retail 0x390138
 long __stdcall block_read_values(s_decoder *decoder, s_channel *channels, dword *bits_counted)
 {
@@ -152,8 +152,8 @@ float __stdcall channel_band_factor(s_codec *codec, s_channel *channel, long ban
 // Reads the values of a channel straight into its spectrum, each one times the factor of its band. The exponents, and with them the
 // bands, may come from an earlier block of another size; the names that begin with old_ belong to that one. Before the first call for a
 // channel s_codec::value_position must be first_line - 1, one line in front of the first value, and the lines from first_line to before
-// last_line must be 0; the others are cleared here. Returns k_decoder_no_data if the data has run out, where the next call goes on at the
-// same place, k_decoder_bad_data if there are no exponents yet or if the block has no size, or another error of channel_read_pair.
+// last_line must be 0. The others are cleared here. Returns k_decoder_no_data if the data has run out (see channel_read_pair for
+// retries), k_decoder_bad_data if there are no exponents yet or if the block has no size, or another error of channel_read_pair.
 // @retail 0x38c180
 long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *bits_counted)
 {

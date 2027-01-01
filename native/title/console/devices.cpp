@@ -4,7 +4,7 @@
 #include "devices.h"
 #include "chip.h"
 
-enum { k_sound_frames_at_once = 8 };                   // of 32 samples: the sound chip is looked after every 5 milliseconds
+enum { k_sound_frames_at_once = 8 };                   // frames of 32 samples per channel, about 5.33 ms in all
 
 // Pages for the chips at the beginning, the pool of the kernel behind them, and what the graphics chip keeps at the end.
 void devices_start(const s_console_setup *setup)
@@ -75,7 +75,7 @@ static dword sum_of_new_sound()
 	return sum;
 }
 
-// How far the sound chip is, the sum over its sound, how many registers were written, and for each of them where, how many bytes, and what.
+// How far the sound chip is, the sum over its sound, how many registers were written, and the address, size and value of each write that fits.
 static void tell_sound()
 {
 	dword count = MIN(g_chip.log_count, k_chip_log_size), words = 0;

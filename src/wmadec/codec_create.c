@@ -39,7 +39,7 @@ void *__stdcall decoder_allocate_memory(dword size)
 	return malloc(size);
 }
 
-// Frees memory of decoder_allocate_memory.
+// Releases an ordinary decoder allocation, accepting null and leaving aligned blocks to decoder_free_aligned.
 // @retail 0x38b192
 void __stdcall decoder_free_memory(void *memory)
 {

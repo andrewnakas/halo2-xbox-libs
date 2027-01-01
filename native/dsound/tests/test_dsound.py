@@ -544,8 +544,8 @@ def output_in_two_steps(o, r, turn):
 
 @cases(16)
 def told_at_places(o, r, turn):
-    """The library sets events when a buffer passes some places, and when it stops. No function of this program asks for that, so the test writes the places into the
-    settings of the buffer."""
+    """The library sets events when a buffer passes some places, and when it stops. The test calls watch_buffer to set the events directly in the
+    buffer settings."""
     row = Row(r)
     row.begin()
     row.create_buffer(flags=0)
@@ -888,16 +888,12 @@ from sound_output import in_a_program
 
 def registers():
     """The names of the registers by their addresses, from include/dsound_registers.h: those of the chip, of the codec, and of its two outputs."""
-    text = open(os.path.join(ROOT, 'include', 'dsound_registers.h'), encoding='utf-8').read()
-
-    def numbers(start, end=''):
-        return [(name, int(value, 16)) for name, value in re.findall(rf'#define {start}(\w+)\s+(0x[0-9a-f]+)', text.split(end)[0] if end else text)]
-    names = {WINDOW + value: name for name, value in numbers('APU_') if name != 'BASE'}
+    names = {WINDOW + value: name for name, value in chip_rules.register_offsets('APU_') if name != 'BASE'}
     # below 0x100 lie the registers of the codec itself, whose numbers are their places divided by two
-    names.update({CODEC + value * (1 if value > 0x100 else 2): f'codec: {name}' for name, value in numbers('k_codec_')
+    names.update({CODEC + value * (1 if value > 0x100 else 2): f'codec: {name}' for name, value in chip_rules.register_offsets('k_codec_')
                   if name in ('global_control', 'global_status', 'digital_format', 'master_volume', 'samples_volume', 'power')})
     for output, first in (('analog', 0x110), ('digital', 0x170)):
-        names.update({CODEC + first + value: f'{output} output: {name}' for name, value in numbers('k_channel_', '#define k_channel_status_')})
+        names.update({CODEC + first + value: f'{output} output: {name}' for name, value in chip_rules.register_offsets('k_channel_', '#define k_channel_status_')})
     return names
 
 
@@ -945,7 +941,7 @@ def writes_equal(pairs):
 def effects_near(calls):
     """The filters of the effects are fractions of 24 bits and may be off by one in the last place. A delay of the reverb is a number of samples with its
     fraction cut off, and then a multiple of 4 samples, 16 bytes: if it lies just below a whole sample it may be the next such multiple. `calls`: the
-    calls that give such numbers, as a pattern. With all others everything has to be equal."""
+    calls that give such numbers, as a pattern. Other calls must match. Fewer than one percent of all words may differ."""
     def judge(pairs):
         count, near, steps = sum(len(a) // 4 for _, a, _ in pairs), 0, 0
         for call, a, b in different(pairs):
@@ -995,7 +991,8 @@ class Sounds(Calculations):
     """The tests of the sound library, which can also show a row."""
 
     def show(self, group, program):
-        """Runs the first row of a group and prints each call, and what it has written into registers. Returns whether the program came to its end."""
+        """Runs the first row and prints calls and register writes. At 100 writes or more it prints a count. Returns whether the program exited
+        successfully."""
         _, message, _ = self.groups[group](None, random.Random(f'native {group} 0'), 0)
         done = subprocess.run([program], input=message, capture_output=True)
         for name, data in blocks(done.stdout):

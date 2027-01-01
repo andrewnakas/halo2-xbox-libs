@@ -32,11 +32,11 @@ The command exits with 1 if a build or check fails or no requested build can run
 | Library | What the tests check |
 | --- | --- |
 | values | The reader and layout checker give the expected results and messages for invented files. |
-| zlib, libcmt | Python and native zlib unpack each other's streams. Tests cover flushes, errors, integer conversions, printing, scanning, strings, math and sorting. |
-| xnet, xonline | Simulated machines exchange packets. Cabinet tests check frame lengths, file size and digest, and rejection of a short block. |
-| gamepads, dsound | The printed reports, motor speeds, sound levels and sample count match the expected output. |
+| zlib, libcmt | Python and native zlib unpack each other's streams. C tests check formatting, scanning, strings, buffered I/O, rounding, exceptions and sorting. |
+| xnet, xonline | Simulated peers check leases, DNS, TCP windows and timeouts. Cabinet tests check frame lengths, file size, digest and short blocks. |
+| gamepads, dsound | Four ports report button pressure, motor speeds and replacements. Sound checks cover levels and sample counts. |
 | pc, pc_runs | The example tests cover saved files, sound and messages. Each selected `pc_runs` test checks an output line and the exit code. With a 32-bit reference and a second build it also compares logs and files. |
-| xpp, voice | Simulated USB devices, headsets and codecs exercise the drivers and voice engine. The 64-bit tests need to link a 32-bit program for record layouts. They never run it. |
+| xpp, voice | Simulated USB devices, headsets and codecs test drivers, chat and voice mail. The 64-bit tests link a 32-bit program for record layouts. They never run it. |
 | xapilib, crt, other, xonlines, pc_steps | These need a runnable 32-bit build. They check files, memory, settings, threads and cable status. Some runs compare the PC and simulated kernels. |
 
 A [temporary file](../native/tests/sample_values.py) supplies drive names, heap sizes and sound formats. Only tests with the game can

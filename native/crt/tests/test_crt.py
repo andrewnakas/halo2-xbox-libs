@@ -524,7 +524,7 @@ def languages(g):
 
 @run
 def many_streams(g):
-    """More streams than the first table has room for, and all closed with one call."""
+    """More streams than the first table has room for. One call closes all that remain."""
     streams = [g.call('fopen', f'T:\\{number}.txt', 'w') for number in range(40)]
     g.expect('one is missing', 0 not in streams and len(set(streams)) == 40)
     for number, stream in enumerate(streams):

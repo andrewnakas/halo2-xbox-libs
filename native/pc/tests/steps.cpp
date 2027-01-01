@@ -1,4 +1,4 @@
-// The kernel of native/pc under the runs that native/system has for the made-up one: test_pc_steps.py plays each on both. Everything between the test and the
+// The kernel of native/pc under the runs that native/system has for the made-up one: test_pc_steps.py plays selected runs on both. Everything between the test and the
 // library is what native/system has, but for the kernel, which here is no test but libpc.a. This file connects the two. Begin with own_variables below.
 //
 // Three things are not those of a PC, so that two runs are the same: the clock (clock_of_a_test.cpp); the memory for the chips, which lies where the console has

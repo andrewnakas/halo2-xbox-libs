@@ -16,7 +16,7 @@ void scale_floats(float factor, float *vector, int count)
 }
 
 // Multiplies two vectors of complex numbers element by element: (x + j*y) * (u + j*v) is x*u - y*v + j*(x*v + y*u). `dest` may be `a` or `b`.
-// Stands for multiply_complex (0x365790), which nothing calls.
+// Stands for multiply_complex (0x365790).
 void multiply_complex(const s_complex *a, const s_complex *b, s_complex *dest, int count)
 {
 	int i;

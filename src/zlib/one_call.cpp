@@ -34,14 +34,14 @@
 // @symbol putShortMSB 0x2cb8c0           writes 16 bits, the high byte first
 // @symbol flush_pending 0x2cb8f0         copies finished bytes to the caller, as many as there is room for
 // @symbol deflate 0x2cb960               packs until the input or the room for the result ends
-// @symbol deflateEnd 0x2cbbf0            frees what deflateInit2_ has allocated
-// @symbol read_buf 0x2cbc90              takes input into the window and adds it to the checksum
+// @symbol deflateEnd 0x2cbbf0            frees the packing state and buffers if it recognizes the state
+// @symbol read_buf 0x2cbc90              copies input for every stream. Only streams with a zlib header update the checksum.
 // @symbol lm_init 0x2cbd00               empties the hash table and sets how long to search at this level
 // @symbol longest_match 0x2cbd90         looks for the longest match, within the limits of the level
 // @symbol fill_window 0x2cbf00           moves the window on and fills it with input
 // @symbol deflate_stored 0x2cc020        level 0: writes the data as they are
 // @symbol deflate_fast 0x2cc170          levels 1 to 3: takes the longest match that it finds at a place, without a look one byte further on
-// @symbol deflate_slow 0x2cc470          levels 4 to 9: first looks for a longer match one byte further on
+// @symbol deflate_slow 0x2cc470          levels 4 to 9: looks one byte ahead for a better match if the current one is short
 // ---- inflate.c
 // @symbol inflateReset 0x2cc850          sets the state back to the beginning of a stream
 // @symbol inflateEnd 0x2cc890            frees all memory of the unpacking
@@ -54,18 +54,18 @@
 // @symbol gen_bitlen 0x2ccf60            decides how many bits each value of a tree gets
 // @symbol gen_codes 0x2cd1a0             makes the codes from the numbers of bits
 // @symbol build_tree 0x2cd220            makes a Huffman tree from the counts of its values
-// @symbol scan_tree 0x2cd410             counts how often each code length occurs in a tree
+// @symbol scan_tree 0x2cd410             counts the symbols for code lengths and runs of repeated lengths
 // @symbol send_tree 0x2cd4f0             writes the code lengths of a tree, packed
 // @symbol build_bl_tree 0x2cda00         makes the tree that packs the code lengths of the other two
 // @symbol send_all_trees 0x2cda70        writes the three trees in front of their block
 // @symbol _tr_stored_block 0x2cdce0      writes a block as it is
-// @symbol _tr_align 0x2cdd80             writes an empty block, for Z_PARTIAL_FLUSH; not used by the two entries
+// @symbol _tr_align 0x2cdd80             writes one or two empty blocks so a partial flush can be decoded
 // @symbol _tr_flush_block 0x2cdf70       ends a block and writes it: as it is, with the fixed codes or with its own
 // @symbol compress_block 0x2ce140        writes the matches and single bytes of a block in its codes
 // @symbol set_data_type 0x2ce570         guesses from the counts whether the data are text
 // @symbol bi_flush 0x2ce600              writes the whole bytes that wait in the bit buffer
 // @symbol bi_windup 0x2ce680             writes all of the bit buffer, filled up to a whole byte
-// @symbol copy_block 0x2ce6f0            writes bytes as they are, with their number in front
+// @symbol copy_block 0x2ce6f0            copies bytes, optionally preceded by their length and its complement
 // ---- zutil.c
 // @symbol zcalloc 0x2ce780               allocates with calloc, if the caller has no function for it
 // @symbol zcfree 0x2ce7a0                frees with free, if the caller has no function for it
@@ -87,7 +87,7 @@
 // @symbol inflate_codes_new 0x2cfd30     allocates the state for the matches and single bytes of a block
 // @symbol inflate_codes 0x2cfd70         unpacks the matches and single bytes of a block
 // ---- inffast.c
-// @symbol inflate_fast 0x2d0460          the same without a check at each byte, while input and room are plenty
+// @symbol inflate_fast 0x2d0460          decodes literals and matches while input and window space suffice
 extern "C" {
 // zlib.h declares zlib's own two under these names, with fewer parameters: here they get other names, which nothing uses
 #define compress2 zlib_compress2
@@ -110,7 +110,7 @@ static __forceinline void stream_prepare(z_stream &stream, Bytef *target, uLong 
 }
 
 // Packs a buffer. *target_length gives the room at `target` in bytes. On success it holds the packed byte count and the call returns Z_OK.
-// Level 0 stores the bytes in blocks. Level 9 is slowest and usually packs them tightest. Z_DEFAULT_COMPRESSION selects level 6.
+// Level 0 stores the bytes in blocks. Level 9 allows the longest search for a match. Z_DEFAULT_COMPRESSION selects level 6.
 // zlib calls allocate(opaque, count, size of one) and release(opaque, address). A null function selects calloc or free respectively.
 // If `allocate` is null, `release` gets null for `opaque` too. Returns Z_BUF_ERROR for too little room and Z_MEM_ERROR if allocation fails.
 // An invalid level, a null target or a null source with nonzero length gives Z_STREAM_ERROR. A null source is valid for empty input.

@@ -93,7 +93,7 @@ long __stdcall decoder_take_samples(s_decoder_handle *handle, word *count, short
 	return superframe_take_samples(handle->decoder, count, to, size);
 }
 
-// Reports the release, frees the codec and then frees the decoder.
+// Frees the codec and decoder after calling a notification hook that does nothing.
 // @retail 0x38a1f6
 void __stdcall decoder_free(s_decoder *decoder)
 {
@@ -103,7 +103,7 @@ void __stdcall decoder_free(s_decoder *decoder)
 	decoder_free_memory(decoder);
 }
 
-// Allocates a decoder and clears it. Returns null if there is no memory. The two parameters only go to decoder_notice, which does nothing.
+// Allocates a decoder ready to start a new superframe, returning null if allocation fails.
 // @retail 0x38a21a
 s_decoder *__stdcall decoder_allocate(dword unused, dword unused_2)
 {
@@ -167,8 +167,8 @@ long __stdcall superframe_reset(s_decoder *decoder)
 // finish the last frame of that one and clears the overlap, and as many samples as the next block has will not be heard. The same happens
 // after superframe_reset, and at the beginning of a stream, where codec_drop_first_samples decides how many are not heard. Streams without
 // headers have no numbers, so there a loss is not noticed. Returns 0, k_decoder_no_data if the data has run out, where the call can be
-// repeated, or if the stream has ended, another error of bits_fetch, or E_FAIL if a stream without headers had ended already before its
-// number changed. As in the original a second superframe is lost if the data runs out while this skips the bits after a loss: the header
+// repeated, or if the stream has ended, another error of bits_fetch, or E_FAIL if is_at_end is still set after the number changes in a stream
+// without headers. As in the original a second superframe is lost if the data runs out while this skips the bits after a loss: the header
 // is used up already, so the repeated call goes on to the superframe after this one, and does not notice that one is missing, because the
 // two numbers follow each other.
 // @retail 0x38a4e3
@@ -622,7 +622,7 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 // Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and the choice of
 // functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is, and returns 0. superframe_samples
 // is not used; `out`, which may be null, gets 0 only when all of this is done. Returns 0, k_decoder_unsupported for more than two channels
-// or if `must_be_zero` is not 0, or E_OUTOFMEMORY. As in the original decoder_set_up passes the result of
+// or if the low 16 bits of `must_be_zero` are nonzero, or E_OUTOFMEMORY. As in the original decoder_set_up passes the result of
 // decoder_frame_samples straight to codec_set_up. The caller must supply a format that gives a valid frame size.
 // The frame size counts samples in one channel.
 // @retail 0x38ae77

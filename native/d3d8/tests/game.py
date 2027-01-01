@@ -167,7 +167,7 @@ class Games(Runs):
         return chip_words.words_of(entry)
 
     def compare(self, ours, theirs):
-        """The same as for all libraries, but some values may be a little off. Then the remark says how many are."""
+        """The same as for all libraries, but some values may be a little off. The remark counts only written commands that differ."""
         calculated = sum(entry[0] == 'written' and entry[2] in CALCULATED for entry in ours)
         off = most = 0
         for a, b in zip(ours, theirs):

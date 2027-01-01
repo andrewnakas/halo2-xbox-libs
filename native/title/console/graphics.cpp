@@ -22,8 +22,8 @@ static void set_chip_clock()
 }
 
 // The library waits for the chip by looking at a register or at memory again and again, and the chip waits for the display. On a real console the time
-// goes by. Here none passes while a library works, so whoever looks so often at the same moment waits: the clock goes on to the next retrace, and
-// whatever is due until then is done.
+// goes by. Here none passes while a library works, so whoever looks so often at the same moment waits: the clock goes just past the next retrace.
+// Chips, interrupts and timers run while other threads wait.
 void graphics_wait_for_display()
 {
 	const dword k_looks_of_a_loop = 32;

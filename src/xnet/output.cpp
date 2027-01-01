@@ -65,7 +65,7 @@ void c_stack::output_add(s_packet *packet, s_ip_address next_hop)
 	output_request();
 }
 
-// Lets the kernel call output_run soon (as a deferred procedure call).
+// Asks the kernel to call output_run soon unless output has been halted.
 // @retail 0x3dc73f
 void c_stack::output_request()
 {
@@ -149,7 +149,7 @@ release:
 	}
 }
 
-// Runs the output; the kernel calls this after output_request.
+// Drains the output queue after a deferred send request until the chip runs out of space or the queue is empty.
 // @retail 0x3dcf81
 void __stdcall output_routine(KDPC *, void *stack, void *, void *)
 {

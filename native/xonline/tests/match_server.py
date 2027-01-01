@@ -87,7 +87,7 @@ class MatchServer:
         return name + KEY if is_new else b''
 
     def search(self, body):
-        """All sessions in which the attributes of a question are the same; the types have to fit, too. One that is empty in the question fits always."""
+        """FIND_ONE selects by session ID. Other searches match types and values, with empty attributes as wildcards."""
         title, question, address, users, router = struct.unpack_from('<Ii36sHH', body, 4)
         wanted = read_attributes(body, *struct.unpack_from('<I', body, 0x34), 0x38)
         self.note('search', title, question, users, router, wanted)

@@ -168,7 +168,7 @@ void warp_find_piece(short *first, short *last, short *left, short *right, short
 	far_reach = SCALED(pitch, 1.3f);
 	search_end = expected + SCALED(pitch, 1.3f);
 	FIND_HIGHEST
-	// More than a pitch away: there must be one a pitch earlier
+	// More than a pitch away. Look again around a pitch earlier.
 	if (pulse > start + pitch)
 	{
 		expected = pulse - shift;
@@ -224,9 +224,9 @@ void warp_find_piece(short *first, short *last, short *left, short *right, short
 }
 
 // Moves one piece of the residual to where it fits the target best and stretches it on the way: the change of the shift grows from 0 to
-// `offset` over the piece. It tries changes from `left` samples down to -`right`, one sample apart, and computes the product with the target
-// for each. A parabola through each three neighboring products has its top between them; the highest of these tops gives the change, with a
-// fraction of a sample, and the product. That product, divided by the root of both energies (the piece as it is without a change), must
+// `offset` at the next piece. It tries changes from `left` down to -`right`, one sample apart. For three
+// neighboring products with the target it takes the highest point of their parabola within half a sample
+// of the middle. The best such product, divided by sqrt(target energy * unchanged piece energy), must
 // reach `threshold`. If it does not, or if there is no pulse, the piece keeps the shift of the one before.
 // @retail 0x34be50
 void warp_piece(float *out, const float *residual, const float *target, float *shift, short *start, short has_pulse, short first, short last,
@@ -263,7 +263,7 @@ void warp_piece(float *out, const float *residual, const float *target, float *s
 			current = dot_product(moved, &target[first], count);
 			if (i > 1)
 			{
-				// The peak of the parabola through three neighbors, at most half a sample from the middle one
+				// Maximum of the parabola within half a sample of the middle point, including both ends
 				slope = (current - earlier) * 0.5f;
 				curve = (earlier + current) * 0.5f - middle;
 				if (fabs(slope) <= fabs(curve) && curve < 0.0f)
@@ -299,8 +299,8 @@ void warp_piece(float *out, const float *residual, const float *target, float *s
 	*start = first + count;
 }
 
-// Shifts half a frame of the residual, piece by piece; without `bend` it moves as a whole, by whole samples. `start` tells
-// where to begin and afterward how far it went into the next half; `part` is the number of the half.
+// Shifts half a frame of the residual, piece by piece. `start` tells where to begin and afterward how far it went into
+// the next half. Without `bend` it shifts only the part still to do, by whole samples. `part` is the number of the half.
 // @retail 0x34c137
 void warp_half_frame(float *out, float *shift, float correlation, const float *target, const float *residual, short part, short *start, float pitch,
 	const float *energy, int bend, const s_shift_limits *limits)

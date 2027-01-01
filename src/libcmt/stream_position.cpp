@@ -6,8 +6,8 @@
 // ---- the position
 
 // Sets the position of a stream that the caller has locked. Returns 0, or -1 on failure. If the stream is only for reading and has
-// a buffer of _getbuf, that is filled with only 512 bytes the next time. As in the original a failure of _ftell_lk or _flush is not
-// noticed: the -1 of the first is even added to `offset`, and the stream moves to a wrong place, or the seek fails.
+// a buffer of _getbuf with no size chosen, the next fill asks for 512 bytes. A failure of _flush goes unnoticed. With SEEK_CUR
+// even the -1 of a failed _ftell_lk is added to `offset`, and the stream moves to a wrong place, or the seek fails.
 // @retail 0x322529
 extern "C" int __cdecl _fseek_lk(FILE *stream, long offset, int origin)
 {
@@ -174,8 +174,8 @@ extern "C" int __cdecl _fflush_lk(FILE *stream)
 }
 
 // Flushes the open streams. With _flush_all that is every one, and the result is for how many it went well. With _flush_written it is only
-// those with the flag _IOWRT, that is those for writing only, and of those for both the ones that were written last; the result is 0 then, or
-// EOF if one failed.
+// those with the flag _IOWRT. A stream open for both loses that flag when _flush successfully writes a nonempty buffer.
+// With _flush_written the result is 0, or EOF if one failed.
 // @retail 0x322992
 extern "C" int __cdecl flush_streams(int which)
 {

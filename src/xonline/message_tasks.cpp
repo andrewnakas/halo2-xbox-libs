@@ -79,7 +79,6 @@ s_request_info *c_client::message_task_get_info(s_message_task *task)
 	return (s_request_info *)task->post.data;
 }
 
-// Returns the place of the user who has begun a task.
 // @retail 0x3a9208
 long c_client::message_task_get_user(s_message_task *task)
 {
@@ -115,7 +114,7 @@ void c_client::message_task_close(s_message_task *task)
 }
 
 // Waits for the answer to a deletion. Returns 0 while it waits, then k_online_done or an error at each call: k_online_bad_reply if the answer is
-// missing or wrong, or what the server says. After an error the list is read again, because the message is gone here.
+// missing or wrong, or what the server says. An error marks the list for another read because the message is gone here.
 // @retail 0x3a9407
 HRESULT c_client::messages_delete_step(s_message_task *task)
 {
@@ -158,9 +157,9 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 }
 
 // Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. The requests to other
-// services go through here, too, but of their reply it only checks that there is one with the status k_http_ok; the caller, message_request_step,
-// reads it.
-// Returns 0 while it works, then the same result at each call: k_online_done, k_messages_not_to_all if a receiver got an error,
+// services go through here, too. For those it checks for a reply with status k_http_ok and passes on the web result. The caller,
+// message_request_step, reads the reply.
+// Returns 0 while it works. For an ordinary send it then returns k_online_done, k_messages_not_to_all if a receiver got an error,
 // k_online_bad_reply if the answer is missing or wrong (a result of 0 for a receiver is wrong, too), or the error of an upload, of the request
 // or of the server. At the end the task lets go of the message.
 // @retail 0x3a94b5
@@ -330,16 +329,16 @@ void c_client::message_task_set_user(s_message_task *task, long old_user, long u
 	task->user = user;
 }
 
-// Closes a message task whose request goes to another service (message_requests.cpp), in the same way as message_task_close.
+// Cancels any upload, releases the message and closes the request carrying it to another service.
 // @retail 0x3a9e2f
 void c_client::message_task_close_carrier(s_message_task *task)
 {
 	message_task_close(task);
 }
 
-// Stores the files of a message and sends its request to another service (message_requests.cpp). Returns 0 while it works, then k_online_done or
-// an error. It is messages_send_step that does this; as task->run is another function here, it only checks that a reply has come with the
-// status k_http_ok, and the caller has to look at the content.
+// Stores the files of a message and sends its request to another service (message_requests.cpp). Returns 0 while it works, then
+// the result of the upload on failure or of the request. messages_send_step checks for a reply with status k_http_ok and leaves
+// the content to the caller.
 // @retail 0x3a9e34
 HRESULT c_client::message_task_step_carrier(s_message_task *task)
 {

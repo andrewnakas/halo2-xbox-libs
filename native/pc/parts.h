@@ -15,7 +15,7 @@
 //   new.cpp               `new` and `delete`, for a program that has none from elsewhere
 //   settings.cpp          what the console knows of its owner, of itself and of the running program
 //   title_header.cpp      number and name of a program that does not say them itself
-//   not_here.cpp          calls that make no sense on a PC: each says so in the log
+//   not_here.cpp        unsupported calls and debugger output
 //   devices.cpp           the sound chip and the network cable
 //   short_addresses.cpp   with 64 bits: the numbers of 32 bits for addresses that a chip or a library has to keep in so many
 //   sound_output.cpp      where the sound goes
@@ -25,8 +25,8 @@
 // and errors, and kernel.h, which declares what is in them. native/build.py names the others that belong to the library libpc.a.
 //
 // The console has one processor, and the libraries count on that. So each thread of the console is a thread of the PC, but only one of them runs at a time: the
-// one that has the turn. It gives the turn away in a wait, and wherever a more important thread can go on. Nothing in this folder needs a lock therefore,
-// and none of it may be called from a thread that the PC has started for something else, such as the output of sound.
+// one that has the turn. It gives the turn away in a wait, and wherever a more important thread can go on. The clock also updates KeTickCount
+// on a separate PC thread. Other PC threads, such as one for sound output, must leave the console to its own threads.
 #pragma once
 #include "kernel.h"
 #include "short_addresses.h"

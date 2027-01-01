@@ -12,7 +12,7 @@ import build
 
 TIME_LIMIT = 60                        # seconds for a run, also under Wine on a busy PC
 BASE, TABLE = 0x10000, 0x200           # where the header lies in memory, and the table of the sections in the header
-FIRST_PLACE, ROOM = 0x400, 0x100       # where the first section begins in the file, and how many bytes each has there
+FIRST_PLACE, ROOM = 0x400, 0x100       # earliest start of section data in the file, and bytes per section
 SECTIONS = 0x379c60, 0x3873a0, 0x3a0620, 0x3ccfe0, 0x3e0400, 0x4086c0          # k_known_sections in values.c
 TEXTS = 0x3e0440, 0x3e0460             # where the texts of the rows lie
 IN_MEMORY = {                          # k_bytes and the others in program.c
@@ -23,7 +23,7 @@ IN_MEMORY = {                          # k_bytes and the others in program.c
     0x3e0402: b'number',
     TEXTS[0]: b'first\0', TEXTS[1]: b'second one\0',
     0x408700: struct.pack('<BHIBHI', 1, 0x0302, 0x07060504, 8, 0x0a09, 0x0e0d0c0b),
-    # rows as g_rows has them: a byte, a word, two addresses, a number, a byte and a gap. The first address is one of the made-up game, and the program keeps
+    # rows as g_rows has them: a byte, a gap, a word, two addresses, a number, a byte and a gap. The first address is one of the made-up game, and the program keeps
     # its own
     0x4086c0: b''.join(struct.pack('<BxHIIIBxxx', *row) for row in ((5, 500, 0x123456, TEXTS[0], 50000, 55), (6, 600, 0, 0, 60000, 66),
                                                                     (7, 700, 0x123456, TEXTS[1], 70000, 77))),
@@ -88,7 +88,7 @@ def folder_of_the_game(folder):
 
 
 def image_of_a_disc(folder):
-    """It is empty but for its length, so it takes no room on the disk. A program with 32 bits needs an option to open one that is so long."""
+    """Set the length without writing the contents. The file can be sparse. A program with 32 bits needs an option to open one that is so long."""
     path = file(b'', 'disc.iso')(folder)
     os.truncate(path, 7 << 30)
     return path
@@ -172,6 +172,11 @@ class Values:
                     waiting[part, name] = ([threads.submit(named_by_nobody, command)] if part == 'named_by_nobody'
                                            else [threads.submit(play, command, check, *one) for one in PARTS[part]])
             for part in parts:
+                if part in PARTS and not PARTS[part]:
+                    skipped = part == 'forbidden' and os.geteuid() == 0
+                    reason = 'skipped because root can read the file' if skipped else 'no files to test'
+                    yield part, 0, dict.fromkeys(programs, (skipped, reason))
+                    continue
                 wrong = {name: next(filter(None, (one.result() for one in waiting[part, name])), '') for name in programs}
                 yield part, len(PARTS[part]) if part in PARTS else 1, {name: (not text, text) for name, text in wrong.items()}
 

@@ -7,8 +7,8 @@ enum { k_path_room = 12288 };          // bytes: more than the longest path that
 typedef enum e_opening
 {
 	_opening_good,
-	_opening_unnamed,                  // nobody has said where the file is
-	_opening_missing,                  // there is no such file
+	_opening_unnamed,                  // no usable path, including a Windows path too long to convert
+	_opening_missing,                  // missing file or a nonregular file on Linux
 	_opening_folder,                   // it is a folder
 	_opening_forbidden,                // it may not be read
 } e_opening;

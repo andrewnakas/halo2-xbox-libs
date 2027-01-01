@@ -74,7 +74,7 @@ long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long
 // the windows. Returns 0, or k_decoder_bad_data if the block is smaller than the stream's smallest.
 // As in the original this function ignores an error from codec_choose_windows, which has no window for a block
 // of more than 2,048 samples.
-// The window tables are in codec_setup.c.
+// codec_allocate in codec_setup.c sets the pointers to the window tables.
 // @retail 0x38bdfe
 long __stdcall block_set_size(s_codec *codec)
 {

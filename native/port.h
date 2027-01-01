@@ -58,7 +58,7 @@
 
 #define _alloca __builtin_alloca
 
-// The name that the linker and assembly have for a C function, as a text: on Windows with an underscore in front. LINKED_AS gives a function this name;
+// The name that the linker and assembly have for a C function, as a text: with a leading underscore on 32-bit Windows. LINKED_AS gives a function this name;
 // it stands behind the declaration.
 #define SYMBOL(name) SYMBOL_WITH(__USER_LABEL_PREFIX__, name)
 #define SYMBOL_WITH(prefix, name) SYMBOL_OF(prefix, name)
@@ -99,9 +99,9 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #define __except(...) else
 #define __finally
 
-// The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int`; none of them
-// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions), for gcc it is a type that is made here, or on Windows a macro of
-// the headers there. To such a type nobody can say `unsigned`, so build.py makes unsigned_int64 of `unsigned __int64`.
+// The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int` except for
+// zlib. build.py changes `long long` to __int64 first. __int64 is a word of clang itself (-fms-extensions), for gcc it is a type that is made here,
+// or on Windows a macro of the headers there. To such a type nobody can say `unsigned`, so build.py makes unsigned_int64 of `unsigned __int64`.
 typedef unsigned long long unsigned_int64;
 #if !defined(__clang__) && !defined(__int64)
 typedef long long __int64;

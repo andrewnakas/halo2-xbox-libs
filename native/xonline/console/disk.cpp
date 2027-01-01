@@ -45,7 +45,7 @@ static bool fail(dword error)
 
 // ---- paths
 
-// Writes a path in the form that s_file has. Strokes that stand twice count once, as on the console.
+// Writes a path in the form that s_file has. Repeated backslashes count once except for a leading pair.
 static void normalize(const char *path, char *out)
 {
 	dword size = 0;
@@ -76,7 +76,7 @@ static s_file *find_file(const char *path)
 	return 0;
 }
 
-// Returns how long the path of the folder is in which something lies, 0 for a drive or a partition, which are always there.
+// Returns how long the path of the folder is in which something lies, 0 for a drive or partition 1 on disk 0.
 static dword folder_length(const char *path)
 {
 	dword length = 0;
@@ -205,7 +205,7 @@ static HANDLE open_handle(s_file *file, bool overlapped)
 	return 0;
 }
 
-// Closes a file or a search. The library closes some files twice, and nothing happens then.
+// Closes a file or a search. Closing an unused slot again has no effect.
 bool close_file(HANDLE handle)
 {
 	s_open_file *open = (s_open_file *)handle;
@@ -244,7 +244,7 @@ static HANDLE create_file(const char *path, dword disposition, bool overlapped, 
 	return open_handle(file, overlapped);
 }
 
-// ---- transfers. The bytes move at once, but the caller learns of it later: when a timer has run out
+// ---- transfers. Only an overlapped request on an overlapped handle waits for a timer
 
 struct s_running_transfer { KTIMER timer; KDPC call; s_overlapped *overlapped; dword status, moved; };
 static s_running_transfer g_transfers[k_transfer_count];
@@ -263,7 +263,7 @@ static VOID NTAPI transfer_is_done(PKDPC, PVOID context, PVOID, PVOID)
 // The error of Win32 for a transfer that has failed.
 static dword error_of(size_t status) { return status == STATUS_END_OF_FILE ? k_error_end_of_file : k_error_io_device; }
 
-// Moves bytes between a file and memory. Returns 1 if that is done, else 0 with the error.
+// Moves bytes between a file and memory. Returns 1 on immediate success or 0 on error or pending completion.
 static int transfer(HANDLE handle, void *memory, dword size, dword *moved, s_overlapped *overlapped, bool write)
 {
 	s_open_file *open = open_file_of(handle);

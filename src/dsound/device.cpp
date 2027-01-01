@@ -1,13 +1,13 @@
-// The device, of which there is one: begin with c_device::open. The methods that a title calls take the library's lock themselves
-// and do nothing but fail after the console has begun to shut down. At the end are the public entries that make the device; they
-// hold the lock while it is made or shared.
+// The device, of which there is one. Begin with c_device::open. The methods a title calls fail after shutdown. They take the
+// library's lock unless the interrupt level is raised. The public entries at the end use the same rule when they make or share
+// the device.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
 extern "C" dword __stdcall IDirectSoundBuffer_Release(s_buffer *buffer);    // public_entries.cpp
 extern "C" HRESULT __stdcall sound_buffer_stop(s_buffer *buffer);     // public_entries.cpp
 
-extern const s_wave_format g_silence_format;   // of the device's own buffers: one channel, samples of 16 bits
+extern const s_wave_format g_silence_format;   // of the device's own buffers of silence
 
 // Registers the device as the only one, g_sound_device; it has no voices yet. It begins with two references: the caller's, and
 // one of its own.
@@ -224,8 +224,8 @@ HRESULT __stdcall c_device::set_mixbin_headroom(dword mixbin, dword headroom)
 	return processor->update_headroom(mixbin);
 }
 
-// Starts all voices that wait for each other (_pause_for_group) and for nothing else, all at the same sample. Fails if there is no
-// memory for the list of them.
+// Resumes voices that have started and are paused only for the group, all on the same sample. With a zero group count it resumes none.
+// Fails if there is no memory for the list.
 // @retail 0x37a45d
 HRESULT __stdcall c_device::start_group()
 {
@@ -284,8 +284,8 @@ HRESULT __stdcall c_device::create_stream(const s_stream_description *descriptio
 
 // Brings all 3-D and reverb values to the processor that were set with k_ds3d_deferred, those of the listener and those of the
 // voices. A voice that does not play is left out. It keeps the marks of its own changes until it starts, but those of the
-// listener are cleared here. So, as in the original, a voice that starts again after the listener has moved still sounds as from
-// the old place of the listener, until one of the two is moved again.
+// listener are cleared here. As in the original, a stopped voice can miss a change in listener position. It can reuse the old
+// offset and distance if both were already known and the voice has no change of position or mode pending.
 // @retail 0x37cd15
 HRESULT __stdcall c_device::commit_deferred_settings()
 {
@@ -302,8 +302,8 @@ HRESULT __stdcall c_device::commit_deferred_settings()
 	return 0;
 }
 
-// Sets how many meters a unit of the title's space has. This value and the next four belong to the listener. With k_ds3d_deferred
-// in `deferred` the change is only marked; else it reaches the processor at once, with all others that are marked.
+// Sets meters per game unit for the listener and
+// commits all pending changes unless deferred.
 // @retail 0x37d286
 HRESULT __stdcall c_device::set_distance_factor(float factor, dword deferred)
 {
@@ -317,7 +317,7 @@ HRESULT __stdcall c_device::set_distance_factor(float factor, dword deferred)
 	return 0;
 }
 
-// Sets how strong the Doppler effect is.
+// Sets the listener's multiplier for pitch shifts due to motion and commits pending changes unless deferred.
 // @retail 0x37d2e5
 HRESULT __stdcall c_device::set_doppler_factor(float factor, dword deferred)
 {
@@ -380,9 +380,9 @@ HRESULT __stdcall c_device::set_position(float x, float y, float z, dword deferr
 	return 0;
 }
 
-// ---- the public entries: the title calls these three
+// ---- public entries for creating the device, a buffer or a stream
 
-// Returns the device in `out`; the first call makes it. Fails as sound_share_device does. The other two parameters are not used.
+// Shares the existing sound device or creates one, leaving the output untouched on failure.
 // @retail 0x37d797
 extern "C" HRESULT __stdcall DirectSoundCreate(void *unused, s_device **out, void *unused_2)
 {

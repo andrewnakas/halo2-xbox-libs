@@ -1,5 +1,5 @@
-// Turning the texture stage states into a program of the color combiners: d3d_send_combiners. Each stage becomes one combiner, which has a half for
-// the color and one for alpha and makes A * B + C * D out of four inputs. d3d_combiner_input makes the byte for each input.
+// Turning the texture stage states into a program of the color combiners. d3d_send_combiners uses one combiner per stage it processes.
+// Each has color and alpha inputs. Most operations form A * B + C * D. d3d_combiner_input makes the byte for each input.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
@@ -59,7 +59,7 @@ dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 	return (mapping | input) << (place >> 13 & 0x78);            // the number of the input, bits 16 and 17 of `place`, times 8: D is the lowest byte
 }
 
-#define k_combiner_count 8                      // that the chip has; the program uses one for each stage
+#define k_combiner_count 8                      // available on the chip, one used per stage processed
 
 struct s_combiners           // what goes into the push buffer: four commands with a value for each combiner
 {
@@ -320,7 +320,7 @@ finish:
 	push_1(start, METHOD(1, NV097_SET_COMBINER_CONTROL), count);
 	memcpy((dword *)start + 2, &combiners, sizeof(combiners));
 	push_dword *push = start + 2 + sizeof(combiners) / 4;
-	// if the title has not switched the specular color on, the chip calculates it only for a stage that uses it
+	// follow changes in the stages' use of specular color unless the title has enabled it
 	if (((device->flags ^ old_flags) & k_device_stages_use_specular) && g_render_states[_rs_specular] == 0)
 	{
 		push_1(push, METHOD(1, NV097_SET_SPECULAR_ENABLE), device->flags >> 6 & 1);      // k_device_stages_use_specular

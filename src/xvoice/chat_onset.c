@@ -107,7 +107,7 @@ short onset_finder_create(s_onset_finder **out)
 	return 0;
 }
 
-// Frees the state of onset_find. Returns 0.
+// Frees the state that tracks changes in speech energy and correlation, leaving the caller's pointer unchanged.
 // @retail 0x348ad0
 short onset_finder_free(s_onset_finder **state)
 {

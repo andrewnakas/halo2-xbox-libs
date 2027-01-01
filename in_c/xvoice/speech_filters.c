@@ -5,7 +5,7 @@
 #include "codecs.h"
 
 // Synthesizes four samples. Coefficients 3 and up use only earlier groups, so their products accumulate in floats.
-// The first three coefficients mix in new outputs in double precision. Only the very next sample uses an unrounded output.
+// The first three coefficients mix in new outputs in double precision. Only the next sample in the same group uses an unrounded output.
 // For older outputs, read back the float stored in `to`.
 static void synthesize_four(float *to, const float *from, const float *filter, int order)
 {

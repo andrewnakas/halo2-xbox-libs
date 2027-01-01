@@ -93,7 +93,7 @@ void __stdcall lzx_reset_translation(s_unpacker *unpacker)
 }
 
 // Turns the addresses of x86 calls, which are packed as absolute ones, back into distances. An address from 0 to below translated_size becomes
-// the distance from the call; one from minus the present position to -1 gets translated_size added. All others were left alone by the packer.
+// the distance from the call. One from minus the present position to -1 gets translated_size added. The decoder leaves the others alone.
 // @retail 0x3cc057
 void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 {
@@ -233,7 +233,7 @@ void __stdcall lzx_start_bits(s_unpacker *unpacker)
 	}
 }
 
-// Fills the bit buffer before each block of the cabinet, with lzx_start_bits.
+// Tries to fill the bit buffer at the start of a cabinet block. lzx_start_bits skips this if the block type is still plain.
 // @retail 0x3cc36a
 void __stdcall lzx_start_frame(s_unpacker *unpacker)
 {
@@ -496,7 +496,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 	return position - end;
 }
 
-// Copies what is unpacked to the output and turns the call addresses back.
+// Copies the bytes if there is an output buffer. Translates calls only with a nonzero translated_size before the frame limit.
 // @retail 0x3cc983
 void __stdcall lzx_write_output(s_unpacker *unpacker, dword size, const byte *data)
 {
@@ -588,7 +588,7 @@ bool __stdcall lzx_read_codes(s_unpacker *unpacker)
 	return true;
 }
 
-// Reads the code for the low three bits of the distances: 8 lengths of 3 bits each. False as in lzx_read_codes.
+// Reads eight lengths for the low distance bits and returns false if input runs short or the table cannot be built.
 // @retail 0x3ccc84
 bool __stdcall lzx_read_low_code(s_unpacker *unpacker)
 {

@@ -32,8 +32,8 @@ CHECK_SIZE(s_certificate, 0x1ec);
 struct s_tls_directory
 {
 	byte *data_start;                        // the first values of a thread's variables
-	byte *data_end;
-	dword *index;                            // where the start-up code notes how to find a thread's variables
+	byte *data_end;                          // first byte past the initial values to copy
+	dword *index;                            // start-up writes a negative index in pointer slots from the end of the thread's storage
 	void **callbacks;
 	dword zero_size;                         // 0x10: bytes that follow and are only cleared
 	dword characteristics;

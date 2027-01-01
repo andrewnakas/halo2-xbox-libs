@@ -1,6 +1,6 @@
-// Runs the music decoder as the game does: opens a sound file that is in memory, asks what the file says about itself, and has buffers filled with
-// sound. Then what no title can reach, because nothing in the library makes such objects: a sound file on the disk, a queue of buffers that wait, a
-// reader for a ring in memory, and the functions that the decoder has but does not choose.
+// The WMA test driver reads a file and playback steps from tests/test_wmadec.py. Follow main to run_file for the game's
+// in-memory decoder. The other modes test disk reads, a packet queue, a header in a ring buffer and individual functions.
+// Playback reports metadata and samples. run_without_memory counts outstanding allocations.
 #include "message.h"
 #include "rounding.h"
 #include "compare_values.h"
@@ -11,13 +11,13 @@
 #include "single_calls.h"
 #include <xboxkrnl/xboxkrnl.h>
 
-static uint32_t g_until_refusal;          // for a test: the request for memory with this number is refused, 0 = none
-static uint32_t g_blocks;                 // that the library has got and not given back
+static uint32_t g_allocations_until_failure;   // Fail the Nth request. Zero disables the countdown.
+static uint32_t g_blocks;                      // Outstanding allocations.
 
 // What a port gives. Memory, with zeros if the attributes ask for them:
 extern "C" void *XMemAlloc(unsigned long size, unsigned long attributes)
 {
-	void *block = g_until_refusal != 0 && --g_until_refusal == 0 ? NULL : malloc(size);
+	void *block = g_allocations_until_failure != 0 && --g_allocations_until_failure == 0 ? NULL : malloc(size);
 
 	if (block != NULL)
 	{
@@ -74,7 +74,7 @@ extern "C" int ReadFile(void *, void *to, unsigned long size, unsigned long *don
 	}
 	memcpy(to, g_disk.data + g_disk_position, *done);
 	g_disk_position += *done;
-	return overlapped == NULL;            // an overlapped read is only begun
+	return overlapped == NULL;            // the bytes are copied now, but an overlapped read reports completion through GetOverlappedResult
 }
 
 extern "C" int GetOverlappedResult(void *, s_overlapped *, unsigned long *, int)
@@ -183,12 +183,12 @@ enum
 	_way_of_the_game,                  // plays it from memory
 	_way_from_disk,                    // the object is changed into one that reads from the disk
 	_way_with_a_queue,                 // the same, and it only queues the buffers, for a thread that fills them
-	_way_of_any_number,                // the function that can do any number of samples writes them; then what nothing calls
+	_way_of_any_number,                // write arbitrary sample counts, then check decoder helpers
 	_way_into_the_header               // the header is read from a ring in memory, and the parser tells what it keeps of it
 };
 
 #define k_queue_size 2                 // records for packets that wait
-// Steps. All fill a buffer; what is not one of these is a time in milliseconds to go to first.
+// Steps. Each submits a buffer, which can stay queued. What is not one of these is a time in milliseconds to go to first.
 #define k_step_goes_on 0xffffffff
 #define k_step_starts_over 0xfffffffe  // the stream begins from its start again
 #define k_step_of_the_thread 0xfffffffd   // the thread works on what waits
@@ -203,7 +203,7 @@ struct s_playing
 	uint32_t is_kept;                  // the object leaves the file open at its end
 };
 
-static s_sound_file_fields *g_object;  // the one with a queue
+static s_sound_file_fields *g_queued_file;  // the one with a queue
 
 static void insert_first(LIST_ENTRY *list, LIST_ENTRY *entry)
 {
@@ -216,18 +216,18 @@ static void insert_first(LIST_ENTRY *list, LIST_ENTRY *entry)
 // Takes the first packet out of the queue and gives its record back. With `decodes` its buffer is filled before.
 static void end_first_packet(int decodes)
 {
-	LIST_ENTRY *entry = g_object->queued_packets.Flink;
+	LIST_ENTRY *entry = g_queued_file->queued_packets.Flink;
 
 	if (decodes)
-		audio_file_decode((struct c_audio_file *)g_object, (const struct s_output_packet *)&((s_queued *)entry)->packet);
+		audio_file_decode((struct c_audio_file *)g_queued_file, (const struct s_output_packet *)&((s_queued *)entry)->packet);
 	entry->Blink->Flink = entry->Flink;
 	entry->Flink->Blink = entry->Blink;
-	insert_first(&g_object->free_packets, entry);
+	insert_first(&g_queued_file->free_packets, entry);
 }
 
 static void drop_queue(void)
 {
-	while (g_object->queued_packets.Flink != &g_object->queued_packets)
+	while (g_queued_file->queued_packets.Flink != &g_queued_file->queued_packets)
 		end_first_packet(0);
 }
 
@@ -250,7 +250,7 @@ static void make_queue(s_sound_file_fields *object, s_queued *records)
 {
 	int i;
 
-	g_object = object;
+	g_queued_file = object;
 	object->is_asynchronous = 1;
 	object->thread = object->stop_event = object->overlapped.event = k_event;
 	for (i = 0; i < k_queue_size; i++)
@@ -263,8 +263,8 @@ static void write_any_number(s_sound_file_fields *object)
 	object->stream->decoder->decoder->codec->write_samples = write_samples;
 }
 
-// The function that takes samples away again, the one that hands out data of the decoder's own, and the one that only returns 0.
-static void run_what_nothing_calls(s_sound_file_fields *object, byte *samples, uint32_t bytes)
+// Exercise drop_samples, decoder_read_own_data and decoder_return_zero after playback.
+static void check_decoder_helpers(s_sound_file_fields *object, byte *samples, uint32_t bytes)
 {
 	s_decoder *decoder = object->stream->decoder->decoder;
 	s_codec *codec = decoder->codec;
@@ -336,7 +336,7 @@ static void tell_about_file(c_sound_file *sound)
 // A buffer and what the object writes besides.
 struct s_filled { byte *buffer; unsigned long completed, status; s_media_packet packet; };
 
-// Does the steps, one buffer for each, and tells afterwards what is in the buffers: a thread fills them later.
+// Does the steps, one buffer for each, and tells afterwards what is in the buffers: a thread step fills queued buffers. The last ones may be dropped.
 static void play(c_sound_file *sound, const s_playing *playing, const uint32_t *steps, uint32_t step_count)
 {
 	s_sound_file_fields *object = (s_sound_file_fields *)sound;
@@ -378,7 +378,7 @@ static void play(c_sound_file *sound, const s_playing *playing, const uint32_t *
 		put_block(filled[i].buffer, playing->bytes);
 	}
 	if (playing->way == _way_of_any_number)
-		run_what_nothing_calls(object, filled[0].buffer, playing->bytes);
+		check_decoder_helpers(object, filled[0].buffer, playing->bytes);
 	for (i = 0; i < step_count; i++)
 		free(filled[i].buffer);
 	free(filled);
@@ -470,9 +470,9 @@ static void run_without_memory(void)
 
 	file.size = size - k_spare;
 	g_blocks = 0;
-	g_until_refusal = refused;
+	g_allocations_until_failure = refused;
 	put_number(WmaCreateInMemoryDecoderEx(read_file, &file, 0, format, &sound));
-	g_until_refusal = 0;
+	g_allocations_until_failure = 0;
 	put_number(sound != NULL);
 	if (sound != NULL)
 		put_number(sound->release());

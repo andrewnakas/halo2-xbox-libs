@@ -1,10 +1,10 @@
-// The title: it begins with the four libraries one after the other, draws 600 pictures, which takes ten seconds, and ends with them in the reverse order.
+// The title draws 600 pictures in about ten seconds. It starts online play only after it gets an address. The libraries close in reverse order.
 // Begin with run_program, which the console calls (native/xnet/console/main.cpp).
 #include "console.h"
 #include "title.h"
 #include "devices.h"
 
-// Moves a place one step on its way around the middle of the screen: a circle in whole numbers, a sixteenth of the distance at a time.
+// Moves a place one step on its way around the middle of the screen: subtract y/16 from x, then add the updated x/16 to y.
 static void go_on(s_place *place)
 {
 	long x = place->x - k_width / 2, y = place->y - k_height / 2;
