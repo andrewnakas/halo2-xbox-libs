@@ -38,7 +38,7 @@ __forceinline bool find_set(const c_stack *stack, const s_block8 *id, s_probe_se
 // that the pair counts. The time there and back is measured from the start of the pair, so the gap between the two probes is taken off it,
 // as is the time that the other side has waited and, if the first answer is there, the gap between the two answers. If the answers
 // have changed places on the way, the pair never counts, because a first answer that comes later is ignored; but the time and the
-// gap of the second one stay, and are used for the result if any pair of this target is complete.
+// gap of the second one stay. Each counts if it is positive and any pair of this target is complete.
 __forceinline bool note_second_answer(c_stack *stack, s_probe *probe, const int64 &now, const dword &delay, const dword &gap)
 {
 	if (probe->second_time != 0)
@@ -278,7 +278,7 @@ void c_stack::probe_fill_quality(s_probe_set *set, s_probe_target *target)
 	result->middle_time = k_time_unknown;
 	if (target->received > 0)
 	{
-		// all times that were measured, in microseconds
+		// the positive times in microseconds, including those of incomplete pairs
 		dword *out = set->sort_room;
 		s_probe *probe = target->probes;
 		dword probe_count = set->probe_count;
@@ -307,7 +307,7 @@ void c_stack::probe_fill_quality(s_probe_set *set, s_probe_target *target)
 }
 
 // Gives the rate to a target, or with `down` the rate back, in bits per second. Each pair of packets gives a value: the size of
-// the second one over the time between the arrivals of the two. Of one or two values the median counts. More of them are put into
+// the second one over the gap between arrivals. Only positive gaps count. One or two rates give the median. More go into
 // groups of values that lie close together, and the group counts whose mean is nearest to all the others. As in the original it
 // is not checked whether any pair has such a time: if the other side reports a gap of 0 for all of them, the rate is made of a
 // number that is left in `sort_room` and the one in front of it.
@@ -404,7 +404,9 @@ dword c_stack::median(const dword *numbers, dword count)
 	return (middle[-1] + middle[0]) / 2;
 }
 
-// Sorts numbers, the smallest first (shell sort).
+// Sorts numbers, the smallest first: a shell sort, which first sorts numbers that lie `gap` places apart, in the last pass all. As in the
+// original a pass with a larger gap only takes the numbers at its multiples and leaves those between them where they are; the last one, with a
+// gap of 1, puts everything right.
 // @retail 0x3d726d
 void c_stack::sort(dword *numbers, long count)
 {

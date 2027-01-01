@@ -21,9 +21,9 @@ void construct_player_slots()
 	player_slots_construct(&g_player_slots);
 }
 
-struct s_postgame_player { byte unknown_0[0x114]; };   // a row: name, place, score, kills and medals of a player
+struct s_postgame_player { byte player_row[0x114]; };  // name, place, score, kills and medals
 CHECK_SIZE(s_postgame_player, 0x114);
-struct s_postgame_team { byte unknown_0[0x84]; };      // a row: name, score, place and color of a team
+struct s_postgame_team { byte team_row[0x84]; };       // name, score, place and color
 CHECK_SIZE(s_postgame_team, 0x84);
 extern s_postgame_player g_postgame_players[16];
 extern s_postgame_team g_postgame_teams[16];
@@ -45,7 +45,7 @@ void construct_postgame_players()
 	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), COUNT(g_postgame_players), postgame_player_constructor);
 }
 
-// Constructs the rows of the 16 teams on the same screen.
+// Initializes all 16 team rows on the postgame screen with empty text.
 // @retail 0x3781e8
 void construct_postgame_teams()
 {
@@ -64,7 +64,7 @@ struct c_data_allocator
 CHECK_SIZE(c_data_allocator, 0x4);
 struct s_hash_table
 {
-	byte unknown_0[0x34];           // its name, its sizes, and the functions that hash and compare keys
+	byte table_header[0x34];        // name, sizes and functions for hashing and comparison
 	c_data_allocator *allocator;    // 0x34: where its memory came from
 };
 CHECK_SIZE(s_hash_table, 0x38);
@@ -122,65 +122,55 @@ void construct_firing_position_owners()
 // ---- unknown objects. The constructors of these five left no code and their destructors are empty, so in each pair
 // construct_.. only registers destroy_.., which does nothing. Neither refers to its object, so nothing tells which globals they were
 
-// Does nothing.
 // @retail 0x3796c0
 void destroy_unknown_object_1()
 {
 }
 
-// Registers the empty destructor above.
 // @retail 0x3762e0
 void construct_unknown_object_1()
 {
 	atexit(destroy_unknown_object_1);
 }
 
-// Does nothing.
 // @retail 0x3796f0
 void destroy_unknown_object_2()
 {
 }
 
-// Registers the empty destructor above.
 // @retail 0x376410
 void construct_unknown_object_2()
 {
 	atexit(destroy_unknown_object_2);
 }
 
-// Does nothing.
 // @retail 0x379700
 void destroy_unknown_object_3()
 {
 }
 
-// Registers the empty destructor above.
 // @retail 0x376420
 void construct_unknown_object_3()
 {
 	atexit(destroy_unknown_object_3);
 }
 
-// Does nothing.
 // @retail 0x379860
 void destroy_unknown_object_4()
 {
 }
 
-// Registers the empty destructor above.
 // @retail 0x377130
 void construct_unknown_object_4()
 {
 	atexit(destroy_unknown_object_4);
 }
 
-// Does nothing.
 // @retail 0x379870
 void destroy_unknown_object_5()
 {
 }
 
-// Registers the empty destructor above.
 // @retail 0x377140
 void construct_unknown_object_5()
 {

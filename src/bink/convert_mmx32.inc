@@ -1,7 +1,7 @@
 ; The MMX converters for 32 bits for each pixel.
 
 ; Loads the pointers for a row; `shift`: 1 << shift bytes of the surface for each count.
-; `has_alpha`, 0 or 1: also loads `alpha`, the pointer to the transparency.
+; Loads `alpha`, the pointer to the transparency, only if `has_alpha` is 1.
 begin_row_32 macro to, from, shift, has_alpha, alpha
 	mov edi, to
 	mov edx, from

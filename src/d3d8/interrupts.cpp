@@ -1,7 +1,7 @@
-// The driver: the chip's interrupts, and the software commands from the push buffer. Begin with d3d_handle_deferred, which calls a function for each
-// unit of the chip, and s_miniport::run_command. Pictures are shown in two steps: a software command puts the picture into `flips` with the
+// The driver: the chip's interrupts, and the software commands from the push buffer. Begin with d3d_handle_deferred, which checks the
+// interrupt status, and s_miniport::run_command. Pictures are shown in two steps. A software command puts the picture into `flips` with the
 // number of its retrace, and show_due_pictures gives it to the display. The command calls that at once, in case the picture is due already, and
-// each retrace calls it again. In modes with half pictures d3d_handle_interrupt sets the address even earlier.
+// each counted retrace calls it again. In modes with half pictures d3d_handle_interrupt can set the address even earlier.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_miniport.h"
 #include <conio.h>
@@ -147,7 +147,7 @@ CHECK_SIZE(s_retrace, 0xc);
 #define k_retrace_shown 1       // a new picture counts as shown, see show_due_pictures
 #define k_retrace_late 2        // one should be, but none was ready
 
-// Handles a vertical retrace: counts it, shows what is due and calls the title's callback. Always returns 0.
+// Counts a vertical retrace, shows what is due and calls the title's callback if set. Always returns 0.
 // @retail 0x3fed90
 dword s_miniport::handle_retrace()
 {
@@ -168,7 +168,7 @@ dword s_miniport::handle_retrace()
 		next_flip_retrace++;
 		kind = k_retrace_late;
 	}
-	if (!(mode_flags & k_mode_fields))      // with k_mode_fields d3d_handle_interrupt has done it already
+	if (!(mode_flags & k_mode_fields))      // in field mode only the interrupt handler samples the field
 		read_field(this);
 	// acknowledges it, then wakes who waits for it and tells the title
 	do
@@ -187,7 +187,7 @@ dword s_miniport::handle_retrace()
 	return 0;
 }
 
-// Handles an alarm of the timer: the title's, whose callback it calls once, or the driver's own, which stands for a retrace. The alarm that was set
+// Handles an alarm of the timer. The title's alarm calls its callback if set. The driver counts a retrace for a positive interval. The first alarm
 // counts as due without a look at the clock; the other one is handled too if the clock says that it is due by now. If none is set, switches the
 // timer's interrupts off. Always returns 0. Nothing in this library sets the title's alarm or its callback, see set_alarm.
 // @retail 0x3feea0
@@ -406,6 +406,7 @@ void s_miniport::run_command(dword data)
 		flips[index].address = address;
 		flips_ordered++;
 		show_due_pictures();
+		// Report the scheduled retrace even when the picture is still waiting.
 		if (swap_callback != 0)
 		{
 			s_swap swap;
@@ -418,6 +419,7 @@ void s_miniport::run_command(dword data)
 		}
 		break;
 	}
+	// Device patches use an index. The other patch commands supply the address.
 	case k_command_patch_of_device:
 		g_device.patches_waiting--;
 		d3d_run_patches(&g_device.patches[argument]);
@@ -426,7 +428,7 @@ void s_miniport::run_command(dword data)
 	case k_command_patch_counted:
 		g_device.patches_waiting--;      // falls through to the next case
 	case k_command_patch:
-		d3d_run_patches((s_patch *)(argument | k_cached_address));
+		d3d_run_patches(FROM_SHORT_ADDRESS(s_patch, argument | k_cached_address));
 		d3d_flush_write_buffer();
 		break;
 	case k_command_signal_fence:
@@ -435,7 +437,8 @@ void s_miniport::run_command(dword data)
 	case k_command_callback:
 	case k_command_callback_idle:
 	{
-		void (__cdecl *callback)(dword) = (void (__cdecl *)(dword))REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
+		// The depth register holds the function to call and the color register holds its argument.
+		title_callback callback = (title_callback)FROM_SHORT_ADDRESS(void, REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE));
 		callback(REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE));
 		break;
 	}
@@ -468,7 +471,7 @@ void __stdcall d3d_shut_down(void **routine)
 	if (g_video_settings != 0)
 	{
 		if ((g_video_settings & k_mode_cable) != AV_PACK_SCART && (g_video_settings & k_mode_cable) != AV_PACK_VGA)
-			WRITE(registers, 0x68084c, 0x800080);      // a register without a public name; probably what black is on this cable
+			WRITE(registers, 0x68084c, 0x800080);
 		else
 			WRITE(registers, 0x68084c, 0);
 	}

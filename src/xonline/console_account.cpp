@@ -16,8 +16,9 @@ extern "C"
 	__declspec(dllimport) extern struct { dword flags; dword revision; } XboxHardwareInfo;
 }
 
-extern const byte g_online_console_key_secret[k_key_size], g_online_test_console_key[k_key_size];
-extern const byte g_online_empty_disk_key[k_key_size];      // a value to compare a key with
+extern const byte g_online_console_key_secret[k_key_size];        // left out on purpose: a key
+extern const byte g_online_test_console_key[k_key_size];          // left out on purpose: a key
+extern const byte g_online_empty_disk_key[k_key_size];            // left out on purpose: a value to compare a key with
 
 // Asks for the account with the console's serial number and its own key, and sets the time until when to wait for the answer. Each try goes
 // to the next address of the server, a repetition after an error in the answer to the same one. Fails with k_logon_console_refused if the
@@ -62,7 +63,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		{
 			s_console_address address;
 			XNetGetTitleXnAddr(&address);
-			XcHMAC_2d6f96(fallback_serial_key, k_serial_size, address.mac, sizeof(address.mac), 0, 0, digest);
+			XcHMAC_2d6f96(fallback_serial_key, k_serial_size, address.mac.bytes, sizeof(address.mac.bytes), 0, 0, digest);
 			for (dword i = 0; i < k_serial_size; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
 			identity.serial[9] = '9';

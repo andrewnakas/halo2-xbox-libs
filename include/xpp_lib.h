@@ -9,8 +9,8 @@
 //   isochronous endpoint  for sound: has a fixed share of each frame, and a lost packet is not sent again
 //   endpoint address      the number of an endpoint, plus k_endpoint_in if its data goes to the console
 //   interface             a part of a device with a purpose and endpoints of its own. A device may have several, each with its own driver
-//   DATA0, DATA1          the packets of an endpoint are marked with these two in turn, so that a repeated packet is noticed. The data
-//                         toggle says which one is next
+//   DATA0, DATA1          bulk and interrupt endpoints alternate these marks on successive successful packets. The toggle says which
+//                         comes next. Isochronous transfers do not use it
 //   halt                  the state of an endpoint after an error: nothing moves until the halt is cleared, in the device with a request
 //                         to it and on our side with k_usb_set_state
 //   enumeration           what is done with a new device: it gets an address, is asked for its descriptors and is given to a driver
@@ -19,6 +19,8 @@
 //   the title             the game
 //   the controller        the USB host controller, a chip that follows a public standard, OHCI (Open Host Controller Interface). What a
 //                         player holds is called a gamepad here
+//   a gamepad             is two devices in one: a hub, which is what sits in the port of the console, and behind the hub's first port the
+//                         gamepad itself. The hub's other two ports are the sockets
 //   the root hub          the part of the controller that has the console's own ports
 //   a socket              one of the two places in a gamepad for a memory unit or a headset
 //   a slot                the place of a device as one number, see k_slot_second_socket
@@ -26,19 +28,21 @@
 //   a device type         a kind of device as the title knows it (s_device_type)
 //   a descriptor          in the ohci_ files a transfer descriptor, which tells the controller what to move: one packet, or up to eight of
 //                         an isochronous endpoint. Elsewhere a record with which a device describes itself
-//   to finish a request   to set its status and call its callback
+//   to finish a request   to set its status and call its callback if it has one
 //   a deferred procedure  a function that the kernel calls soon after an interrupt or when a timer has run out. Until it returns, no other
 //                         one runs and no thread. Code that raises the interrupt level to DPC level (deferred procedure call) is not
 //                         interrupted by them either
 //
-// Begin with s_request: a driver asks for everything that it wants from USB with such a record. This is the way of a request:
-//   a driver               fills it with one of the SET_ macros at the end of this header and calls
+// Begin with s_request, the record of a USB request. Control, bulk and interrupt transfers follow this path.
+//   a driver               fills the request with one of the SET_ macros at the end of this header and calls
 //   c_node::send_request   (usb_nodes.cpp), which adds what the node knows, such as the address of the device, and hands it to
 //   ohci_dispatch_request  (ohci_requests.cpp), which calls the function for its kind; a transfer goes on to
-//   ohci_transfer          (ohci_transfers.cpp), which puts it into a queue and cuts it into descriptors for the controller.
-//   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the driver's callback.
+//   ohci_transfer          (ohci_transfers.cpp), which queues it if it fits. Descriptors tell the controller what to move.
+//   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the callback if present.
 // usb_enumeration.cpp shows how a new device gets its driver.
 #pragma once
+#include <stddef.h>
+#include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
 #include "win32_values.h"
 #include "win32_functions.h"
@@ -46,6 +50,7 @@
 #include "controller_ports.h"
 #include "device_types.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 extern "C"
 {
@@ -258,19 +263,20 @@ typedef void (__stdcall *buffer_callback)(void *result, void *context);     // t
 
 typedef void (__stdcall *request_callback)(s_request *request, void *context);
 
-#pragma pack(push, 1)
 struct s_setup                    // the 8 bytes that begin a control transfer (USB)
 {
-	byte type;
+	byte type;                    // k_setup_ bits for direction, kind of request and recipient
 	byte request;
 	word value;
-	word index;
+	word index;                   // depends on the request, often an interface number, endpoint address or port
 	word length;                  // bytes of data that follow
 };
 CHECK_SIZE(s_setup, 0x8);
 
-#define k_request_size_state       0x18    // s_request::size, how much of the record is used, for a request about a state,
-#define k_request_size_open        0x20    // and for one that opens an endpoint. The others have records of their own, or use all of it
+// s_request::size, how much of the record is used, for a request about a state, and for one that opens an endpoint. The others have records of their own, or
+// use all of it
+#define k_request_size_state       (offsetof(s_request, state) + sizeof(dword))
+#define k_request_size_open        (offsetof(s_request, open) + sizeof(((s_request *)0)->open))
 
 // s_request::flags, of a transfer
 #define k_request_is_canceled      1
@@ -284,14 +290,15 @@ CHECK_SIZE(s_setup, 0x8);
 #define k_endpoint_state_data0     4       // go on with a DATA0
 #define k_endpoint_state_data1     8       // go on with a DATA1
 
+// Each form of the union has its pointers in the same places: usb_close_enumeration_endpoint finds as close.toggle what the last transfer had as `buffer`.
 struct s_request
 {
 	byte size;                    // 0x0: bytes of the record that are used
 	byte function;                // 0x1: k_usb_open .. k_usb_close_control
 	word pad_02;
-	long status;                  // 0x4
+	long status;                  // 0x4: USB result. Negative means failure. IS_PENDING includes cancellation in progress
 	request_callback done;        // 0x8: 0 = none
-	void *context;                // 0xc
+	void *context;                // 0xc: passed to done with this request
 	void *endpoint;               // 0x10: an s_endpoint
 	union
 	{
@@ -302,7 +309,7 @@ struct s_request
 			byte type;            // 0x16: k_endpoint_control .. k_endpoint_interrupt
 			byte interval;        // 0x17: of an interrupt endpoint, in frames
 			dword *toggle;        // 0x18: c_node::toggle, or 0 to begin with DATA0
-			word packet_size;     // 0x1c
+			word packet_size;     // 0x1c: maximum bytes per packet
 			byte low_speed;       // 0x1e
 			byte pad_1f;
 		} open;
@@ -316,19 +323,19 @@ struct s_request
 		{
 			byte device_address;  // 0x14
 			byte endpoint_address;    // 0x15
-			word packet_size;     // 0x16
-			word repeat;          // 0x18: 1 = play the ring of buffers round and round
+			word packet_size;     // 0x16: maximum bytes per frame
+			word repeat;          // 0x18: bit 0 repeats the ring. All places must have buffers before it starts
 		} open_isochronous;
 		struct                    // give an isochronous endpoint a buffer
 		{
-			byte delay;           // 0x14: as interrupt_delay
+			byte delay;           // 0x14: frames before the controller reports completion, or k_delay_no_interrupt
 			byte pad_15[3];
-			s_isochronous_buffer *buffer;    // 0x18
+			s_isochronous_buffer *buffer;    // 0x18: the controller keeps the data after the attach request ends
 		} attach;
 		struct                    // start an isochronous endpoint
 		{
-			dword frame;          // 0x14: the first frame,
-			byte at_once;         // 0x18: or 1 for the next one
+			dword frame;          // 0x14: first frame, from the next one through k_start_ahead_most frames after it
+			byte at_once;         // 0x18: bit 0 selects the next frame and ignores frame
 		} start;
 		struct                    // a transfer
 		{
@@ -382,7 +389,7 @@ struct s_transfer_request         // the first 0x28 bytes of a request, enough f
 	byte function;                // 0x1
 	word pad_02;
 	long status;                  // 0x4
-	byte body[0x20];              // 0x8: laid out as in s_request, up to `setup`
+	byte body[offsetof(s_request, setup) - offsetof(s_request, done)];    // 0x8: laid out as in s_request, from `done` up to `setup`
 };
 CHECK_SIZE(s_transfer_request, 0x28);
 
@@ -396,7 +403,7 @@ struct s_close_request            // the first 0x1c bytes of a request, enough t
 	void *context;                // 0xc
 	void *endpoint;               // 0x10
 	s_request *link;              // 0x14: as in s_request::close
-	dword *toggle;                // 0x18: the same
+	dword *toggle;                // 0x18: where to save the next DATA toggle, or 0
 };
 CHECK_SIZE(s_close_request, 0x1c);
 
@@ -429,11 +436,10 @@ struct s_need                     // what a driver needs for its devices
 	byte isochronous_descriptors; // in the ring of each isochronous endpoint
 };
 CHECK_SIZE(s_need, 0xa);
-#pragma pack(pop)
 
 struct s_pool_need                // what the host controller has to allocate for all drivers together
 {
-	dword endpoints;
+	dword endpoints;              // control, bulk and interrupt endpoints together
 	dword isochronous_endpoints;
 	dword descriptors;            // transfer descriptors
 	byte control_descriptors;     // the largest number that a driver has named, but at least k_control_descriptors_least (usb_start.cpp)
@@ -505,10 +511,10 @@ struct c_node                     // a hub, a device or an interface
 	byte port;                    // 0x4: k_node_port and k_node_low_speed
 	union
 	{
-		byte address;             // 0x5: of the device, 0 = none yet
+		byte address;             // 0x5: USB address 1 to 127, 0 before assignment
 		byte waiting_retries;     // 0x5: of a node in the queue of the enumeration: how often it may be tried again
 	};
-	byte packet_size;             // 0x6: of the control endpoint
+	byte packet_size;             // 0x6: maximum bytes per packet on the control endpoint
 	byte type_index;              // 0x7: place of its device type in s_driver::types, or k_type_index_none
 	void *endpoint;               // 0x8: the control endpoint, 0 if it is not open
 	s_controller *controller;     // 0xc
@@ -517,10 +523,10 @@ struct c_node                     // a hub, a device or an interface
 		c_node *next;             // 0x10: in the queue of the enumeration
 		s_driver *driver;         // 0x10: 0 = none
 	};
-	dword slot;                   // 0x14: see k_slot_second_socket
+	dword slot;                   // 0x14: console port from 0, plus k_slot_second_socket for the second socket, or k_slot_none
 	union
 	{
-		LARGE_INTEGER time;       // 0x18: of a node in the queue: when k_settle_time has run out
+		LARGE_INTEGER time;       // 0x18: deadline for a queued device to settle, in 100 ns units of system time
 		struct
 		{
 			dword toggle;         // 0x18: how each closed endpoint goes on: 1 = DATA1. One bit for each number, see k_in_toggle_shift
@@ -574,14 +580,14 @@ struct s_device_descriptor        // the first 8 bytes of 18
 	byte length, type;
 	word version;
 	byte class_code, subclass, protocol;    // class 0: each interface has a class of its own
-	byte packet_size;             // of the control endpoint
+	byte packet_size;             // maximum bytes per packet on the control endpoint
 };
 CHECK_SIZE(s_device_descriptor, 0x8);
 
 struct s_configuration            // the descriptor of a configuration, with those of its interfaces and endpoints after it
 {
 	byte length, type;
-	word total_length;            // with all that follow
+	word total_length;            // bytes of this descriptor and all that follow in this configuration
 	byte interface_count;         // 0x4
 	byte value;                   // 0x5: selects this configuration, see k_set_configuration
 	byte rest[0x4a];
@@ -592,10 +598,10 @@ struct s_endpoint_descriptor
 {
 	byte length;
 	byte type;
-	byte address;                 // with k_endpoint_in
-	byte attributes;
-	word packet_size;
-	byte interval;
+	byte address;                 // endpoint number with k_endpoint_in for data going to the console
+	byte attributes;              // low bits select the type (k_endpoint_type_mask)
+	word packet_size;             // maximum bytes per packet
+	byte interval;                // polling interval in frames for an interrupt endpoint
 };
 CHECK_SIZE(s_endpoint_descriptor, 0x7);
 #pragma pack(pop)
@@ -638,8 +644,8 @@ CHECK_SIZE(c_nodes, 0xe8);
 // The controller uses physical addresses. The s_shared, the endpoints and the descriptors lie in one block of memory,
 // g_host_memory.areas[0], in which the physical and the virtual address differ by a constant. (For the buffers of the transfers the kernel
 // is asked, MmGetPhysicalAddress.) The low bits of a link are flags, k_link_flags.
-#define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
-#define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
+#define PHYSICAL(p) (SHORT_ADDRESS(p) - g_host_memory.to_physical)
+#define VIRTUAL(type, address) FROM_SHORT_ADDRESS(type, g_host_memory.to_physical + (address))
 #define LINK_ADDRESS(x) ((x) & ~k_link_flags)
 
 // bits of the registers (OHCI)
@@ -721,8 +727,8 @@ CHECK_SIZE(c_nodes, 0xe8);
 struct s_registers                // of the controller, with the names of OHCI
 {
 	dword revision;               // 0x0
-	dword control;                // 0x4
-	dword command_status;         // 0x8
+	dword control;                // 0x4: k_control_ bits
+	dword command_status;         // 0x8: k_command_ bits
 	dword interrupt_status;       // 0xc
 	dword interrupt_enable;       // 0x10
 	dword interrupt_disable;      // 0x14
@@ -756,11 +762,11 @@ struct s_endpoint                 // the first 16 bytes are for the controller (
 		{
 			dword device_address : 7;
 			dword endpoint_number : 4;
-			dword direction : 2;
+			dword direction : 2;   // k_direction_in or k_direction_out. With k_direction_setup each descriptor chooses
 			dword low_speed : 1;
 			dword skip : 1;       // the controller leaves the endpoint alone
 			dword isochronous : 1;
-			dword packet_size : 11;
+			dword packet_size : 11;   // maximum bytes per packet
 			dword unused : 5;
 		};
 	} control;                    // 0x0
@@ -770,7 +776,7 @@ struct s_endpoint                 // the first 16 bytes are for the controller (
 	byte flags;                   // 0x10: k_endpoint_repeats .. k_endpoint_frame_more
 	byte type;                    // 0x11: k_endpoint_control .. k_endpoint_interrupt
 	byte interval_index;          // 0x12: its place in the tree of intervals
-	byte interval;                // 0x13: in frames, as the driver wants it; ohci_link_periodic_endpoint takes a power of two up to that
+	byte interval;                // 0x13: requested frames between polls, rounded down to a power of two at most 32
 	dword address;                // 0x14: of this record, for the controller
 	s_endpoint *next;             // 0x18: in the list, or the next free one
 	dword frame;                  // 0x1c: once it is paused or stopped: from this frame on, or one later (k_endpoint_frame_more), it is free
@@ -810,15 +816,15 @@ struct s_transfer_descriptor      // one packet. The first 16 bytes are for the 
 			dword isochronous : 1;    // ours: 0, see s_isochronous_descriptor
 			dword unused_17 : 1;
 			dword rounding : 1;   // a short packet is no error
-			dword direction : 2;
+			dword direction : 2;   // k_direction_setup, k_direction_in or k_direction_out
 			dword delay : 3;      // frames until its end is reported, or k_delay_no_interrupt
-			dword toggle : 2;     // k_toggle_data0, k_toggle_data1
+			dword toggle : 2;     // 0 or 1 uses the endpoint's toggle, else k_toggle_data0 or k_toggle_data1
 			dword errors : 2;
-			dword condition : 4;
+			dword condition : 4;   // controller result, initially k_condition_not_accessed
 		};
 	} control;                    // 0x0
 	dword buffer;                 // 0x4: address of the next byte, 0 when all are done
-	dword next;                   // 0x8: address of the next descriptor
+	dword next;                   // 0x8: next physical address. The driver reverses the done list with SHORT_ADDRESS links
 	dword end;                    // 0xc: address of the last byte
 	dword address;                // 0x10: of this record, for the controller
 	union
@@ -839,14 +845,15 @@ CHECK_SIZE(s_transfer_descriptor, 0x20);
 struct s_isochronous_buffer       // what the caller hands over: data for some frames, one packet for each
 {
 	dword count;                  // 0x0: packets, 1 to 8
-	byte *data;                   // 0x4
+	byte *data;                   // 0x4: packets back to back, spanning at most two pages
 	word lengths[k_isochronous_packets_most];    // 0x8: bytes of each packet
-	buffer_callback done;         // 0x18
+	buffer_callback done;         // 0x18: called when the buffer finishes. Closing drops buffers still attached
 	void *context;                // 0x1c
 };
 CHECK_SIZE(s_isochronous_buffer, 0x20);
 
-struct s_isochronous_descriptor   // up to eight packets. The first 32 bytes are for the controller (OHCI), the others are our own
+// up to eight packets. The first 32 bytes are for the controller (OHCI), which finds such a record only at a multiple of 32; the others are our own
+struct __declspec(align(32)) s_isochronous_descriptor
 {
 	union
 	{
@@ -859,36 +866,36 @@ struct s_isochronous_descriptor   // up to eight packets. The first 32 bytes are
 			dword delay : 3;      // as in s_transfer_descriptor
 			dword packets_minus_one : 3;
 			dword unused_27 : 1;
-			dword condition : 4;
+			dword condition : 4;   // controller result for the whole buffer
 		};
 	} control;                    // 0x0
 	dword buffer;                 // 0x4: address of the first byte; the controller only takes its page
 	dword next;                   // 0x8
 	dword end;                    // 0xc: address of the last byte
-	word offsets[k_isochronous_packets_most];    // 0x10: where each packet begins; afterward its status
+	word offsets[k_isochronous_packets_most];    // 0x10: byte offsets from the first page, then packet status with the condition in the top four bits
 	s_endpoint *endpoint;         // 0x20
 	buffer_callback done;         // 0x24
 	void *context;                // 0x28
 	byte index;                   // 0x2c: its place in the ring
 	byte previous;                // 0x2d: place of the one before it
-	word unknown_2e;              // nothing uses it
+	word unused_2e;
 	word saved[k_isochronous_packets_most];    // 0x30: the offsets as they were, for a ring that repeats
 };
 CHECK_SIZE(s_isochronous_descriptor, 0x40);
 
 struct s_resources                // where the host controller sits
 {
-	byte unknown_00[0x10];        // nothing here looks at it
+	byte unused_00[0x10];
 	byte type;                    // 0x10: 3 = memory
 	dword address;                // 0x14: of its registers
 	dword length;                 // 0x18: of their range in memory, in bytes
 	dword vector;                 // 0x1c: of its interrupt
-	dword unknown_20;             // nothing here looks at it
+	dword unused_20;
 	KIRQL irql;                   // 0x24: interrupt level
 };
 CHECK_SIZE(s_resources, 0x28);
 
-struct s_port_changes { word changed; word connected; };   // one bit for each port of the root hub, bit 0 for port 1
+struct s_port_changes { word changed; word connected; };   // both masks use bit 0 for port 1. Only changed ports are reported
 CHECK_SIZE(s_port_changes, 0x4);
 
 struct s_shared                   // memory that the controller reads and writes; OHCI calls it the communications area, HCCA
@@ -915,7 +922,7 @@ CHECK_SIZE(u_frame_interval, 0x4);
 
 struct s_interval                 // a place in the tree of intervals: endpoints that are polled in the same frames
 {
-	word unknown_00;              // nothing uses it
+	word unused_00;
 	word own;                     // 0x2: bandwidth of its endpoints, in bit times like the next two
 	word below;                   // 0x4: of the fuller one of its two branches
 	word above;                   // 0x6: of all places above it, which share its frames
@@ -934,7 +941,7 @@ CHECK_SIZE(s_frame_limits, 0x4);
 struct s_host                     // the state of a host controller
 {
 	volatile s_registers *registers;   // 0x0
-	dword registers_size;         // 0x4: nothing here reads it
+	dword registers_size;         // 0x4: bytes of the register range. Nothing here reads it
 	union
 	{
 		void *hcca;               // 0x8
@@ -950,18 +957,18 @@ struct s_host                     // the state of a host controller
 	s_request *canceled;          // 0x42c: lists of what waits for the end of a frame: requests to cancel,
 	s_request *flushed;           // 0x430: to flush an endpoint
 	s_request *closed;            // 0x434: and to close one
-	dword interrupts;             // 0x438: those that ohci_interrupt has left to ohci_interrupt_dpc
-	dword unknown_43c;            // nothing uses it
+	dword interrupts;             // 0x438: k_interrupt_ bits left for ohci_interrupt_dpc
+	dword unused_43c;
 	KDPC interrupt_dpc;           // 0x440
 	dword index;                  // 0x45c: from 0
 	byte port_count;              // 0x460
 	byte connected;               // 0x461: ports whose device was reported, bit 0 for port 1
-	byte unknown_462[0x470 - 0x462]; // nothing uses it
+	byte unused_462[0x470 - 0x462];
 	port_callback port_done;      // 0x470: of the port that is being reset, or 0
 	void *port_context;           // 0x474
 	KTIMER port_timer;            // 0x478
 	KDPC port_dpc;                // 0x4a0
-	byte unknown_4bc[4];          // nothing uses it
+	byte unused_4bc[4];
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x4c0
 	// for ohci_follow_sound_clock:
 	long clock_offset;            // 0x4d0: how far the sound clock was behind when it was measured, in samples; 0 = not measured yet
@@ -973,21 +980,21 @@ CHECK_SIZE(s_host, 0x4e0);
 
 struct s_host_globals             // the memory shared with the controller, and what is free of it
 {
-	dword to_physical;            // 0x0: address of that memory minus its physical address
+	dword to_physical;            // 0x0: the SHORT_ADDRESS of that memory minus its physical address
 	byte *areas[1];               // 0x4: where it begins: with the s_shared of the controller
 	s_endpoint *endpoints;        // 0x8: free ones
 	s_transfer_descriptor *descriptors;       // 0xc: free ones
 	s_transfer_descriptor *first_descriptor;  // 0x10: of all
-	s_transfer_descriptor *last_descriptor;   // 0x14
-	dword field_18;               // 0x18: set to 0 at the start; nothing here reads it
-	dword field_1c;               // 0x1c: set to 1000 at the start; nothing here reads it
+	s_transfer_descriptor *last_descriptor;   // 0x14: last descriptor in memory, inclusive
+	dword unused_18;              // 0x18: set to 0 at startup
+	dword unused_1c;              // 0x1c: set to 1000 at startup
 	word control_limit;           // 0x20: descriptors for control requests: all,
 	word control_left;            // 0x22: and those that are not reserved
 	word bulk_limit;              // 0x24: the same for bulk requests
 	word bulk_left;               // 0x26
 	void *isochronous_endpoints;  // 0x28: free blocks, each a ring with its endpoint
 	dword ring_size;              // 0x2c: number of descriptors in a ring
-	byte unknown_30[0x10];        // nothing uses it
+	byte unused_30[0x10];
 	KINTERRUPT interrupts[1];     // 0x40
 };
 CHECK_SIZE(s_host_globals, 0xb0);
@@ -1022,7 +1029,7 @@ __forceinline dword toggle_bit(s_endpoint *endpoint)
 union u_port_status               // of a port, or of a hub itself; the register root_port has the same form
 {
 	dword value;
-	struct { word current; word changed; };    // k_port_connected ..
+	struct { word current; word changed; };    // k_port_ bits for a port. For the hub, changed reports power (1) and overcurrent (2)
 };
 CHECK_SIZE(u_port_status, 0x4);
 
@@ -1043,12 +1050,12 @@ struct s_hub                      // an external hub
 		};
 	};
 	byte endpoint_address;        // 0x1: of the interrupt endpoint, which reports changes
-	byte port_count;              // 0x2
+	byte port_count;              // 0x2: clipped to k_hub_ports_most
 	byte port;                    // 0x3: the one being asked, 0 = the hub itself
 	byte waiting;                 // 0x4: what has changed and is still to be asked: bit 0 the hub itself, bit n port n
 	byte connected;               // 0x5: which ports have a device: bit 0 port 1, bit n port n + 1
 	byte errors;                  // 0x6: in a row
-	byte packet_size;             // 0x7: of the interrupt endpoint
+	byte packet_size;             // 0x7: bytes read per interrupt, at most the size of status
 	s_request request;            // 0x8
 	u_port_status status;         // 0x38: the last answer
 	void *endpoint;               // 0x3c: the interrupt endpoint
@@ -1068,9 +1075,9 @@ extern s_hub *g_hubs;
 struct s_driver                   // a driver for a class of devices or interfaces
 {
 	byte kind;                    // k_driver_of_devices or k_driver_of_interfaces
-	byte class_code;              // 0x1
-	byte field_02;                // 0x2: this one and the next are 0xff in the drivers of interfaces and 0 in that of the hubs. Nothing reads them;
-	byte field_03;                // 0x3: a descriptor has subclass and protocol there (see u_driver_key in usb_enumeration.cpp)
+	byte class_code;              // 0x1: usb_find_driver matches this and kind
+	byte subclass_slot;           // 0x2: these two bytes line up with u_driver_key. usb_find_driver ignores both.
+	byte protocol_slot;           // 0x3: nothing here looks at them
 	void (__stdcall *start)(c_needs *);    // 0x4: called once at the start; tells what the driver needs
 	void (__stdcall *attach)(c_node *);    // 0x8: a new device; the driver answers with c_node::attach_done
 	void (__stdcall *detach)(c_node *);    // 0xc: it was taken out; the answer is c_node::detach_done
@@ -1125,7 +1132,7 @@ struct s_input_device;
 struct s_report { byte size; void *initial; };    // the data of a report: how many bytes, without the header, and the first values
 CHECK_SIZE(s_report, 0x5);
 
-struct s_polling { byte flags; byte in_interval; byte out_interval; byte unknown_03; };   // the intervals in frames; nothing uses unknown_03
+struct s_polling { byte flags; byte in_interval; byte out_interval; byte unused_03; };    // intervals in frames. Both default records end in zero.
 CHECK_SIZE(s_polling, 0x4);
 
 struct s_input_type               // what the library knows of a kind of input device. The title links in those that it wants
@@ -1175,11 +1182,11 @@ CHECK_SIZE(s_input_device, 0x16);
 struct s_input                    // an open input device, as the title has it
 {
 	s_input_device *device;       // 0x0: 0 once its endpoints are closed; before that a device that was taken out has k_input_device_removed
-	dword field_4;                // 0x4: set to 0 after each good report; nothing here reads it
+	dword unused_4;               // 0x4: cleared after each successful report
 	dword packet_number;          // 0x8: counts the reports, but not the first one, which input_open_at asks for
 	void *in_endpoint;            // 0xc: 0 = not open
 	void *out_endpoint;           // 0x10
-	byte data[k_input_data_most];    // 0x14: the newest data
+	byte data[k_input_data_most]; // 0x14: latest report payload, initially the type's defaults if no report arrived at open
 	byte report_header[k_input_header_size];    // 0x32: here a report arrives, with its data in the next field
 	byte report_data[k_input_data_most];        // 0x34
 	s_request request;            // 0x52
@@ -1206,7 +1213,7 @@ struct s_feedback                 // a report to an input device; must stay in m
 	s_input *input;               // 0x8
 	KEVENT *event_object;         // 0xc: the event behind the handle
 	s_request request;            // 0x10
-	byte report_header[k_input_header_size];    // 0x40: number and size of the report
+	byte report_header[k_input_header_size];    // 0x40: report number and byte count. For report 0 the count is capped at the device's out_size
 	byte data[1];                 // 0x42: as many bytes as the type has
 };
 CHECK_SIZE(s_feedback, 0x44);
@@ -1265,7 +1272,7 @@ CHECK_SIZE(s_unit_socket, 0xc);
 struct s_command                  // a SCSI command in its wrapper (USB mass storage, bulk only)
 {
 	dword signature;
-	dword tag;                    // the answer has it again
+	dword tag;                    // SHORT_ADDRESS of the disk request, echoed in the answer
 	dword length;                 // bytes of data that follow
 	byte flags;                   // 0x80 = the data goes to the console
 	byte lun;                     // number of a part of the device (logical unit); a memory unit has only 0
@@ -1287,7 +1294,7 @@ struct s_transfer                 // one SCSI command with its data
 	byte retries;                 // 0xe: how often it may be sent again
 	byte direction;               // 0xf: k_unit_direction_none .., perhaps with k_unit_shared_ends
 	dword buffer_from;            // 0x10: with k_unit_shared_ends: `buffer` is for the bytes from here
-	dword buffer_to;              // 0x14: up to here, the shared block for the others
+	dword buffer_to;              // 0x14: first byte past that part. The shared block supplies the rest
 	s_command command;            // 0x18
 };
 CHECK_SIZE(s_transfer, 0x37);
@@ -1296,7 +1303,7 @@ struct s_command_status           // the unit's answer to a command (USB mass st
 {
 	dword signature;              // 0x0
 	dword tag;                    // 0x4: of the command
-	dword residue;                // 0x8: bytes that were not moved
+	dword residue;                // 0x8: bytes the unit says were left over. The driver ignores this count
 	byte status;                  // 0xc: 0 good, or one of these
 };
 CHECK_SIZE(s_command_status, 0xd);
@@ -1306,7 +1313,7 @@ CHECK_SIZE(s_command_status, 0xd);
 struct s_unit                     // a mounted memory unit: the extension of its device object
 {
 	DEVICE_OBJECT *device;        // 0x0
-	dword index;                  // 0x4
+	dword index;                  // 0x4: number in the device name, independent of the socket
 	union
 	{
 		s_unit_socket *socket;    // 0x8: 0 once all is closed
@@ -1314,7 +1321,7 @@ struct s_unit                     // a mounted memory unit: the extension of its
 	};
 	dword flags;                  // 0xc: k_unit_unmounting .. k_unit_step
 	IRP *irp;                     // 0x10: the disk request that is being worked on
-	dword unknown_14;             // nothing uses it
+	dword unused_14;
 	dword first_part;             // 0x18: of a write: bytes up to the end of the erase block in which it begins
 	union
 	{
@@ -1332,17 +1339,17 @@ struct s_unit                     // a mounted memory unit: the extension of its
 	};
 	KTIMER timer;                 // 0x70
 	KDPC dpc;                     // 0x98
-	dword unknown_b4;             // nothing uses it
+	dword unused_b4;
 	s_request request;            // 0xb8
 	s_transfer_request second_request;    // 0xe8: the data of a command moves in two requests at a time
 	s_close_request close_request;    // 0x110
 	KEVENT closed;                // 0x12c: memory_unit_unmount waits for it
 	dword pad_13c;
-	DISK_GEOMETRY geometry;       // 0x140
-	dword block_shift;            // 0x158: from bytes to the blocks of the SCSI commands
+	DISK_GEOMETRY geometry;       // 0x140: one track per cylinder, one erase block per track
+	dword block_shift;            // 0x158: right shift from bytes to SCSI blocks, each a power of two up to k_sector_bytes
 	dword pad_15c;
 	LARGE_INTEGER partition_size; // 0x160: bytes of the whole unit; 0 = not known yet
-	dword erase_block_bytes;      // 0x168
+	dword erase_block_bytes;      // 0x168: multiple of k_sector_bytes, at most k_erase_block_most
 	dword pad_16c;
 };
 CHECK_SIZE(s_unit, 0x170);
@@ -1355,22 +1362,22 @@ CHECK_SIZE(s_verify, 0x10);
 
 struct s_io_stack                 // what a disk request of the kernel (IRP) is about: its current stack location
 {
-	byte major;                   // 0x0: IRP_MJ_READ ..
+	byte major;                   // 0x0: IRP_MJ_READ, IRP_MJ_WRITE or IRP_MJ_DEVICE_CONTROL
 	byte minor;
-	byte flags;                   // 0x2
+	byte flags;                   // 0x2: k_io_complete_address selects buffer instead of buffer_offset
 	byte control;                 // 0x3
-	dword length;                 // 0x4: bytes
+	dword length;                 // 0x4: bytes in whole sectors for a read or write
 	union
 	{
-		dword buffer_offset;      // 0x8: of the data in the caller's buffer
+		dword buffer_offset;      // 0x8: bytes from the start of the caller's buffer
 		byte *buffer;             // 0x8: with k_io_complete_address, and once memory_unit_read_write has begun: the address of the data
 		s_verify *verify;         // 0x8: of k_ioctl_disk_verify: what is to be verified
 	};
-	dword offset;                 // 0xc: on the unit, in bytes; the high half follows
+	dword offset;                 // 0xc: byte offset on the unit, aligned to a sector. The high half follows
 	union
 	{
 		dword offset_high;        // 0x10
-		dword control_code;       // 0x10: of a control request
+		dword control_code;       // 0x10: partition information, drive geometry or k_ioctl_disk_verify
 	};
 	DEVICE_OBJECT *device;        // 0x14
 };
@@ -1436,9 +1443,9 @@ struct s_voice_stream             // what an open communicator needs
 	};
 	s_packet_list waiting;        // 0x4: packets of the title
 	s_packet_list free;           // 0xc: entries without a packet
-	signed char frame_size;       // 0x14: bytes in a millisecond
+	signed char frame_size;       // 0x14: bytes per millisecond before any extra sample
 	signed char period;           // 0x15: after how many frames one has a sample more than frame_size, 0 = none has
-	signed char phase;            // 0x16: frames since the last one with a sample more
+	signed char phase;            // 0x16: frames counted toward the next extra sample. An overrun can shift the count
 	byte idle;                    // 0x17: one bit for each transfer: it is not under way
 	s_voice_transfer transfers[2];    // 0x18: one runs while the other one is refilled
 	s_packet_entry *next_packet;  // 0x40: for a split transfer: the second packet, 0 = there was none
@@ -1465,7 +1472,7 @@ public:
 	byte endpoint_address;        // 0xa: of the isochronous endpoint
 	union
 	{
-		byte flags;               // 0xb
+		byte flags;               // 0xb: the eight bits below, from low to high
 		struct
 		{
 			byte connected : 1;   // the headset is put in
@@ -1474,7 +1481,7 @@ public:
 			byte removed : 1;     // 8: was taken out, and the enumeration was not told yet that all is closed
 			byte input : 1;       // 0x10: a microphone
 			byte open : 1;        // 0x20: takes packets
-			byte closing : 1;     // 0x40
+			byte closing : 1;     // 0x40: waiting for the isochronous endpoint to close
 			byte wide : 1;        // 0x80: a microphone of another subclass, with other rates
 		};
 	};

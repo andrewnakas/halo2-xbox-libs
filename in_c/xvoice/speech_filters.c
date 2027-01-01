@@ -4,9 +4,9 @@
 // The C version of the assembly in src/xvoice/speech_filters.c.
 #include "codecs.h"
 
-// Makes the next four outputs of synthesis_filter. The coefficients from filter[3] on, the last one first, only meet outputs of before; their products
-// are taken off with the 24 bits of a float. The first three also meet the outputs that are made here: those are calculated with the 53 bits of a
-// double. An output that goes into the very next one goes there before it is rounded to a float, into later ones after that.
+// Synthesizes four samples. Coefficients 3 and up use only earlier groups, so their products accumulate in floats.
+// The first three coefficients mix in new outputs in double precision. Only the next sample in the same group uses an unrounded output.
+// For older outputs, read back the float stored in `to`.
 static void synthesize_four(float *to, const float *from, const float *filter, int order)
 {
 	double first = filter[0], second = filter[1], third = filter[2], sample[3], last;
@@ -31,13 +31,12 @@ static void synthesize_four(float *to, const float *from, const float *filter, i
 	to[3] = (float)last;
 }
 
-// Turns excitation into speech: to[n] = from[n] - filter[0] * to[n - 1] - filter[1] * to[n - 2] and so on. `to` may be `from`. The filter reads the
-// last `order` outputs in front of `to`. With `load` it first writes the history there, newest value first; without it they are there already.
-// With `save` the last `order` outputs go to the history; if `count` is smaller, those in front of `to` are among them. With an order of 0 nothing is
-// written.
-// Stands for synthesis_filter (0x342966). The bits are those of a processor with SSE, as the console has it: for the orders 10 and 16 four samples
-// are made at a time. Without SSE the original makes them one by one, as here for any other order; the last bits differ then. It must not get a
-// `count` of 0, and for the orders 10 and 16 needs a multiple of 4; here `count` can be any.
+// Synthesizes speech by subtracting the weighted previous outputs from each input. Input and output may coincide.
+// Reserve `order` floats before `to` for previous outputs. With `load`, copy them from history first. With `save`, write back
+// the last `order` outputs, including earlier ones for a short block. history[0] is newest. Order zero writes nothing.
+// Stands for synthesis_filter (0x342966). With SSE the original processes orders 10 and 16 four samples at a time.
+// Pass a positive count divisible by four for those orders. This version also handles a partial group.
+// Without SSE the original processes one sample at a time, as here for other orders. The last bits can differ.
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save)
 {
 	int i = 0, j;
@@ -79,23 +78,23 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 	}
 }
 
-// Turns speech into what the prediction leaves of it: to[n] = from[n] + filter[0] * from[n - 1] + filter[1] * from[n - 2] and so on. `to` may be
-// `from`. The history, newest value first, is read and written. Always returns 0.
-// Stands for prediction_filter (0x342d86). That one has room for 1040 samples together with the history. With SSE it is made for the orders 10 and 16
-// and a `count` that is a multiple of 4 and not 0. With any other order it gives each group of four samples only one of the coefficients, which is
-// wrong; no caller has such an order. Without SSE it takes the coefficients in the opposite order, the first one first, so the last bits differ.
+// Computes the prediction residual by adding the weighted previous inputs to each speech sample.
+// Updates the input history, newest first. Input and output may coincide. Returns 0.
+// Stands for prediction_filter (0x342d86). The original holds 1040 samples including history. With SSE, pass order 10 or 16
+// and a positive count divisible by four. At other orders it applies just one coefficient per group of four.
+// Without SSE it starts with the first coefficient instead of the last, which can change the rounding.
 int prediction_filter(float *to, const float *from, const float *filter, float *history, unsigned short count, unsigned short order)
 {
 	int i, j;
 
 	for (i = 0; i < count; i++)
 	{
-		float input = from[i], left = input;
+		float input = from[i], residual = input;
 
 		// The last coefficient comes first, as in the original with SSE, which keeps the rounding the same.
 		for (j = order - 1; j >= 0; j--)
 		{
-			left += filter[j] * history[j];
+			residual += filter[j] * history[j];
 		}
 		for (j = order - 1; j > 0; j--)
 		{
@@ -105,7 +104,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 		{
 			history[0] = input;
 		}
-		to[i] = left;
+		to[i] = residual;
 	}
 	return 0;
 }

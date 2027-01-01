@@ -1,6 +1,7 @@
 // Fills tables and records of the game with constants: empty bounds, the input axes of the cameras, the engines of the multiplayer games,
 // the modes of the headsets, the voice channels, four records whose purpose is unknown, and what a projectile does by default when it hits
 // something. Each function stands for itself; begin with set_game_engine_table.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
@@ -117,7 +118,7 @@ void set_voice_processing_mode_table()
 struct s_voice_channel                  // 0x170 bytes
 {
 	bool active;                    // 0x0: it takes speech
-	byte unknown_1[0x16f];          // the pieces of speech that wait to be sent, and to whom
+	byte pending_speech[0x16f];     // speech waiting to go out and its recipients
 };
 CHECK_SIZE(s_voice_channel, 0x170);
 struct s_voice_channels
@@ -142,8 +143,8 @@ void construct_voice_channels()
 struct s_numbered_record                // 0xc bytes
 {
 	long number;                    // 0x0: 0 until this code runs
-	long unknown_4;                 // 0x4: -1 from the start; nothing uses it
-	long unknown_8;                 // 0x8: 0 from the start; nothing uses it
+	long unused_4;                  // 0x4: always -1
+	long unused_8;                  // 0x8: always 0
 };
 CHECK_SIZE(s_numbered_record, 0xc);
 extern s_numbered_record g_numbered_records[4];
@@ -188,25 +189,25 @@ struct s_material_response              // 0x58 bytes
 	word flags;                     // 0x0
 	short response;                 // 0x2: an e_response
 	s_tag_reference effect;         // 0x4
-	long field_c;                   // 0xc: this and the others with numbers: set to 0 here, and nothing is known of them
+	long unused_c;                  // 0xc: zero in the fallback response
 	short material_index;           // 0x10: the material
-	short field_12;
+	short unused_12;               // 0x12: zero in the fallback response
 	struct                          // another response, taken by chance and for some angles and speeds only
 	{
 		short response;         // 0x14: an e_response
 		word flags;             // 0x16: 1 only for a hit on a biped or vehicle, 2 only for any other
-		float chance;           // 0x18: 0 never, 1 always
+		float chance;           // 0x18: 0 never, 1 whenever the other tests pass
 		s_bounds angle;         // 0x1c: between the path and the surface, in radians. An upper bound of 0 allows all
 		s_bounds velocity;      // 0x24: in world units a second. The same
 		s_tag_reference effect; // 0x2c
 	} potential;
 	short scale_effects_by;         // 0x34: what sets the strength of the effects, _scale_effects_by_damage or _scale_effects_by_angle
-	short field_36;
+	short unused_36;               // 0x36: zero in the fallback response
 	float angular_noise;            // 0x38: the most by which chance changes the angle, in radians
 	float velocity_noise;           // 0x3c: the most by which chance changes the speed
 	s_tag_reference other_effect;   // 0x40
 	float initial_friction;         // 0x48: the part of the speed that is lost when it goes through an object
-	float field_4c;
+	float unused_4c;               // 0x4c: zero in the fallback response
 	float parallel_friction;        // 0x50: the part that is lost along the surface when it bounces
 	float perpendicular_friction;   // 0x54: the part that is lost toward the surface
 };
@@ -222,9 +223,9 @@ void construct_projectile_impact_fallback()
 	g_projectile_impact_fallback.flags = 0;
 	g_projectile_impact_fallback.response = _response_detonate;
 	SET_NO_EFFECT(g_projectile_impact_fallback.effect);
-	g_projectile_impact_fallback.field_c = 0;
+	g_projectile_impact_fallback.unused_c = 0;
 	g_projectile_impact_fallback.material_index = g_havok_default_material_index;
-	g_projectile_impact_fallback.field_12 = 0;
+	g_projectile_impact_fallback.unused_12 = 0;
 	g_projectile_impact_fallback.potential.response = _response_detonate;
 	g_projectile_impact_fallback.potential.flags = 0;
 	g_projectile_impact_fallback.potential.chance = 0.0f;
@@ -234,12 +235,12 @@ void construct_projectile_impact_fallback()
 	g_projectile_impact_fallback.potential.velocity.upper = 0.0f;
 	SET_NO_EFFECT(g_projectile_impact_fallback.potential.effect);
 	g_projectile_impact_fallback.scale_effects_by = _scale_effects_by_damage;
-	g_projectile_impact_fallback.field_36 = 0;
+	g_projectile_impact_fallback.unused_36 = 0;
 	g_projectile_impact_fallback.angular_noise = 0.0f;
 	g_projectile_impact_fallback.velocity_noise = 0.0f;
 	SET_NO_EFFECT(g_projectile_impact_fallback.other_effect);
 	g_projectile_impact_fallback.initial_friction = 0.0f;
-	g_projectile_impact_fallback.field_4c = 0.0f;
+	g_projectile_impact_fallback.unused_4c = 0.0f;
 	g_projectile_impact_fallback.parallel_friction = 0.0f;
 	g_projectile_impact_fallback.perpendicular_friction = 0.0f;
 }

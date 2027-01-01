@@ -16,10 +16,10 @@ extern const float g_noise[k_noise_values];
 
 // Returns where the noise of a silent part begins in g_noise, from the seed and the number of the part; for the decoder.
 // noise_code_for_silence should compute the same for the encoder. As in the original this function and noise_code_for_silence
-// part ways if `number` is above 42953, because `number * k_place_factor` is signed here and overflows, while it is unsigned
-// there. Silent frames have one part, so `number` is the seed, which counts the frames and starts over after k_noise_seeds of them: at
-// 8000 Hz the decoder puts other noise into silence than the encoder has reckoned with from minute 14 to minute 22, and again each time
-// after that. No mail of the game lasts longer than 15 seconds.
+// can give different places when `number` exceeds 42953. Multiplication by k_place_factor
+// overflows a signed int here. The encoder multiplies unsigned numbers. For one part, `number` is
+// the seed. It counts frames and wraps at k_noise_seeds. At 8000 Hz the places can differ from
+// about minute 14 to minute 22 of each cycle. No mail of the game lasts longer than 15 seconds.
 // @retail 0x351ecc
 short noise_position(word seed, word part, word count)
 {

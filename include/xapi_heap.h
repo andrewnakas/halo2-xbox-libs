@@ -3,19 +3,18 @@
 //
 // A heap has up to 64 segments. A segment is a piece of reserved address space of which a part, or all, is committed, that is, has
 // memory behind it. The ranges of a segment say which parts have none. The committed memory is divided into blocks without gaps.
-// A block begins with its header, and its size counts in units of 16 bytes, the header included.
+// A block in a segment begins with its header. Its size counts in units of 16 bytes, the header included.
 //
 // Free blocks hang in lists. There is one for each size below 128 units, and a bit for each of these says whether it has blocks.
 // All longer blocks are in the first list, the shortest first, which needs no bit.
 //
 // A block of 128 units or more that is also longer than direct_threshold gets memory of its own straight from the kernel, if the heap
-// may grow; else it is refused. Such a direct block has an s_heap_direct in front.
+// may grow; else it is refused. Such a direct block has an s_heap_direct in front. Its size field counts the excess bytes.
 #pragma once
 #include "xapi_lib.h"
 #include "layout_checks.h"
 
-#define k_unit 16                              // bytes
-#define k_unit_shift 4                         // turns bytes into units and back
+#define k_unit sizeof(s_heap_block)            // 16 bytes on the console
 #define k_free_lists 128                       // a block of fewer units is in the list of its size, a longer one in the first list
 #define k_heap_segments 64
 #define k_maximum_units 0xff00                 // of one block
@@ -70,11 +69,11 @@ CHECK_SIZE(s_heap_parameters, 0x30);
 
 struct s_heap_block                          // one unit
 {
-	WORD size;                               // in units, with this header
+	WORD size;                               // in units with the header. For a direct block, excess bytes instead
 	WORD previous_size;                      // that of the block in front, in units; 0 if there is none
 	BYTE segment;                            // its index in the heap
 	BYTE flags;                              // k_block_ flags
-	BYTE unused_bytes;                       // the header, and what the caller did not ask for
+	BYTE unused_bytes;                       // header and rounding for a busy segment block, including any extra record
 	BYTE tag;                                // see k_heap_tag_shift
 	LIST_ENTRY free;                         // 0x8: only while the block is free
 };
@@ -82,10 +81,10 @@ CHECK_SIZE(s_heap_block, 0x10);
 
 struct s_heap_extra                          // more about a block, 16 bytes: in its last unit, or for a direct block in its s_heap_direct
 {
-	WORD unknown_0;                          // nothing uses it
+	WORD unused_0;
 	WORD tag;                                // see k_heap_tag_shift and k_extra_tag_stays
 	DWORD carried_value;                     // 0x4: goes along when the block moves, if the new block has such a record too
-	DWORD unknown_8[2];                      // nothing uses them
+	DWORD unused_8[2];
 };
 CHECK_SIZE(s_heap_extra, 0x10);
 
@@ -94,29 +93,29 @@ struct s_heap_direct                         // in front of memory straight from
 	LIST_ENTRY entry;                        // in s_heap.direct_blocks
 	s_heap_extra extra;                      // 0x8
 	SIZE_T committed;                        // 0x18: bytes, with this record
-	SIZE_T reserved;                         // 0x1c
+	SIZE_T reserved;                         // 0x1c: bytes originally allocated, unchanged when the block shrinks
 	s_heap_block block;                      // 0x20: here `size` is no length, but the number of bytes that the caller did not ask for
 };
 CHECK_SIZE(s_heap_direct, 0x30);
 
-struct s_heap_notify { void *memory; SIZE_T size; DWORD field_8; };   // for the debug monitor; field_8 is always 0
+struct s_heap_notify { void *memory; SIZE_T size; DWORD reserved_8; };  // the monitor gets the size in bytes (0 on free) and a final zero
 CHECK_SIZE(s_heap_notify, 0xc);
 
 struct s_heap_range                          // reserved memory that is not committed
 {
 	s_heap_range *next;                      // with a higher address, or the next record that is not in use
 	ULONG_PTR address;
-	SIZE_T size;
-	DWORD unknown_c;                         // nothing uses it
+	SIZE_T size;                             // bytes from address
+	DWORD unused_c;
 };
 CHECK_SIZE(s_heap_range, 0x10);
 
 struct s_heap_range_page                     // memory for the records of ranges; they are after this one
 {
 	s_heap_range_page *next;
-	SIZE_T reserved;
-	SIZE_T committed;
-	DWORD unknown_c;                         // nothing uses it
+	SIZE_T reserved;                         // bytes for this group of records
+	SIZE_T committed;                        // bytes committed so far, including this header
+	DWORD unused_c;
 };
 CHECK_SIZE(s_heap_range_page, 0x10);
 
@@ -129,14 +128,14 @@ struct s_heap_segment                        // 0x48 bytes
 	SIZE_T largest_range;                    // 0x1c, in bytes
 	void *base;                              // 0x20
 	DWORD page_count;                        // 0x24: all pages, committed or not
-	s_heap_block *first;                     // 0x28
-	s_heap_block *end;                       // 0x2c: of the reserved memory
+	s_heap_block *first;                     // 0x28: first block after the segment header
+	s_heap_block *end;                       // 0x2c: first block past the reserved memory
 	DWORD uncommitted_pages;                 // 0x30
 	DWORD range_count;                       // 0x34
-	s_heap_range *ranges;                    // 0x38
-	DWORD unknown_3c;                        // nothing uses it
+	s_heap_range *ranges;                    // 0x38: uncommitted ranges in order of increasing address
+	DWORD unused_3c;
 	s_heap_block *last;                      // 0x40: where to look first for a block with k_block_last: the newest one, or `first`
-	DWORD unknown_44;                        // nothing uses it
+	DWORD unused_44;
 };
 CHECK_SIZE(s_heap_segment, 0x48);
 
@@ -147,19 +146,19 @@ struct s_heap                                // 0x590 bytes
 {
 	s_heap_block entry;                      // a block in use, which covers this record and what belongs to it: ranges, tags and the lock
 	DWORD signature;                         // 0x10: k_heap_signature
-	DWORD flags;                             // 0x14: HEAP_ flags
+	DWORD flags;                             // 0x14: HEAP_ flags and the private flags above, including k_heap_lock_from_caller
 	DWORD forced_flags;                      // 0x18: those that hold for each call
 	DWORD direct_threshold;                  // 0x1c, in units
 	SIZE_T segment_reserve;                  // 0x20: bytes for the next segment; grows with each one
-	SIZE_T segment_commit;                   // 0x24
+	SIZE_T segment_commit;                   // 0x24: minimum bytes to commit when a new segment is added
 	DWORD decommit_block_threshold;          // 0x28, in units
 	DWORD decommit_total_threshold;          // 0x2c, in units
-	DWORD total_free;                        // 0x30, in units
+	DWORD total_free;                        // 0x30: in units. RtlpGrowBlockInPlace can count the same free units twice
 	SIZE_T maximum_size;                     // 0x34: never read
 	WORD field_38;                           // set to 0; nothing reads it
 	WORD header_size;                        // 0x3a: bytes of this record with ranges and tags, without the lock; never read
 	void *field_3c;                          // set to 0; nothing reads it
-	DWORD unknown_40[2];                     // nothing uses them
+	DWORD unused_40[2];
 	s_heap_range_page *range_pages;          // 0x48
 	s_heap_range *unused_ranges;             // 0x4c: records of ranges that are not in use
 	DWORD alignment_round;                   // 0x50: 31, for a header and rounding up
@@ -168,12 +167,12 @@ struct s_heap                                // 0x590 bytes
 	s_heap_segment *segments[k_heap_segments];  // 0x60
 	BYTE free_bits[16];                      // 0x160: which free lists have blocks; says nothing about the first one
 	WORD field_170;                          // set to 0xffff; nothing reads it
-	WORD unknown_172[5];                     // nothing uses them
+	WORD unused_172[5];
 	void *tag_records;                       // 0x17c: 0 without k_heap_debug_tags
-	LIST_ENTRY free_lists[k_free_lists];       // 0x180
+	LIST_ENTRY free_lists[k_free_lists];     // 0x180
 	RTL_CRITICAL_SECTION *lock;              // 0x580: 0 with HEAP_NO_SERIALIZE
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584: the caller's way to commit memory, or 0
-	DWORD unknown_588[2];                    // nothing uses them
+	DWORD unused_588[2];
 };
 CHECK_SIZE(s_heap, 0x590);
 

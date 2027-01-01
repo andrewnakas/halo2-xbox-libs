@@ -8,8 +8,8 @@ static unsigned char to_lower(char c)
 	return (unsigned char)(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
 }
 
-// Compares at most `count` characters. Returns 0 if they are equal, -1 if `a` has the smaller character where they first differ, and 1 if `b`
-// has it; capital letters count as small ones, and characters as numbers without sign.
+// Compares up to `count` unsigned bytes after folding ASCII capitals to lowercase. Stop at a null byte.
+// Return -1 if a sorts before b, 1 if it follows b, or 0 for a match.
 // Stands for __ascii_strnicmp (0x3238e0).
 int crt_ascii_strnicmp(const char *a, const char *b, size_t count)
 {
@@ -29,7 +29,7 @@ int crt_ascii_strnicmp(const char *a, const char *b, size_t count)
 	return 0;
 }
 
-// Compares two strings. Returns what crt_ascii_strnicmp returns.
+// Compares entire strings ignoring ASCII case. The return values are the same as for crt_ascii_strnicmp.
 // Stands for __ascii_stricmp (0x323950).
 int crt_ascii_stricmp(const char *a, const char *b)
 {

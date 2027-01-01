@@ -1,3 +1,4 @@
+README.md: | Online services, their public calls and the tasks that run them.
 # The files of src/xonline by subject: functions, and what the file holds. Common headers: xonline_lib.h, xonline_asn1.h (asn1_*, kerberos*),
 # xonline_cache.h (cache_*). Compiled with /O1 /Oi: a function in the same file is seen by its callers, and that shows in their code.
 api.cpp: 3a0620-3a08d6 3a11ae | Online library: what the title calls. Each entry hands over to the method of the client with the same work, where the sentence says more; XOnlineStartup and XOnlineCleanup, which make and free the client, are in client.cpp. Without a client nearly all of them return k_online_not_started. A title calls XOnlineStartup, XOnlineGetUsers and XOnlineLogon, then XOnlineTaskContinue again and again until the logon is complete; then the other services may be used. Whatever returns a task in `out` has to be driven by XOnlineTaskContinue and ended by XOnlineTaskClose.

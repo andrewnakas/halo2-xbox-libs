@@ -26,5 +26,5 @@ extern "C" dword *__stdcall D3DPalette_Lock2(s_resource *palette, dword flags)
 				d3d_wait_for_fence(palette->lock, k_wait_for_resource);
 		}
 	}
-	return (dword *)(palette->data | k_cached_address);
+	return FROM_SHORT_ADDRESS(dword, palette->data | k_cached_address);
 }

@@ -31,7 +31,7 @@ def sums(o, c):
             data = r.choice((b'\0', b'\xff')) * size
         at = case % 8
         if case % 5 == 0 and size >= 12:
-            # The sum of the dwords, its carries added again, comes near to ffffffffh, so that its two halves give one more carry.
+            # Aim for a folded sum near ffffffffh to test the carry when adding its two halves.
             size, at = size & ~3, at & 4
             data = data[:size - 4]
             data += struct.pack('<I', (0xffffffff - r.randint(0, 3) - sum(struct.unpack(f'<{size // 4 - 1}I', data))) % 0xffffffff)
@@ -40,8 +40,8 @@ def sums(o, c):
              f'{size} bytes at {at}, start {start:x}')
         same(0x3cf9ac, 'sum_dwords', o.call(0x3cf9ac, o.place(data, at), size, pops=8), dwords(data, size), f'{size} bytes')
 
-    # n numbers with all bits set and a small one: with the carries added the sum is too large once more. For the checksum `start` then makes a sum
-    # that is just too large, too.
+    # Add a small number to n all-ones words. Vary `start` around the carry for 16 bits.
+    # For 32 bits vary the last number instead.
     for n, small, change in itertools.product((2, 3, 17, 300), (1, 2), (-1, 0, 1)):
         data, start = b'\xff\xff' * n + struct.pack('<H', small), 0x10000 - small + change & 0xffff
         same(0x3dfe90, 'checksum_add', o.call(0x3dfe90, start, o.place(data), len(data), pops=12), checksum(start, data, len(data)),

@@ -11,9 +11,8 @@
 
 #define k_exponent_of_reports 1536       // how far the exponent is moved in a report
 
-// Returns 2 to the power of a number. The coprocessor can do that only for exponents from -1 to 1, where it gives 2^f - 1. So the exponent is split
-// into the nearest whole number n and the rest f, and n is added to the exponent of 2^f. Both the coprocessor and expm1l leave out the 1
-// because the digits of a small result would be lost beside it. As in the original f and the sum are rounded to the 53 bits of a double.
+// Computes 2^exponent as 2^whole times 2^rest. Rounding to the nearest integer keeps rest within half a unit of zero.
+// The x87 instruction gives 2^rest - 1. Use expm1l for that step, then round the sum with 1 to double precision.
 // Stands for __twoToTOS (0x327f84), a part of pow.
 long double two_to_the(long double exponent)
 {
@@ -30,9 +29,8 @@ long double two_to_the(long double exponent)
 	return ldexpl(power, (int)whole);
 }
 
-// Gives the result of a function as a double. One that is too large for that is reported as an overflow, and one that is too small for a normal
-// double as an underflow. The report has the result with another exponent (math_error in math_parts.h), or infinity or 0 if a double cannot hold it
-// even so.
+// Rounds the result to double. When reporting overflow, lower the exponent by 1536. For underflow, raise it by 1536.
+// This lets math_error see the significant bits even when the original exponent is out of range.
 // Stands for __check_overflow_exit (0x328059), and for the same test in _math_finish (0x37348f).
 double math_test_range(int operation, double x, double y, long double result)
 {

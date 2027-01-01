@@ -3,7 +3,7 @@
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function, also those that keep nothing on the stack, begins with
 ; `push ebx; mov ebx, esp; and esp, -16` and reads its arguments at [ebx + 8] on; the filler between the functions has the forms of that compiler
-; (`8d742600`, `8db600000000`, `8dbf00000000`); scalar SSE code interleaved by a scheduler, with loads from slots stored a few lines before. So it is
+; (`8d742600`, `8db600000000`, `8dbf00000000`); scalar SSE sums mix with loads from earlier stack stores. So it is
 ; here as assembly with the compiler's own registers and slots.
 ;
 ; The transforms take (const float *from, float *to) and, the `scaled` ones, a factor; a number is two floats, real part first. The first step
@@ -276,7 +276,7 @@ to	textequ <[ebx + 12]>
 _fft_complex_2	endp
 	fill 1
 
-; Transforms two numbers and multiplies the result by the factor.
+; Scales the sum and difference of two complex inputs stored as real and imaginary pairs.
 ; void fft_complex_scaled_2(const float *from, float *to, float factor)
 ; @asm 0x352c18 intel
 	public _fft_complex_scaled_2
@@ -314,22 +314,22 @@ factor	textequ <[ebx + 16]>
 _fft_complex_scaled_2	endp
 	fill 12
 
-; Transforms four numbers forward.
+; Computes a forward FFT of four complex numbers stored as pairs of floats, real part first.
 ; @asm 0x352c88 intel
 	transform_4 _fft_complex_forward_4, 24, 8, 12, 28
 	fill 2
 
-; Transforms four numbers back.
+; Computes an unscaled inverse FFT of four complex numbers stored as pairs of floats, real part first.
 ; @asm 0x352d48 intel
 	transform_4 _fft_complex_inverse_4, 8, 24, 28, 12
 	fill 2
 
-; Transforms four numbers forward and multiplies the result by the factor.
+; Computes a scaled forward FFT of four complex numbers in real and imaginary pairs.
 ; @asm 0x352e08 intel
 	transform_norm_4 _fft_complex_forward_scaled_4, 24, 8, 12, 28
 	fill 13
 
-; Transforms four numbers back and multiplies the result by the factor.
+; Computes a scaled inverse FFT of four complex numbers in real and imaginary pairs.
 ; @asm 0x352ef8 intel
 	transform_norm_4 _fft_complex_inverse_scaled_4, 8, 24, 28, 12
 	fill 13
@@ -337,8 +337,8 @@ _fft_complex_scaled_2	endp
 ; Transforms eight numbers forward. First come two transforms of four, over the elements with even and with odd index. Their results 0, 2, 1 and
 ; 3 go to the places of these elements in `to` for a while, the even ones whole, of the odd ones only the real parts: their imaginary parts stay
 ; in registers and on the stack. The last step overwrites all this. In it result k of the odd ones is turned by k eighths of a circle, clockwise
-; forward and the other way for the inverse; the sum with result k of the even ones is element k, the difference element k + 4.
-; The three transforms below are built alike.
+; in the forward transform. Adding it to the even result gives element k and subtracting it gives element k + 4.
+; The inverse transform turns the odd terms counterclockwise.
 ; void fft_complex_forward_8(const float *from, float *to)
 ; @asm 0x352fe8 intel
 	public _fft_complex_forward_8
@@ -464,7 +464,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm6, xmm2
 	movss xmm0, xmm3
 	addss xmm0, xmm4
-	mulss xmm0, _g_root_half
+	mulss xmm0, _g_root_half          ; Rotate odd result 1 clockwise by an eighth turn for outputs 1 and 5.
 	subss xmm4, xmm3
 	mulss xmm4, _g_root_half
 	movss xmm2, even_1_i
@@ -497,7 +497,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss xmm0, xmm6
 	movss xmm1, odd_3_i
 	subss xmm0, xmm1
-	mulss xmm0, _g_minus_root_half
+	mulss xmm0, _g_minus_root_half    ; Odd result 3 needs three eighths of a turn for outputs 3 and 7.
 	addss xmm1, xmm6
 	mulss xmm1, _g_minus_root_half
 	movss [edx + 16], xmm3
@@ -522,7 +522,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_8	endp
 	fill 12
 
-; Transforms eight numbers back.
+; Computes an unscaled inverse FFT of eight complex numbers stored as pairs of floats, real part first.
 ; void fft_complex_inverse_8(const float *from, float *to)
 ; @asm 0x3532c8 intel
 	public _fft_complex_inverse_8
@@ -648,7 +648,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm6, xmm2
 	movss xmm0, xmm3
 	subss xmm0, xmm4
-	mulss xmm0, _g_root_half
+	mulss xmm0, _g_root_half          ; Rotate odd result 1 counterclockwise by an eighth turn for outputs 1 and 5.
 	addss xmm4, xmm3
 	mulss xmm4, _g_root_half
 	movss xmm2, even_1_i
@@ -681,7 +681,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss xmm0, xmm6
 	movss xmm1, odd_3_i
 	addss xmm0, xmm1
-	mulss xmm0, _g_minus_root_half
+	mulss xmm0, _g_minus_root_half    ; Odd result 3 needs three eighths of a turn for outputs 3 and 7.
 	subss xmm1, xmm6
 	mulss xmm1, _g_minus_root_half
 	movss [edx + 16], xmm3
@@ -706,7 +706,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_inverse_8	endp
 	fill 12
 
-; Transforms eight numbers forward, with the factor on the sums and differences of the first step.
+; Computes a scaled forward FFT of eight complex numbers in real and imaginary pairs.
 ; void fft_complex_forward_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3535a8 intel
 	public _fft_complex_forward_scaled_8
@@ -811,7 +811,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm4, xmm6
 	movss xmm2, xmm7
 	addss xmm2, xmm1
-	mulss xmm2, _g_root_half
+	mulss xmm2, _g_root_half          ; Rotate the scaled odd result clockwise by an eighth turn for outputs 1 and 5.
 	subss xmm1, xmm7
 	mulss xmm1, _g_root_half
 	movss [edx], xmm3
@@ -844,7 +844,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm0, xmm2
 	movss xmm2, xmm6
 	subss xmm2, xmm3
-	mulss xmm2, _g_minus_root_half
+	mulss xmm2, _g_minus_root_half    ; The last rotation spans three eighths of a turn for outputs 3 and 7.
 	addss xmm3, xmm6
 	mulss xmm3, _g_minus_root_half
 	movss [edx + 16], xmm4
@@ -869,7 +869,7 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_scaled_8	endp
 	fill 12
 
-; Transforms eight numbers back, with the factor on the sums and differences of the first step.
+; Computes a scaled inverse FFT of eight complex numbers in real and imaginary pairs.
 ; void fft_complex_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3538d8 intel
 	public _fft_complex_inverse_scaled_8
@@ -974,7 +974,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm4, xmm6
 	movss xmm2, xmm7
 	subss xmm2, xmm1
-	mulss xmm2, _g_root_half
+	mulss xmm2, _g_root_half          ; Rotate the scaled odd result counterclockwise by an eighth turn for outputs 1 and 5.
 	addss xmm1, xmm7
 	mulss xmm1, _g_root_half
 	movss [edx], xmm3
@@ -1007,7 +1007,7 @@ odd_3_i	textequ <[esp + 48]>
 	addss xmm0, xmm2
 	movss xmm2, xmm6
 	addss xmm2, xmm3
-	mulss xmm2, _g_minus_root_half
+	mulss xmm2, _g_minus_root_half    ; The last rotation spans three eighths of a turn for outputs 3 and 7.
 	subss xmm3, xmm6
 	mulss xmm3, _g_minus_root_half
 	movss [edx + 16], xmm4

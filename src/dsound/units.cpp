@@ -24,7 +24,7 @@ long __stdcall rate_to_pitch(dword rate)
 	c_fpu_state state;
 	if (rate == k_processor_rate)
 		return 0;
-	return factor_to_pitch(rate * (1.0f / k_processor_rate));
+	return factor_to_pitch(rate * RECIPROCAL(k_processor_rate));
 }
 
 // Turns a factor on the speed of playing, which must be above 0, into a pitch: 0 for 1, and 4096 more for each octave.

@@ -137,7 +137,7 @@ s_input_type *__fastcall input_find_type_by_id(byte id, byte *index)
 	return 0;
 }
 
-// Finds the type of input device that belongs to a device type. Returns 0 if it is not linked in.
+// Returns the linked input type for the given device type pointer, or 0 if no record matches.
 // @retail 0x409837
 s_input_type *__fastcall input_find_type_by_device_type(s_device_type *device_type)
 {
@@ -232,7 +232,7 @@ extern "C" s_input *__stdcall XInputOpen(s_device_type *device_type, dword port,
 	return input;
 }
 
-// Closes an input device for the title.
+// Closes the input device and waits for any remaining endpoints to close before releasing the input record.
 // @retail 0x409988
 extern "C" void __stdcall XInputClose(s_input *input)
 {

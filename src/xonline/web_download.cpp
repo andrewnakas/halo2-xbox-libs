@@ -6,7 +6,7 @@
 // to three tasks that run before the request, for a block, and at the end. The callback `full` says when the task for a block gets what is in the
 // buffer, which need not be full for that.
 //
-// Each step returns 0 also when it has failed: the error goes into request->result and the state to k_download_end, so that step 7 closes the
+// Most steps return 0 even on failure. They put the error in request->result and go to k_download_end so that step 7 closes the
 // connection. If step 4 fails it goes to k_download_done at once, and only the clean-up closes the connection. web_request_run_steps returns the
 // error as soon as the state is k_download_done. Only step 1, which is the same function for both kinds of requests (web_request_wait_delay),
 // returns its error itself.
@@ -130,7 +130,8 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 	SetEvent(request->event);
 	request->flags |= k_request_is_download;
 	// the first step: the task before, or the wait for the limits, or the connection
-	s_download_calls *calls = &request->download;
+	s_download_calls *calls;
+	calls = &request->download;
 	if (calls->before != 0)
 	{
 		if (calls->notify != 0)
@@ -358,7 +359,7 @@ HRESULT c_client::web_download_received(s_web_request *request)
 	}
 	RECEIVE_MORE(request, result)
 	return 0;
-failed:
+failed:             // Receive and callback errors end the download with the first error saved.
 	request->result = result;
 	request->state = k_download_done;     // as in the original not k_download_end: the connection stays open until the clean-up
 	return 0;
@@ -392,7 +393,7 @@ failed:
 	return 0;
 }
 
-// Starts a download with GET; see web_download_start.
+// Starts an HTTP GET, optionally requesting bytes from an offset if the file has not changed since the supplied time.
 // @retail 0x3b9856
 HRESULT c_client::web_download_get(const char *path, const char *headers, dword headers_size, const s_time *time, qword offset, s_web_request *request)
 {

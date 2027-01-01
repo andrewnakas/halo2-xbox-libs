@@ -1,4 +1,4 @@
-// sinh, cosh, tanh and exp of ordinary numbers, and the logarithms, which nothing here uses.
+// sinh, cosh, tanh and exp of ordinary numbers, and the logarithms, used here only by the tests.
 //
 // The C version of src/libcmt/math_finite.asm. All four are made of 2 to a power: e^x is 2^(x * log2(e)). See math_entries.c for the functions
 // themselves, which also take 0, infinite numbers and NaNs.
@@ -16,17 +16,16 @@
 
 #define k_log2_e 1.44269504088896340735992468100189214L
 #define k_log10_2 0.301029995663981195213738894724493027L
-#define k_tanh_limit 19.06154747                 // from here on tanh is 1, as far as a double can tell
+#define k_tanh_limit 19.06154747                 // threshold where the original returns signed 1
 
-// e to the power of x. If x is small the result is so near to 1 that most of its digits would be lost beside the 1. So then `value` is without it,
-// e^x - 1, and `without_1` says so.
+// Stores exp(x) or, near zero, exp(x) - 1. Keeping the small difference preserves precision in sinh and tanh.
 typedef struct s_power_of_e
 {
 	long double value;
 	int without_1;
 } s_power_of_e;
 
-// Gives e to the power of x. x * log2(e) is split into the nearest whole number n and the rest f, as in two_to_the; the 1 is left out if n is 0.
+// Computes exp(x) by splitting x * log2(e) into an integer and a fraction. Return exp(x) - 1 if the integer is zero.
 // Stands for power_of_e (0x373378) with __ffexpm1 (0x37379a).
 static s_power_of_e power_of_e(double x)
 {
@@ -42,14 +41,14 @@ static s_power_of_e power_of_e(double x)
 	return result;
 }
 
-// Gives e^-x for the e^x in `power`. If that is without its 1, z = e^x - 1, so is the result: 1 / (1 + z) - 1 = -z / (1 + z).
+// Computes exp(-x) in the same form as the input. For z = exp(x) - 1, the reduced result is -z / (1 + z).
 // Stands for inverse (0x3733bb).
 static long double inverse(s_power_of_e power)
 {
 	return power.without_1 ? -power.value / (1.0L + power.value) : 1.0L / power.value;
 }
 
-// Gives e^x + e^-x.
+// Adds exp(x) and exp(-x). Restore both omitted ones when the input is reduced.
 // Stands for add_inverse (0x3733a9).
 static long double sum_with_inverse(s_power_of_e power)
 {
@@ -58,7 +57,7 @@ static long double sum_with_inverse(s_power_of_e power)
 	return power.without_1 ? sum + 2.0L : sum;
 }
 
-// Gives a result as a double, and reports one that is too large for that; a small one is not looked at.
+// Rounds to double and checks only for overflow. The original skips the underflow test for sinh and cosh.
 static double math_test_large(int operation, double x, long double result)
 {
 	return fabsl(result) < 1.0L ? (double)result : math_test_range(operation, x, 0.0, result);
@@ -133,14 +132,14 @@ static double logarithm(double x, long double log_of_2, int *error)
 	return (double)(log_of_2 * log2l(x));
 }
 
-// Returns the natural logarithm. Nothing in this program uses it.
+// Returns the natural logarithm.
 // Stands for __fFLN (0x3736c6), log_of_zero (0x3736e0) and log_of_infinity (0x3736f0).
 double math_log(double x, int *error)
 {
 	return logarithm(x, k_ln_2, error);
 }
 
-// Returns the logarithm to base 10. Nothing in this program uses it. The original has it inside of log_of_infinity (0x3736f0).
+// Returns the logarithm to base 10. The original has it inside of log_of_infinity (0x3736f0).
 double math_log10(double x, int *error)
 {
 	return logarithm(x, k_log10_2, error);

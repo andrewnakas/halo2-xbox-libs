@@ -2,252 +2,252 @@
 # names begin with D3D.. or Direct3D_ have the names under which the title calls them; the title's link needs exactly these, so the names of the
 # variants keep their address. The globals that the title also uses keep a data_ name behind a #define: see include/d3d8_lib.h.
 # --- creating the device
-3f5240 Direct3D_CreateDevice | Makes the only device: chooses the usual sizes of the push buffer if the title has set none, and opens the device. On failure everything is closed again (s_device::close tells of the exceptions), and the error is returned; `*result` is then null. `result` itself may be null. Of `flags` only k_device_no_copies counts; `adapter`, `type` and `window` are not looked at.
-3fbc10 d3d_open_device | Starts the device: notifiers and push buffer, the driver with its objects for the chip, buffers, video mode, first states; then clears depth and stencil. Returns 0 or an error code; the caller cleans up after a failure (s_device::close). As in the original the result of s_miniport::start is not looked at: if the driver could not be started, the chip is used all the same. And if the push buffer gets its memory but the list of its segments does not, `put` is set while the chip has not been started: close then waits for a fence through registers that are not there.
-3fc530 s_device::close | Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of.
-3fc720 d3d_free_buffers | Gives back the render target, the depth buffer, the buffers of the device and the memory that the library has taken for them. The memory goes even if the title still has references to the buffers. Blanks the screen first, unless a picture is kept for the next title.
-3fc930 d3d_create_buffers | Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or uses those that the title brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. As in the original that goes wrong if there is memory for the back buffer but not for the rest: each buffer has only the one reference it was made with then, because a second one, for the title, is added at the end. So d3d_free_buffers gives up the last one and passes their headers, which are part of the device, to XMemFree. There may be two back buffers at most, which is not checked.
-3f77c0 D3DDevice_Reset | Gives the device other buffers and another video mode. Waits for the chip and for a picture that is still to be shown. On failure of the buffers they are all freed again; if there is no such video mode, the new buffers stay, but nothing makes them the render target. The error is returned.
-3fa5e0 d3d_create_push_buffer | Takes memory for the push buffer and for the list of its segments, and puts the write position at the start. Returns E_OUTOFMEMORY if there is none; what was taken until then stays for s_device::close.
-3fb910 d3d_bind_objects | Binds the chip's objects to the subchannels of the push buffer and tells each which memory it may use; then sends the first 3-D state.
+3f5240 Direct3D_CreateDevice | Opens the sole graphics device with default command buffer sizes if needed and clears the optional result on failure.
+3fbc10 d3d_open_device | Opens the graphics device and clears depth and stencil, propagating buffer and mode errors but ignoring driver startup failure.
+3fc530 s_device::close | Waits for the chip and releases device resources, leaving direct stream buffers referenced unless ordinary sources were restored.
+3fc720 d3d_free_buffers | Releases render and depth surfaces and frees device buffer memory even if the game still holds references.
+3fc930 d3d_create_buffers | Allocates display and optional depth buffers or copies supplied headers, leaving partial allocations for cleanup on failure.
+3f77c0 D3DDevice_Reset | Replaces display buffers and mode, freeing buffers on allocation failure but keeping them unbound if mode selection fails.
+3fa5e0 d3d_create_push_buffer | Allocates the command ring and segment list, returning E_OUTOFMEMORY with earlier allocations still held on failure.
+3fb910 d3d_bind_objects | Assigns objects and memory to push buffer subchannels and submits the initial 3-D state.
 3fb810 d3d_send_first_3d_state | Sends the 3-D state that no render state covers: memory objects, eye position, edge flag, depth compression.
-3fba30 d3d_set_first_states | Gives the matrices, the render states and the texture stage states their first values, but not the render states of the pixel shader (those before _rs_depth_function). Three others stay out too: d3d_create_buffers has set them.
+3fba30 d3d_set_first_states | Initializes matrices, render and texture states while preserving pixel shader states and initial sampling and swap choices.
 3f76e0 d3d_fill_unused_table | Fills a table of 24 values when the game starts. Nothing in the executable reads the table, so its meaning is not known.
 # --- render states: each sends its value to the chip and keeps a copy
 3f52f0 D3DDevice_SetRenderState_EdgeAntiAlias | Switches the smoothing of edges on or off, for lines and polygons.
-3f5330 D3DDevice_SetRenderState_ShadowFunc | Sets how depths are compared when a depth texture is read as a shadow. The title's numbers begin at 0x200, those of the chip at 0.
+3f5330 D3DDevice_SetRenderState_ShadowFunc | Selects the depth comparison for shadow textures, translating the game's values starting at 0x200.
 3f5370 D3DDevice_SetRenderState_FogColor | Sets the color of the fog; the chip wants red and blue exchanged.
-3f53d0 D3DDevice_SetRenderState_CullMode | Sets which side of the triangles is not drawn: 0 = both are drawn, else the winding of those that are left out. The chip takes front or back instead, and which winding is the front depends on _rs_front_face.
+3f53d0 D3DDevice_SetRenderState_CullMode | Selects the triangle winding to discard relative to the front face, drawing both sides for zero.
 3f5450 D3DDevice_SetRenderState_FrontFace | Sets which winding is the front, and sends the cull mode again, which depends on it.
-3f54a0 D3DDevice_SetRenderState_NormalizeNormals | Lets the chip normalize the normals after they were transformed. The matrices are sent again, because their inverse needs no scale then.
-3f54f0 D3DDevice_SetRenderState_ZEnable | Sets the depth test: 0 = off, 1 = by z, 2 = by w. Without a depth buffer it stays off in the chip. A change from or to w changes the projection too.
+3f54a0 D3DDevice_SetRenderState_NormalizeNormals | Toggles normalization of transformed normals and marks matrices for recalculation.
+3f54f0 D3DDevice_SetRenderState_ZEnable | Selects depth testing by z or w, keeping the test off without a depth buffer and updating projection for w.
 3f5590 D3DDevice_SetRenderState_StencilEnable | Switches the stencil test, which stays off in the chip without a depth buffer.
 3f5640 D3DDevice_SetRenderState_StencilFail | Sets what happens to the stencil value where the test fails. Occlusion culling depends on it.
-3f56c0 D3DDevice_SetRenderState_TextureFactor | Sets the constant color of the texture stages. Without a pixel shader it goes into all 16 constants of the combiners; a pixel shader has constants of its own.
-3f5730 D3DDevice_SetRenderState_LineWidth | Sets the width of lines, a float in the title's pixels. The chip gets eighths of a pixel of the target, at most k_widest_line.
-3f57a0 D3DDevice_SetRenderState_Dxt1NoiseEnable | Switches the noise that hides the coarse colors of DXT1 textures. It is used only for targets of 32 bits a pixel, and is switched by a software command. `value` must be 0 or 1: it is compared with the bit k_device_noise.
+3f56c0 D3DDevice_SetRenderState_TextureFactor | Sets the constant texture color, updating all combiner constants only when no pixel shader is active.
+3f5730 D3DDevice_SetRenderState_LineWidth | Sets line width in game pixels, rounding scaled width to eighths of a target pixel and capping it at 511 eighths.
+3f57a0 D3DDevice_SetRenderState_Dxt1NoiseEnable | Requests noise to soften DXT1 color steps, enabling it only on 32-bit targets.
 3f5830 D3DDevice_SetRenderState_YuvEnable | Switches the conversion of textures from YUV to RGB.
 3f5870 D3DDevice_SetRenderState_OcclusionCullEnable | Allows the chip to skip blocks of pixels that lie behind others.
 3f58e0 D3DDevice_SetRenderState_StencilCullEnable | Allows the chip to skip blocks of pixels by their stencil values.
-3f5950 D3DDevice_SetRenderState_RopZCmpAlwaysRead | Switches the debug bit k_debug_depth_2_always_read of the chip, by d3d_send_depth_bits. What the chip does with it is known only from the public name of this function; the same is true of the next two.
-3f5970 D3DDevice_SetRenderState_RopZRead | Switches the debug bit k_debug_depth_2_read of the chip.
-3f5990 D3DDevice_SetRenderState_DoNotCullUncompressed | Switches the debug bit k_debug_depth_keep_uncompressed of the chip.
-3f59b0 D3DDevice_SetRenderState_ZBias | Moves polygons toward the viewer, so that something flat on a surface (a decal) is not hidden by it; 0 = off. `value` says how far, in steps of the depth buffer. Steep polygons are moved farther: by a quarter of `value` times the change of depth from one pixel to the next.
+3f5950 D3DDevice_SetRenderState_RopZCmpAlwaysRead | Sets the always-read depth flag and resubmits all three depth debug settings after the chip idles.
+3f5970 D3DDevice_SetRenderState_RopZRead | Sets the depth read flag and resubmits it with the always-read and uncompressed depth flags.
+3f5990 D3DDevice_SetRenderState_DoNotCullUncompressed | Sets the flag for retaining uncompressed depth and resubmits both depth read settings with it.
+3f59b0 D3DDevice_SetRenderState_ZBias | Biases polygon depth toward the viewer by a fixed and slope-dependent amount, disabling both for zero.
 3f5a60 D3DDevice_SetRenderState_MultiSampleMode | Sets how many samples the back buffer has for a pixel (a k_samples_ number); see d3d_update_scale.
-3f5a90 D3DDevice_SetRenderState_MultiSampleRenderTargetMode | Sets how many samples every other render target has for a pixel (a k_samples_ number). A swizzled one always has one, whatever is set.
-3f5ac0 D3DDevice_SetRenderState_MultiSampleAntiAlias | Switches antialiasing. If the target has several samples for a pixel, the viewport moves by half a pixel with it.
-3f5b00 D3DDevice_SetRenderState_MultiSampleMask | Sets which samples are written.
+3f5a90 D3DDevice_SetRenderState_MultiSampleRenderTargetMode | Sets samples per pixel outside the back buffer, leaving swizzled targets at one sample.
+3f5ac0 D3DDevice_SetRenderState_MultiSampleAntiAlias | Toggles antialiasing and shifts the viewport by half a pixel for multisampled targets.
+3f5b00 D3DDevice_SetRenderState_MultiSampleMask | Stores the mask of samples to write and sends the antialiasing settings to the chip.
 3f5b20 D3DDevice_SetRenderState_SampleAlpha | Sets how alpha becomes a mask of samples.
 3f5b40 D3DDevice_SetRenderState_LogicOp | Sets the logic operation between old and new pixel; 0 = none.
 3f5ba0 D3DDevice_SetRenderState_FillMode | Sets how polygons are filled: points, lines or area. The back gets its own mode only with two-sided lighting.
 3f5bf0 D3DDevice_SetRenderState_BackFillMode | Sets how the backs of polygons are filled. Without two-sided lighting they are filled like the fronts.
 3f5c10 D3DDevice_SetRenderState_TwoSidedLighting | Switches the lighting of the backs, with material and colors of their own.
 3f5c70 D3DDevice_SetRenderState_VertexBlend | Sets how many matrices a vertex is blended from.
-3f5cc0 d3d_set_state_texture_programs | Sets which program (k_program_) each texture stage of the pixel shader runs, 5 bits for each stage. If the shader asks for it, d3d_send_texture_programs fits them to the textures before the next draw.
+3f5cc0 d3d_set_state_texture_programs | Saves each pixel shader texture program for the next draw, when the shader may request adjustment to bound textures.
 3f5cf0 D3DDevice_SetRenderState_Simple | Sets a render state that is one command with one value. The caller keeps the copy in g_render_states.
 3f63f0 d3d_send_antialiasing | Sends the switch of antialiasing, the use of alpha and the mask of samples.
-3f6440 d3d_send_depth_bits | Writes three render states into two debug registers of the chip. The push buffer waits until the chip is idle; then two software commands write one register each.
+3f6440 d3d_send_depth_bits | Applies both depth read flags and the uncompressed depth setting once the graphics engine is idle.
 3f6390 d3d_push_control | Writes the 3-D control word: depth as float, depth by w, conversion from YUV. Returns the next free place.
 # --- texture stages
-3f5d20 D3DDevice_SetTextureStageState_TexCoordIndex | Sets where a stage gets its coordinates: from a set of the vertex, whose number is the low half, or generated ones (k_coordinates_from_..), which the high half chooses.
-3f5e30 D3DDevice_SetTextureStageState_BumpEnv | Sets a value of a stage's bump environment (matrix, scale, offset). Without a pixel shader the stage after it uses the value, so it goes there; the first unit of the chip has none. What belongs to no unit (stage 0 with a pixel shader, stage 3 without) is only kept.
+3f5d20 D3DDevice_SetTextureStageState_TexCoordIndex | Selects a vertex coordinate set or generates texture coordinates from normals, reflections or positions.
+3f5e30 D3DDevice_SetTextureStageState_BumpEnv | Sets bump parameters on the same unit with a pixel shader or the next one without it, saving unused values.
 3f5ea0 D3DDevice_SetTextureStageState_BorderColor | Sets the color outside of a texture. It goes to the chip as it is.
 3f5ef0 D3DDevice_SetTextureStageState_ColorKeyColor | Sets the color that counts as transparent.
-3f5f30 d3d_set_stage_state | Sets any texture stage state by number: most are only kept and marked for the next draw, four kinds have functions that send them at once, if the chip has a place for them. Number 31, which no state has, does nothing.
-3f5ff0 d3d_push_bump_environments | Writes the bump environments of three stages again, because a pixel shader shifts them by one unit. Returns the next free place.
-3f8320 D3DDevice_SetTexture | Sets the texture of a stage, null = none, which switches the stage off. The chip gets the address of its pixels (`data`) and its format at once. The device holds a reference; the old texture is marked with the current fence and loses its reference.
+3f5f30 d3d_set_stage_state | Stores texture state for drawing, sending coordinates, border color, color key and applicable bump settings immediately.
+3f5ff0 d3d_push_bump_environments | Rewrites three bump environments starting at stage one with a pixel shader or stage zero without it.
+3f8320 D3DDevice_SetTexture | Binds a stage texture or disables sampling for null, marking the old texture with the current fence before releasing it.
 3f84d0 D3DDevice_SetPalette | Sets the palette of a stage. The device holds a reference. With null the chip keeps the old address.
 3ffe00 d3d_send_texture_states | Sends address modes, filters and level of detail of each stage that is marked in the low four bits of `changed`.
-3ffa80 d3d_send_texture_programs | Sends which program each texture stage runs: made from the textures that are set, or those of the pixel shader, fitted to the textures if the shader asks for it.
-4001f0 d3d_send_texture_matrices | Sends the matrix of the texture coordinates for each stage that has one, and switches it off for the others. The title's matrix is rearranged for the number of coordinates that go in (2 or 3) and come out (2 or 3; 3 or 4 if the last one divides). Sends nothing if the fixed pipeline is not used.
+3ffa80 d3d_send_texture_programs | Chooses texture stage programs from bound textures or the pixel shader, adapting shader choices only on request.
+4001f0 d3d_send_texture_matrices | Applies texture transforms by coordinate count and disables unused transforms, doing nothing outside the fixed pipeline.
 # --- viewport, scissors, scale
 3f6060 d3d_viewport_transform | Calculates offset and scale that turn the projected position into pixels of the target and values of the depth buffer.
-3f6190 d3d_push_viewport | Writes the viewport and the range of depths outside of which is clipped, which it calculates if the title has not set one. For programs and transformed vertices the viewport is an offset and a scale (nothing if the title does not want them: k_constants_no_viewport); for the fixed pipeline only an offset, because d3d_update_projection puts the scale into the matrix. Returns the next free place.
-3f6520 d3d_update_scale | Calculates scale and size of the render target again, after another target, sample mode or back buffer scale, and sends what depends on them. Then sets the viewport; with null the old one stays, but even then the scissors are taken away.
+3f6190 d3d_push_viewport | Writes viewport and depth clip limits and returns the next command slot, omitting scale for the fixed pipeline.
+3f6520 d3d_update_scale | Recomputes target size and scale and clears scissors even when a null viewport keeps the previous settings.
 3f6840 d3d_update_projection | Joins projection and viewport into one matrix; with a depth test by w it is scaled so that w fits the depth buffer.
-3f8100 D3DDevice_SetViewport | Sets the part of the target that is drawn to, with its right and lower edge cut to the target. With null the old viewport stays. In both cases the scissors are taken away and projection and viewport are sent again. As in the original a viewport that begins to the right of the target or below it is not noticed: its width or height, which has no sign, becomes huge.
-3f8760 D3DDevice_SetScissors | Limits drawing to up to eight rectangles, or with `exclusive` to what is outside of them. Without rectangles the viewport is the limit. More than eight are not refused; they would be written past the end of the device's list.
-3f9df0 D3DDevice_SetBackBufferScale | Lets the title draw into a smaller part of the back buffer; at the swap it is stretched to the whole picture. The scales are parts of the picture's width and height, 1 = all of it.
+3f8100 D3DDevice_SetViewport | Clips the viewport's right and bottom edges or keeps the current viewport for null, clearing scissors either way.
+3f8760 D3DDevice_SetScissors | Limits drawing to the inside or outside of up to eight rectangles, using the viewport when none are supplied.
+3f9df0 D3DDevice_SetBackBufferScale | Sets how much of the back buffer fills the display, switching to a copy when the sample-adjusted scale differs from one.
 # --- vertex shaders and streams
-3f6980 d3d_shader_from_format | Makes a shader record out of a vertex format code: offset and type of each element. The numbers of the streams and the offset of the position are not written: they stay 0, as they are in g_format_shader, the only record that is made in this way. There may be four sets of texture coordinates at most, which is not checked.
-3f6ac0 d3d_remember_shader | Keeps copies of the constants and the program that a shader's push buffer code loads; the program goes to instruction `address`. The code is a row of commands, and a dword 0 ends it. A command with one value says where the next constants go, whatever its method is; one with the method NV097_SET_TRANSFORM_PROGRAM has instructions, and every other one constants. The first constants must come after a command that says where they go, because `constants` has no value until then.
+3f6980 d3d_shader_from_format | Builds vertex input types and byte offsets from a format code, leaving stream numbers and the position offset untouched.
+3f6ac0 d3d_remember_shader | Saves shader instructions at the specified address and copies constants to destinations selected by single-value commands.
 3f6b70 d3d_push_program | Writes a vertex program of `count` dwords, at most 32 (eight instructions) in each command. Returns the next free place.
 3f6bd0 d3d_load_shader | Loads the program of a shader into the chip, from instruction `address` on.
-3f6c60 D3DDevice_LoadVertexShaderProgram | Loads a vertex program into the chip; `code` begins with a header whose high half is the number of instructions, of four dwords each.
-3f6cf0 D3DDevice_SelectVertexShaderDirect | Chooses the program at `address` and the vertex elements that it reads: `slots` has 16 of them, or is null, and then the elements stay.
+3f6c60 D3DDevice_LoadVertexShaderProgram | Loads a vertex program at the chosen instruction address, keeping a copy unless the device disables copies.
+3f6cf0 D3DDevice_SelectVertexShaderDirect | Selects a loaded vertex program and its input layout, preserving the current layout for a null slot list.
 3f6d50 d3d_select_shader | Makes a shader the current one, whose program is loaded at `address` already. With handle 0 only the program changes.
-3f6e10 D3DDevice_SetShaderConstantMode | Sets how many constants vertex programs have (k_constants_). With k_constants_no_viewport the library stops writing the offset and the scale of the viewport there. k_constants_fixed restores what the fixed pipeline needs: its three constants, the planes of the texture coordinates and of the fog, and the eye position.
-3f6f40 d3d_load_pass_through_program | Loads the small vertex program for vertices that are in screen coordinates already, with scale and offset as its constants. There are three, which take the fog from different places: from the alpha of the vertex's specular color (k_fog_from_vertex), from the depth if the projection leaves w alone, or else from w. Does nothing for other vertices.
-3f7060 d3d_set_vertex_shader | Sets the vertex shader: an odd handle is a shader record + 1, an even one a vertex format code. A shader with a program has it loaded to place 0. For the others, colors that the vertices do not have become white (diffuse) or 0 (specular).
+3f6e10 D3DDevice_SetShaderConstantMode | Selects vertex constant use and optional viewport writes, restoring fixed pipeline constants in fixed mode.
+3f6f40 d3d_load_pass_through_program | Loads a program only for screen-space vertices, choosing the variant by fog source and projection.
+3f7060 d3d_set_vertex_shader | Selects a shader for an odd handle or decodes a vertex format for an even one, loading any program at instruction zero.
 3f71d0 D3DDevice_SetVertexShaderConstant1_3f71d0 | Sets one constant of the vertex programs, four floats, and keeps a copy.
 3f7230 D3DDevice_SetVertexShaderConstant1_3f7230 | Sets one constant without keeping a copy.
 3f7280 D3DDevice_SetVertexShaderConstant4_3f7280 | Sets four constants, a matrix, and keeps a copy.
-3f7330 D3DDevice_SetVertexShaderConstants_3f7330 | Sets any number of constants without keeping a copy, 16 dwords at a time as long as that many are left. `count` counts dwords, not constants.
+3f7330 D3DDevice_SetVertexShaderConstants_3f7330 | Uploads vertex shader constants without keeping a copy, taking the count in 32-bit words.
 3f7400 d3d_end_mmx_and_stop | Leaves MMX mode and stops in the debugger. Nothing calls it.
 3f7410 d3d_set_vertex_constants | Sets any number of constants, and keeps a copy unless the title has asked for a device without copies. `count` counts dwords.
-3f7440 d3d_set_direct_streams | Lets the vertices come from streams that the title gives directly, past the usual stream sources. There may be 16, and each needs a buffer. All 16 slots of the shader must name one of these streams, even those that the vertices do not have, because each is looked up. The device holds a reference to each buffer. Handle 0 goes back to the usual sources.
-401030 d3d_send_changes_and_streams | Sends all marked changes and then, if they have changed or another base index is used, the addresses of the vertex streams. `base` is added to all indices by moving these addresses. Streams that the title has given directly were sent already; `base` does not count for them.
+3f7440 d3d_set_direct_streams | Uses supplied vertex streams for every shader slot, including unused ones, or restores normal sources for a zero handle.
+401030 d3d_send_changes_and_streams | Sends pending state and adjusts stream addresses for a changed base index unless the game supplies streams directly.
 # --- pixel shaders and combiners
-3fa3d0 D3DDevice_SetPixelShader | Sets the pixel shader, null = the texture stage states make the combiners' program. The definition goes to the chip at once, but for the texture programs, which are sent before the next draw. The definition is also copied to the render states, unless the device is one without copies. The record itself is not copied: it must stay in memory as long as it is set.
-403360 d3d_combiner_input | Turns an argument of a texture stage into an input of the combiners, a byte that is shifted to its place. `place` and `flags` are explained at k_input_a in d3d8_lib.h. If the argument is a texture and none is set, the highest byte of the result is k_missing_texture, which d3d_send_combiners looks for.
-403400 d3d_send_combiners | Turns the texture stage states into a program of the color combiners and sends it. If the new program or the one before has a bump operation, the textures and their programs have to be sent again too: returns `changed` with the bits for these. With a pixel shader it does nothing and returns `changed` as it is.  The outer loop goes from stage to stage until one has no color operation. The inner loop runs twice for each: for the color, then for alpha. Its switch turns the operation into the four inputs of the combiner and says where the result goes; behind it both are stored. A dot product needs only one pass, because the chip puts its result into alpha as well; so does a first stage without an operation, which passes the diffuse color on. At `finish` the combiners that are not used are cleared and everything goes into the push buffer.
+3fa3d0 D3DDevice_SetPixelShader | Binds a pixel shader and defers its texture programs until drawing, reverting to texture stage operations for null.
+403360 d3d_combiner_input | Encodes a texture stage argument for a combiner, flagging a missing texture in the high byte.
+403400 d3d_send_combiners | Sends texture combiners unless a pixel shader is active and flags texture changes if either program uses bump mapping.
 # --- surfaces, textures and their formats
-3f7600 d3d_surface_pitch | Returns the bytes from one line of a surface to the next; for compressed formats from one line of blocks to the next. As in the original a compressed texture that is only 1 or 2 pixels wide gets less than the 8 or 16 bytes of the block that its line takes. The same as pitch_of, but written out only for the compiler: docs/STEERED.md.
+3f7600 d3d_surface_pitch | Returns the byte stride of a row or compressed block row, undercounting compressed textures one or two pixels wide.
 3f7660 d3d_first_level_size | Returns the bytes of the first level of a surface; of a cube one face, of a volume one slice.
-3f7ca0 d3d_copy_rectangles | Copies `count` rectangles from one surface to another of the same format; 0 counts as 1. Without rectangles the whole surface is copied, without points each rectangle goes to the place that it came from. A swizzled or compressed surface is always copied whole, in lines that have nothing to do with its pixels. As in the original the title's rectangles, though const, are overwritten if the surface is swizzled or compressed; and without points a rectangle that did not begin at 0, 0 moves the place where the whole copy goes. Such a surface of more than k_largest_pitch bytes goes in full lines of k_copy_pitch bytes; nothing is left over, because its size is a power of two.
+3f7ca0 d3d_copy_rectangles | Copies matching surface regions, replacing supplied source rectangles with whole-level bounds for compressed or swizzled data.
 3fd780 d3d_linear_format | Returns the format with the same pixels that is stored line by line; others come back as they are.
-3fd820 d3d_tile_pitch | Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain pitch, rounded up to 64.
-3fd860 d3d_target_format | Returns formats and arrangement of render target and depth buffer in the chip's form. Without a depth buffer it takes a format of 32 bits if the target has 32 bits for a pixel, else one of 16.
-3fd970 d3d_depth_scale | Finds the largest value that a depth buffer of this format can hold, as a float; for 24 bits with a float the library takes 1e30.
-3fd9c0 d3d_level_size | Calculates size, pitch and bytes of one level of a surface; of a volume the bytes of one slice. The pitch of a compressed one is that of a line of blocks. A linear surface has only one level, so `level` is not looked at.
-3fdb20 d3d_describe_level | Fills in the title's description of one level of a surface. The samples are those of the device if its pixels are those of the back buffer, else one.
-3fdbc0 d3d_find_level | Finds one level of one face of a texture: its address for the processor, pitch and bytes (of a volume those of one slice), and the header words of a surface for it. A linear one has only one level and face, so the two numbers are not looked at.
-3fde00 d3d_make_format | Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels. A linear one has memory for a single level; a larger number only goes into its header. `pitch` counts only for linear ones; with 0 it is the bytes of a line, rounded up to a multiple of 64. Sizes of swizzled and compressed ones must be powers of 2, which is not checked.
-4011e0 d3d_make_surface_header | Fills in the header of a surface, but takes no memory for it. `data` is the physical address of the picture, or 0 as long as only its size is of interest; `pitch` is its bytes for a line or 0 for the usual ones.
+3fd820 d3d_tile_pitch | Returns the smallest supported tile pitch that fits or the row size rounded up to 64 bytes if none fits.
+3fd860 d3d_target_format | Encodes the target and depth formats, inferring depth precision from the color format if no depth buffer exists.
+3fd970 d3d_depth_scale | Writes the depth scale for the buffer format to *scale. For 24-bit floating-point depth it uses 1e30.
+3fd9c0 d3d_level_size | Reports dimensions, row pitch and bytes per slice for a mip level, ignoring the level for linear surfaces.
+3fdb20 d3d_describe_level | Describes a surface level, reporting device multisampling only when the pixels share the back buffer's address.
+3fdbc0 d3d_find_level | Locates a texture face and level and reports pitch, bytes per slice and header fields, ignoring both indexes for linear data.
+3fde00 d3d_make_format | Builds texture header words and returns storage in bytes, counting only one level for linear textures regardless of the header.
+4011e0 d3d_make_surface_header | Describes existing pixels without allocating storage, using the usual row stride if the supplied byte pitch is zero.
 # --- resources
 3fb4d0 d3d_free_private_data | Frees the title's private data that hangs on a resource, and releases the objects among it.
-3fb520 d3d_destroy_resource | Frees a resource: waits until the chip does not use it, frees private data, memory and header. A surface without a picture of its own shows the memory of somebody else, such as a texture: it is not waited for, and the picture stays. The memory of a push buffer with k_resource_own_picture stays too; that of index buffers and patches goes with the header. Whether this library has made the header (k_resource_allocated) is not looked at: the title must not give back the last reference to a resource that it has made itself.
-3fb5a0 d3d_release_internal | Gives back one of the device's own references; with the last one also that to the texture of a surface. The resource is destroyed if the title has no reference either.
+3fb520 d3d_destroy_resource | Frees the resource header and private data, skipping the wait and pixel release for a surface that borrows its pixels.
+3fb5a0 d3d_release_internal | Drops a device reference, releasing the parent on the last use and destroying the resource if the game has no references.
 3fb600 d3d_add_reference | Adds a reference of the title and returns the new number. The first one also holds the texture that a surface belongs to.
-3fb640 D3DResource_Release | Gives back a reference of the title and returns the number left. The last one destroys the resource, unless the device still uses it.
+3fb640 D3DResource_Release | Returns the remaining game reference count and destroys the resource when neither game nor device holds it.
 3fb690 d3d_resource_type | Returns the public number of the kind of resource, an e_rtype.
-3fb710 D3DResource_IsBusy | Returns 1 while the device holds the resource or the chip may still use it, else 0. Does not wait. For a level of a texture the texture is asked, too, and only its `lock` counts. If the chip is done with it, that `lock` becomes 0.
+3fb710 D3DResource_IsBusy | Reports a bound or unfinished resource as busy without waiting, checking the parent texture's fence for a level.
 3fb7a0 d3d_create_level_surface | Makes a surface that stands for one level of a texture and holds a reference to it. Returns null if there is no memory.
-3fad50 d3d_wait_for_resource | Waits until the chip does not use a resource anymore. One that the device holds is waited for as if it were used until now. Without a device it returns at once.
+3fad50 d3d_wait_for_resource | Waits for the resource or parent texture's last use, waiting for all work if bound and returning immediately without a device.
 # --- the push buffer and its fences
-3fa680 d3d_set_fence | Writes a fence: when the chip gets there, it writes the fence's number to memory. k_fence_new_segment also begins a segment, k_fence_no_kick keeps the chip from being told. Returns the number.
+3fa680 d3d_set_fence | Inserts and returns a numbered fence, optionally starting a segment or delaying notification of the chip.
 3fa750 d3d_distance_to_fence | Returns how many bytes the chip has to read until it reaches a fence, 0 if it is past it already.
-3fa780 d3d_find_fence | Finds the fence with this number if it is one of the last k_recent_fences. For an older one it returns a fence that is still known and comes no earlier: that of the first segment that began with it or after it, or, if no segment has begun since, the oldest of the recent ones. Returns null if other commands have been written over the fence that was found.
-3fa880 d3d_read_position | Returns a place in the push buffer that the chip has certainly reached. While the chip runs commands elsewhere, that is the later one of two: the place where it was seen last, and the last fence that left its mark in the chip.
-3fa900 d3d_read_position_for_wait | Returns the place that the chip reads, to find out how far it is from a fence. While the chip runs commands elsewhere, that is the fence that it reaches next, or a later one if that is not in the lists anymore (d3d_find_fence); if all are reached, the write position; if none is found, a place that counts as far away. With `wait` it first waits until *gpu_time and `mark` tell of the same fence, by the five bits of its number that `mark` has.
-3fa970 d3d_wait_for_fence | Waits until the chip has reached a fence. If there is much left, the fence is changed into one that sets an event, and the thread sleeps; else it looks again and again. The title's callback is called before either, so twice if the chip comes too near to sleep after the first call; then k_wait_spins is set. A fence whose place has been used again counts as reached.
-3faae0 d3d_make_space | Begins a new segment of the push buffer: `size` bytes, or at the end of the push buffer what is left, if that is `wanted` bytes at least; else it goes back to the start. If the chip is still in the way, it waits. The segment begins with a fence, which takes k_fence_dwords of it; in the middle of a primitive the fence is left for later. Returns the write position. While commands are recorded, there are no segments: then the recording begins again at the start of its memory, however small that is.
-3fac20 D3DDevice_MakeSpace | Makes room for half a segment at least, and returns the place to write to; while commands are recorded see d3d_make_space. The functions in assembly call it.
-3fac30 d3d_kick | Tells the chip how far it may read. If g_stop_after_kick is set, that happens only once; after that the library still writes its commands, but the chip never reads them, and they all count as done.
+3fa780 d3d_find_fence | Looks up a fence or a later recorded one for older requests, returning null if its location has been reused.
+3fa880 d3d_read_position | Returns the chip's read position or, outside the ring, the later of the cached position and the last marked fence.
+3fa900 d3d_read_position_for_wait | Estimates fence progress, using the next known fence when the chip reads elsewhere and the write cursor when caught up.
+3fa970 d3d_wait_for_fence | Waits for a fence by sleeping or polling, treating a reused fence location as already reached.
+3faae0 d3d_make_space | Returns command space after waiting or wrapping as needed, restarting at the beginning of memory during recording.
+3fac20 D3DDevice_MakeSpace | Returns space for at least half a command segment or rewinds to the start of the recording buffer while recording.
+3fac30 d3d_kick | Releases commands to the chip, treating later submissions as complete without running them if stopping after this kick.
 3face0 d3d_kick_and_wait | Tells the chip how far it may read, and waits until it is idle.
 3fade0 d3d_flush_write_buffer | Empties the write buffers of processor and memory controller, so that the chip sees what was written.
-3fae10 D3DDevice_BeginPush | Sends all marked changes and returns room for `count` dwords, which the title fills itself; then it calls D3DDevice_EndPush. While commands are recorded the room may be smaller, see d3d_make_space.
-400fa0 d3d_send_changes | Sends all states that are marked as changed, but for the vertex streams. Their marks stay for d3d_send_changes_and_streams, and so do the two bits that say that the title gives streams or matrices itself. The combiners come before programs and textures, because they can mark these, too.
+3fae10 D3DDevice_BeginPush | Submits pending state and returns room for the game's command words, which may be limited during recording.
+400fa0 d3d_send_changes | Submits pending state changes except vertex streams, processing combiners first when they can change texture settings.
 3f8cc0 D3DDevice_SetStipple | Sets the pattern of 32 x 32 bits for stippled polygons.
 # --- drawing
-3faed0 D3DDevice_DrawVertices | Draws `count` vertices from `start` on, in batches of at most 256: each value of the command is one batch. As in the original a `count` of 0 is not sorted out: the function then asks for the room of 16,777,216 batches and writes one, of 256 vertices, under a header that has no count.
-3fafa0 D3DDevice_DrawIndexedVertices | Draws vertices by a list of indices, which are copied into the push buffer, two in each dword. If there are enough, they are copied in blocks of 64 bytes past the processor's cache: first a small command, until the push buffer is aligned to 32 bytes, then large ones, whose first block begins with the command's header. The first large one takes the whole blocks of what the full ones would leave over, if that is k_fewest_for_blocks indices or more. The rest goes in an ordinary copy, an odd last index alone.
+3faed0 D3DDevice_DrawVertices | Draws consecutive vertices in batches of up to 256 and requires a nonzero vertex count.
+3fafa0 D3DDevice_DrawIndexedVertices | Draws vertices by 16-bit indexes, applying the base only to ordinary streams and sending an odd final index separately.
 3fb440 D3DDevice_Begin | Begins primitives whose vertices the title gives one by one.
 3fb480 D3DDevice_End | Ends the primitives that D3DDevice_Begin has begun. If a new segment of the push buffer began in between, its fence is set now.
 3fb280 D3DDevice_SetVertexData2f | Sets two floats of a vertex element. Element 0, the position, finishes the vertex.
-3fb2d0 D3DDevice_SetVertexData4f | Sets four floats of a vertex element. Index -1 is the position too, but goes by a method of its own; it finishes the vertex as well.
-3fb330 D3DDevice_SetVertexData2s | Sets two short integers of a vertex element.
-3fb380 D3DDevice_SetVertexData4ub | Sets four bytes of a vertex element.
+3fb2d0 D3DDevice_SetVertexData4f | Sets four floats for a vertex element, finishing the vertex for position indexes 0 and -1.
+3fb330 D3DDevice_SetVertexData2s | Sends two signed 16-bit components of a vertex element, with the first in the low half of the pair.
+3fb380 D3DDevice_SetVertexData4ub | Sends four bytes for a vertex element in low-to-high order, without the color setter's red and blue swap.
 3fb3e0 D3DDevice_SetVertexDataColor | Sets a vertex element from a color; the chip wants red and blue exchanged.
-3f9fc0 D3DDevice_Clear | Clears the target, depth and stencil in the given rectangles, or with `count` 0 in the whole viewport. The rectangles are cut to the viewport. What the k_clear_ bits do not name stays. `z` goes from 0 to 1, `stencil` from 0 to 255, which is not checked.
+3f9fc0 D3DDevice_Clear | Clears selected viewport regions but leaves a swizzled target in linear mode on a depth-only clear without a depth buffer.
 # --- matrices and lights
-3f7ff0 d3d_set_matrix | Sets one of the ten matrices. Of a projection it also finds out w at the near and far plane (0 and 1 if the matrix gives none), and whether it leaves w alone.
+3f7ff0 d3d_set_matrix | Stores a matrix and marks dependent state, using near and far w values of zero and one if projection limits are undefined.
 3fae60 d3d_push_matrix | Writes a command with a matrix of 16 floats, rows and columns exchanged as the chip wants it. The caller moves the place on.
-400d90 d3d_send_matrices | Sends the matrix from model to eye and the one from model to screen. With vertex blending there are four from model to eye, and for the way to the screen the one from eye to screen that all share. If lighting or a texture stage needs normals, each matrix from model to eye is followed by three rows of its inverse (push_inverse). Does nothing if the title sends its matrices itself (k_changed_own_matrices) or if the fixed pipeline is not used. As in the original a matrix that has no inverse is not noticed: the chip then gets for the normals what the memory of the inverse holds, that of the matrix before or anything at all.
+400d90 d3d_send_matrices | Sends fixed pipeline transforms unless supplied by the game, using four model-view matrices for vertex blending.
 3ff920 d3d_send_points | Sends the size of points, and with _rs_point_scale how it falls with the distance: by the title's three factors a, b and c.
 400000 d3d_send_fog | Sends the fog: mode, bias and scale, and the last combiner that mixes it in if there is no pixel shader with one of its own.
-4005c0 d3d_color_sources | Returns which colors of the material come from the vertex, two bits for each color. Colors that the vertices do not have are left out.
-400660 d3d_push_light_colors | Writes the colors of a light, multiplied with those of the material where these do not come from the vertex; with two-sided lighting for both sides. Returns the next free place.
+4005c0 d3d_color_sources | Returns which material colors come from vertices, excluding color inputs missing from the vertex shader.
+400660 d3d_push_light_colors | Writes light colors for each lit side, multiplying by material colors only when the vertices do not supply them.
 400750 d3d_push_ambient | Writes the light that comes from everywhere, the glow of the material and its alpha, for each side. Returns the next free place.
 400900 d3d_push_specular | Writes the numbers that stand for the material's specular power, for each side. Returns the next free place.
-400a20 d3d_send_lights | Sends lighting: the switches and the material, then each light that is marked, or only its colors if just the material has changed. A directional light has a direction and the direction halfway to the viewer, every other one a position, a range and how it falls with the distance, and a spotlight also its cone.
+400a20 d3d_send_lights | Updates lighting, material and changed lights, resending just the colors of unchanged lights when the material changes.
 # --- numbers
 3fcf00 d3d_float_to_int | Converts to an integer and cuts the fraction off.
-3fcf10 d3d_exponential | Returns e to the power of `value`: 2 to the power of value * log2(e), in two steps for the whole part and the fraction. The sign in `ch` is always 0. As in the original an infinite `value` gives a NaN, not infinity or 0.
+3fcf10 d3d_exponential | Returns e raised to the given power, producing NaN for either positive or negative infinity.
 3fcf70 d3d_logarithm | Returns the natural logarithm.
-3fcf80 d3d_inverse_square_root | Returns about 1 / sqrt(value): a guess from the bits of the number, then two steps that make it better. The first one, guess * (1.47 - 0.47 * value * guess * guess), is assembly because the compiler puts the same in C into another order.
+3fcf80 d3d_inverse_square_root | Approximates the reciprocal square root used to normalize vectors and scale inverse matrices.
 3fcfe0 d3d_normalize | Gives a vector the length 1, about: see d3d_inverse_square_root. A vector of three zeros stays as it is.
-3fd020 d3d_transform_vector | Multiplies a vector, with `w` as its fourth component, with a matrix, which must be aligned to 16 bytes. The result has three components.
+3fd020 d3d_transform_vector | Transforms a vector with the supplied fourth component using a 16-byte-aligned matrix and writes only x, y and z.
 3fd080 d3d_multiply_matrices | Multiplies two matrices. All three must be aligned to 16 bytes; `result` may be one of the others.
-3fd180 d3d_invert_matrix | Inverts a matrix. With `exact` the result is divided by the determinant, as exactly as d3d_inverse_square_root calculates. Without it only the sign of the determinant counts, and the result is right up to a positive factor, which is enough for normals that the chip normalizes. Returns 0, or -1 if there is no inverse; `result` is not written then.
-3fd6b0 d3d_specular_factors | Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power below 1 by a formula. The tables end at a power of about 1,290, which is not checked.
+3fd180 d3d_invert_matrix | Computes the inverse up to a positive scale unless exact mode is set, returning -1 without writing if the determinant is zero.
+3fd6b0 d3d_specular_factors | Finds the chip's offset and slope for a specular highlight, using a formula below power one and interpolation otherwise.
 3fd770 d3d_lowest_bit | Returns the number of the lowest bit that is set, which is the logarithm of a power of 2. For 0 the result means nothing.
 # --- visibility tests, tiles, the encoder
-3f8570 d3d_find_report | Returns the place for the result of a visibility test and marks it as open, but not while commands are recorded. Memory is taken for k_reports_in_block results at a time. Returns null if there is no memory.
-3f85d0 D3DDevice_EndVisibilityTest | Ends counting the visible pixels; the chip writes the number to result `index`. Returns E_OUTOFMEMORY if there is no memory for it. As in the original the number of the next fence is noted before begin_push, which may have to make room and then sets that very fence in front of the command. D3DDevice_GetVisibilityTestResult does not send the command on in this case, and a title that does nothing but ask for the result waits forever.
-3f8630 D3DDevice_GetVisibilityTestResult | Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far, k_error_test_not_finished is returned; if no fence was set since the end of the test, one is set, and the chip may read up to it. The test must have been ended before: if no memory was taken for this number, the function reads at an address near 0. `time` gets two dwords, the low one first; it may be null.
+3f8570 d3d_find_report | Returns a visibility result slot or null on allocation failure, marking the slot open only outside command recording.
+3f85d0 D3DDevice_EndVisibilityTest | Ends the pixel count and queues a visibility report, returning E_OUTOFMEMORY if no report slot can be allocated.
+3f8630 D3DDevice_GetVisibilityTestResult | Reports visible pixels and optional chip time in nanoseconds or k_error_test_not_finished while pending.
 3f8690 d3d_set_tile | Declares a piece of memory as a tile, which the chip reads and writes faster; null frees the tile.
-3f8a50 d3d_create_picture | Makes a surface header with its picture after it in one piece of contiguous memory, which the caller owns. Returns null if there is not enough.
-3f8ad0 D3DDevice_PersistDisplay | Leaves the picture on the screen for the next title: copies it into memory of its own, which lives through the restart. There must be a device (g_current_device); returns E_FAIL if nobody holds a reference to it, or if there is no memory. A picture that was kept before is freed even then.
+3f8a50 d3d_create_picture | Allocates a surface header and pixels in one contiguous block owned by the caller or returns null on failure.
+3f8ad0 D3DDevice_PersistDisplay | Preserves the front buffer across restart, discarding the previous picture even if saving the new one fails.
 3f8c30 d3d_set_flicker_filter | Sets the strength of the flicker filter in the video encoder, if it is not set already.
 3f8c70 D3DDevice_SetSoftDisplayFilter | Switches the soft filter of the video encoder, if it is not set already.
-3f8d20 d3d_answer_question | Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none. Returns E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
+3f8d20 d3d_answer_question | Answers debugger queries about device state and resources, returning E_INVALIDARG for unknown queries.
 # --- showing the picture
-3f9d00 D3DDevice_Swap | Shows the finished picture, by exchanging the buffers or by drawing it into the front buffer: see the first lines of this file. The k_swap_ bits divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does. Returns the number of swaps until now, this one included; if a copy is done in several calls, the first counts. The tool that films the screen (film.cpp) gets its turn in each call.
-3f98f0 d3d_swap_by_copy | Does the steps of a swap by copy that `flags` names. k_swap_target makes the front buffer the target, so that the title can draw the picture into it. k_swap_draw does the same and draws the back buffer into it. k_swap_finish restores the title's targets; without it the title has to call again with it. With three buffers the picture goes into a hidden front buffer, which k_swap_finish orders to be shown.
-3f9a70 d3d_swap_by_flip | Passes the pictures on from buffer to buffer and orders the front one to be shown at the right retrace. The memory of the back buffer goes to the front buffer, that of the front buffer to the third one if there is one, and that of the last one to the back buffer.
+3f9d00 D3DDevice_Swap | Presents a frame by copy or flip and returns the swap count, treating zero flags as a request to draw and finish.
+3f98f0 d3d_swap_by_copy | Prepares or draws the front buffer and restores the game's targets only on finish, when a third buffer's picture is queued.
+3f9a70 d3d_swap_by_flip | Rotates buffer addresses and fences and queues the former back buffer for display at the selected interval.
 3f98b0 d3d_flip_command | Returns the software command that shows the picture at `address`, see flip_command.
-3f9b80 d3d_switch_display_mode | Brings a new video mode to the encoder, after the first picture for it is ready. A picture that was kept from the title before is freed then.
+3f9b80 d3d_switch_display_mode | Switches video modes at retrace once the first picture is ready and frees any picture saved by the previous game.
 3f9cc0 d3d_finish_swap | Notes the fence of this swap for next_picture, and switches the video mode if that is still to be done.
 3f9450 d3d_target_front_buffer | Makes the front buffer the render target and the back buffer the only texture.
 3f94a0 d3d_save_targets | Saves targets, textures and viewport, with a reference to each surface.
-3f9580 d3d_restore_targets | Restores what d3d_save_targets has saved, and gives the references back.
-3f9620 d3d_draw_picture | Draws the texture of stage 0 over the whole render target, as one triangle of four times the width and height, which the target cuts off. The scales of the back buffer say how many texels go into a pixel.
-3f8f60 d3d_set_picture_states | Sets the states with which the library draws a picture itself, and a small vertex program, which it writes over the first instructions in the chip. The callers save the title's states before with d3d_save_states and restore them with d3d_restore_states (swap_and_clear.cpp).
-3f90f0 d3d_save_states | Saves the states that d3d_set_picture_states changes.
-3f91d0 d3d_restore_states | Restores the states that d3d_save_states has saved, and the start of the vertex program that was overwritten. The pixel shader is always set again. But a "pure" device (k_device_no_copies) has no copy of the vertex program, of the render states below k_first_marked_state, and of changes that the title has made to the pixel shader's states after setting it: these are not restored.
-3f9f00 d3d_draw_scaled_copy | Draws a texture into another surface, `scale` texels for each pixel, and restores the state as far as d3d_restore_states can. As in the original the gaussian filter does not reach the chip: it is written into the stage's states after these were sent, and is not marked in g_changes, so that only d3d_draw_picture sees it, for its offset, while the chip keeps the filter for swaps (_rs_swap_filter).
+3f9580 d3d_restore_targets | Restores the saved color and depth targets, viewport and textures and releases the temporary references.
+3f9620 d3d_draw_picture | Fills the render target with the first texture stage's image using the back buffer scales as texels per pixel.
+3f8f60 d3d_set_picture_states | Sets up a picture copy using the swap filter and a vertex program that replaces the chip's first instructions.
+3f90f0 d3d_save_states | Saves render and texture state for a picture copy, including pixel shader settings only when a pixel shader is bound.
+3f91d0 d3d_restore_states | Restores drawing state after a picture copy, skipping the vertex program and later pixel shader edits on devices without copies.
+3f9f00 d3d_draw_scaled_copy | Draws a scaled texture copy with the swap filter, using the Gaussian setting only to adjust sample offsets.
 # --- the device's render targets
-3f7870 D3DDevice_SetRenderTarget | Sets target and depth buffer; null for the target keeps the old one, null for the depth buffer means none. The device holds a reference to each. The viewport becomes the whole target; of the back buffer, the part that D3DDevice_SetBackBufferScale has chosen. The scissors go.
-3f7b30 D3DDevice_SetRenderTargetFast | Sets a target and a depth buffer of the same size, format and pitch as those before. So only their addresses are sent, and the switches of the depth test and the stencil test, which are off without a depth buffer. If the target is the back buffer and the chip has not been told yet to wait until that has left the display, that is sent too. Neither the new target nor the old one may be null here. `flags` is not looked at.
+3f7870 D3DDevice_SetRenderTarget | Resets viewport and scissors when binding surfaces, keeping the target for null but dropping depth for null.
+3f7b30 D3DDevice_SetRenderTargetFast | Switches matching targets without changing pitch or format and disables depth and stencil tests for null depth.
 # --- a tool on another computer takes pictures and films
-401230 d3d_film_frame | Takes a frame, or reads the next one of the film while it is played (k_tool_plays). A new frame is the front buffer, drawn into the tool's memory in the size that the tool wants; it goes into the file, or the tool fetches it. Nothing happens if the time for the next frame has not come. If the file is still busy with the last frame after a second, this one is left out; the next is due one interval after the time at which this one was, so perhaps at once. A frame of the film that the kernel refuses to read has the number 0; one that takes longer than a second is read again at the next swap. As in the original an error that only comes up while the frame is being read is not noticed: the tool gets what is in memory.
+401230 d3d_film_frame | Captures or reads a film frame, skipping capture on a write timeout and retrying a timed-out read at the next swap.
 4015e0 d3d_film_before_swap | Exchanges the presentation interval for the tool's while a film is made.
-401690 d3d_film_after_swap | Restores the title's interval and does what the tool has asked for: begin a film, end it, play it back, answer a question. Without a command, or after one to wait, takes or plays the next frame. To begin a film it reads the tool's order, calculates the size of a frame, takes memory for one, whose address replaces that of the order in `tool_data`, and makes the file if the order wants one. Without memory it answers k_tool_no_memory, and `tool_data` is null. If the file cannot be made, it answers k_tool_no_file and keeps the memory. In both cases no film begins. To play the film back, it closes the file and opens it again for reading. If that fails, it answers k_tool_no_file, and the device stays in the state k_tool_plays.
+401690 d3d_film_after_swap | Restores the swap interval and handles capture commands, keeping playback mode even if reopening the film fails.
 # --- the driver: starting and stopping
-3fe005 s_miniport::start | Starts the driver: events, registers, interrupt, shutdown notice, the units of the chip, gamma tables. Returns 1, or 0 if the kernel does not connect the interrupt; then the chip is not started. The caller does not look at the result.
+3fe005 s_miniport::start | Starts the graphics driver, returning zero before chip setup if the kernel cannot connect the interrupt.
 3fe165 s_miniport::map_registers | Finds the chip's registers and keeps its display and timer from interrupting. Always returns 1.
 3fe190 s_miniport::read_identity | Reads number, revision and memory size (bytes) of the chip. Always returns 1.
-3fe1d3 s_miniport::start_units | Gives the units of the chip their first values: clocks, timer, instance memory, display, video overlay, queue. Always returns 1.
+3fe1d3 s_miniport::start_units | Sets up clocks, timer, instance memory, display and queue with no active graphics channel.
 3fe254 s_miniport::enable_units | Starts the graphics engine and the queue and allows their interrupts. Always returns 1.
 3fe2f3 s_miniport::reset_gamma | Fills a gamma table with values that change nothing.
-3fe4cb s_miniport::stop | Stops the queue and the graphics engine and blanks the screen, unless a picture is kept for the next title. The registers whose values were kept at the start get them back.
+3fe4cb s_miniport::stop | Stops the queue and graphics engine, restores saved registers and blanks the screen unless a picture is saved.
 3ff490 d3d_shut_down | Stops the driver; the kernel calls this when the console is about to restart. `routine` points to `shutdown_routine` of the driver.
-3fea5b s_miniport::set_pixel_clock | Changes the pixel clock for three of the four modes that have k_mode_pixel_clock in the list, on consoles whose hardware flags do not have the bit 0x200. On the others, and for all other modes, the kernel's own clock stays.
-401c33 s_miniport::switch_on_and_read_clocks | Switches all units of the chip on and calculates the rates of its three clocks: memory, pixels, core. Which units were on before, and which interrupts were allowed, is kept for s_miniport::stop.
-401d96 s_miniport::claim_instance_memory | Claims the chip's instance memory from the kernel, clears it and divides it up: first the table of handles, then the states of the channels in the queue, then the graphics engine's table of its channels. What is left goes to objects and to the states of the channels in the engine (`next_instance`). Also keeps two settings of the memory controller for s_miniport::stop.
+3fea5b s_miniport::set_pixel_clock | Overrides the pixel clock for three display modes unless hardware flag 0x200 is set.
+401c33 s_miniport::switch_on_and_read_clocks | Enables chip units and reads memory, pixel and core rates, saving previous enables and interrupts for shutdown.
+401d96 s_miniport::claim_instance_memory | Clears and divides memory for handles and channel state, reserving space for graphics objects and contexts.
 401e96 s_miniport::start_display | Sets registers of the display controller, and two of the video unit (0x8088, 0x808c). What most of them do is not known.
 401f65 s_miniport::reset_overlay | Gives the video overlay, which the library does not use, neutral values.
-401f9b s_miniport::clear_context_table | Tells the graphics engine where the table of its channels is, and clears the entries of the two channels that there are.
-401fcb s_miniport::reset_fifo | Empties the queue's registers, and chooses its delay and its interrupts: start_fifo and s_miniport::enable_units write these later.
-40203c s_miniport::start_graphics | Resets the graphics engine, sets its debug registers and gives it copies of the tiles and the memory configuration. The values for the debug registers are data; the two that render states change are explained at k_debug_depth.
+401f9b s_miniport::clear_context_table | Points the graphics engine at its channel table and clears both entries.
+401fcb s_miniport::reset_fifo | Clears queue registers and selects the delay and interrupts for the next startup.
+40203c s_miniport::start_graphics | Resets the graphics engine and copies the memory controller's tile, depth compression and memory settings.
 402451 s_miniport::start_fifo | Sets up the queue without a channel in it.
 # --- the driver: objects and channels
-3fe32d d3d_split_address | Turns an address into the one that the chip needs, and says in what kind of memory that is (k_place_). With `agp` it is an address of the AGP window, a second way to the memory that the console does not use.
-3fe374 s_miniport::create_memory_object | Makes an object through which the chip may use a piece of memory; `limit` is its size - 1. It takes 16 bytes of instance memory, and `object` gets what register_object needs. Always returns 1.
-3fe49b s_miniport::register_object | Enters an object into the table in which the chip looks handles up. Always returns 1. As in the original the place in the table has 11 bits, though it has only 512 entries (claim_instance_memory); that does no harm, because all handles are below 32.
+3fe32d d3d_split_address | Converts a pointer to a chip address and identifies processor, chip or AGP memory, using the AGP window only on request.
+3fe374 s_miniport::create_memory_object | Describes a memory range and its access direction for the chip, taking the last byte offset as the limit.
+3fe49b s_miniport::register_object | Registers a handle for the current channel so the chip can find the object's engine and instance.
 402868 s_miniport::enter_handle | Writes one entry of the table in which the chip looks handles up. `hash` is the place, `engine` k_engine_graphics or 0.
-3fe43d s_miniport::open_channel | Opens channel 0, whose commands come from the push buffer that `object` describes; `channel` becomes its registers. Always returns 1.
-4026ce s_miniport::open_fifo_channel | Opens the channel `channel_number`. Clears its state in the graphics engine and enters that into the engine's table; then lets the queue read the push buffer that `object` describes. The first three parameters say how it fetches from memory: at most `requests` at a time, of `size` bytes each, as soon as `trigger` bytes are free in the queue.
-402898 s_miniport::fill_graphics_context | Writes the state in which the graphics engine starts a channel into instance memory. The numbers are data; what most of them stand for is not known. `next` counts dwords from the start of the state, the remarks at the ends of the lines count bytes. The parts are 0x33c   single values 0x62c   blocks of zeros 0x1a9c  the vertex programs: 136 instructions of four dwords, all the same. The shape tells what it is, as in the next part 0x231c  the 192 vertex constants of four floats each 0x2f1c  the rest; the last dword is at 0x369c At first the last two parts are filled with zeros; then the function goes back and gives some of their words other values.
-4022f7 s_miniport::switch_graphics_channel | Makes another channel the current one of the graphics engine, k_no_channel for none. If that is a change, the engine first writes the state of the old one to instance memory. Meanwhile the queue is kept away from the engine (NV_PGRAPH_FIFO). For k_no_channel it is let in again at the end; for a channel this function does not do that, but its caller handle_graphics.
-402418 s_miniport::save_graphics_channel | Lets the engine write the state of its current channel, which must be `channel`, to instance memory. Does nothing for k_no_channel.
-4024d6 s_miniport::switch_fifo_channel | Makes another channel the current one of the queue: writes the state of the old one to instance memory and loads that of the new one. Here it is only called with k_queue_no_channel, for which the two conditions on `channel` do nothing.
-4022b8 s_miniport::wait_for_graphics | Waits until the graphics engine is idle. Handles its interrupts and the retraces itself meanwhile, because the engine may wait for them.
+3fe43d s_miniport::open_channel | Opens channel zero on the specified push buffer and returns its register address through the output pointer.
+4026ce s_miniport::open_fifo_channel | Opens the push buffer channel with a cleared graphics context and clamps the queue's fetch sizes and request count.
+402898 s_miniport::fill_graphics_context | Initializes a channel's graphics state in instance memory, including the vertex program and constants.
+4022f7 s_miniport::switch_graphics_channel | Switches graphics contexts, leaving queue access disabled for the caller to restore unless no channel is selected.
+402418 s_miniport::save_graphics_channel | Saves the current channel's graphics state to instance memory unless no channel is active.
+4024d6 s_miniport::switch_fifo_channel | Saves the old queue state and loads the selected channel, leaving DMA off for the idle channel.
+4022b8 s_miniport::wait_for_graphics | Waits for the graphics engine to idle while servicing graphics and retrace interrupts that can hold it up.
 # --- the driver: tiles and alarms
-3fe67f s_miniport::set_tile | Sets a tile in the memory controller and the graphics engine: where it begins and ends and its pitch, all in bytes. With k_tile_compressed also how its depth values are compressed. Each part is written until both units show the same; of the end only the units of 16 KB are compared. Always returns 1.
-3fe86a s_miniport::free_tile | Switches a tile and its compression of depth off. The tile is written until the memory controller and the graphics engine show the same. `depth_offset` is the one that the tile was set with. There is one register for the offset of all tiles: if the number is not 0, whatever it is, that is cleared too (s_miniport::stop gives 1 for each tile). Always returns 1.
+3fe67f s_miniport::set_tile | Sets the tile range, byte pitch and optional depth compression, retrying until both chip units agree.
+3fe86a s_miniport::free_tile | Disables a tile and depth compression, clearing the shared depth offset for any nonzero offset argument.
 3fe927 s_miniport::stop_pusher | Waits until the queue is empty and stops reading from the push buffer; `saved` is what the register was before.
-3fe98d s_miniport::set_alarm | Sets one of the two alarms: the title's, `time` nanoseconds from now, or with `absolute` the driver's own, which stands for a retrace, when the chip's clock shows `time`. The title's alarm keeps its place in `alarms`, and the driver's takes the other one, or 0 if the title has none. The earlier alarm goes to the chip's timer. Nothing in this library sets the title's alarm: both calls are for a retrace. As in the original an alarm goes off too early if it is still more than 4.29 seconds away when the timer gets it: the timer only takes the low 32 bits of the time, and handle_timer does not check whether it has really come.
+3fe98d s_miniport::set_alarm | Schedules the earlier of two alarms in nanoseconds, using only the low 32 bits so a distant alarm can fire early.
 # --- the driver: interrupts
 3feab0 s_miniport::read_processor_clock | Reads the processor's clock counter; only the low half is used.
-3feac0 d3d_handle_interrupt | Handles the chip's interrupt; the kernel calls this. The work is left to d3d_handle_deferred, and until that is done the chip does not interrupt again. Only one thing cannot wait: when the display shows half pictures (k_mode_fields, or high definition with k_mode_interlaced), a retrace needs the address of the next one at once. Returns 1, or 0 if the driver or the chip has its interrupts switched off: then the interrupt belongs to somebody else.
-3febe0 d3d_handle_deferred | Does the work of an interrupt; the kernel calls this soon after it, at a level at which other interrupts are possible. Goes through the units of the chip that have interrupted, and once more as long as the graphics engine or the queue has something left; then lets the chip interrupt again.
-3fecc0 s_miniport::show_due_pictures | Takes the pictures out of `flips` whose retrace is the current one and gives each to show_picture, with its gamma table if a new one is waiting. Ends at the first that has another retrace, even a past one. Returns how many pictures it took: 0, 1 or 2. While a new mode waits for its first picture (`mode_pending`), show_picture leaves the display as it is; the pictures count as shown all the same.
+3feac0 d3d_handle_interrupt | Defers chip interrupts except urgent field updates at retrace, returning zero when interrupts are disabled.
+3febe0 d3d_handle_deferred | Services pending chip interrupts until the graphics engine and queue are clear, then enables interrupts again.
+3fecc0 s_miniport::show_due_pictures | Counts queued pictures due on this retrace even during a mode change, stopping at the first different retrace.
 3fed90 s_miniport::handle_retrace | Handles a vertical retrace: counts it, shows what is due and calls the title's callback. Always returns 0.
-3feea0 s_miniport::handle_timer | Handles an alarm of the timer: the title's, whose callback it calls once, or the driver's own, which stands for a retrace. The alarm that was set counts as due without a look at the clock; the other one is handled too if the clock says that it is due by now. If none is set, switches the timer's interrupts off. Always returns 0. Nothing in this library sets the title's alarm or its callback, see set_alarm.
-3feff0 s_miniport::handle_graphics | Handles an interrupt of the graphics engine: a switch of channels, a software command from the push buffer, or an error. Methods that the chip does not know are passed over. Returns the interrupts that are left.
-3ff0b0 d3d_handle_fifo | Handles an interrupt of the queue. After an error in the queue itself it starts the queue again. An error in the push buffer is printed and stops in the debugger; if the program goes on, the chip passes over the dword at which it stopped, unless that is the write position. Returns the interrupts that are left, with the lowest bit of the register for errors added: not 0 if there is more to do.
-3ff240 s_miniport::run_command | Runs a software command from the push buffer, for which the chip has stopped. `data` has a k_command_ number in the low five bits and an argument above. Commands with two arguments find them in two registers of the engine, those for the values with which depth and color are cleared: methods in front of the command have set these. An unknown command is printed and stops in the debugger.
+3feea0 s_miniport::handle_timer | Runs the selected alarm without checking its time and handles the other alarm too if due.
+3feff0 s_miniport::handle_graphics | Handles graphics commands and errors, switching only to channel zero and returning any remaining interrupts.
+3ff0b0 d3d_handle_fifo | Restarts the queue after a cache error and reports push buffer errors, skipping the offending word if more data follows.
+3ff240 s_miniport::run_command | Executes display, patch, fence, callback and register commands from the push buffer, reporting unknown commands.
 3ff500 d3d_stop_on_error | Prints an error that the graphics engine has reported, and stops in the debugger.
-403280 d3d_run_patches | Repairs a chain of recorded push buffers before they run again: writes at the end of each the jump back to where it is called from, and into it the data that the title has changed. Takes the chain apart; those with k_patch_kept do not count as waiting anymore.
-403320 d3d_debug_print | Prints a text for the debugger, with numbers and other texts put in as by printf. As in the original a text of 260 characters or more is cut to 260 and has no 0 at its end then, so that the debugger prints on until it finds one after the buffer; and a percent sign in the finished text is taken for a format once more.
+403280 d3d_run_patches | Applies new data and return jumps to recorded push buffers, unlinking each patch and clearing the waiting flag on kept patches.
+403320 d3d_debug_print | Formats a debugger message in 260 bytes and passes the result to the debugger as a format string.
 # --- the driver: the picture and its mode
-3ff548 s_miniport::show_picture | Tells the display where the picture is, but not while a new mode waits for its first picture. The second one of two half pictures begins one line of the display higher, if they are pictures of their own in an ordinary mode, or halves of one picture in high definition.
-3ff5c6 s_miniport::load_gamma | Loads a gamma table into the display.
+3ff548 s_miniport::show_picture | Sets the display address with a second-field adjustment, leaving it unchanged during a pending mode switch.
+3ff5c6 s_miniport::load_gamma | Loads the display's gamma ramp from separate red, green and blue tables, one color triplet per entry.
 3ff619 d3d_video_settings | Returns what the kernel says about cable, region and allowed modes. Asks only until there is an answer that is not 0.
-3ff638 d3d_first_video_mode | Finds where the modes for the console begin in the list: the first one for its region, and from there on the first one for its cable or for none. The list is sorted by region, so the second search does not look at the region again. If there is none, returns the last entry of the list, whose mode is 0.
-3ff6b1 s_miniport::choose_video_mode | Finds the mode that fits the title's wishes and keeps it for the next swap, which switches to it. Returns E_FAIL if there is none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable no mode has to fit: `display_mode` becomes 0, and the flags are those of the mode at which the search would have begun.  If the title wants 50 or 60 pictures a second with k_show_emulate_refresh and the display can do the other number, the display gets that and the timer counts the retraces that the title wanted.  This has two flaws. As in the original k_show_emulate_refresh starts the timer even if the function then fails, and nothing stops it when a later call wants no emulation: the timer goes on counting the retraces until the device is closed.
+3ff638 d3d_first_video_mode | Searches from the first regional mode for a compatible cable, returning the last entry if either search fails.
+3ff6b1 s_miniport::choose_video_mode | Selects a mode for the next swap or returns E_FAIL if none fits, skipping the mode search when no cable is connected.
 # --- globals
 404e40 texture_coordinate_indices | the texture stage states with the number 28, one line for each stage
 405918 device_created | 1 after Direct3D_CreateDevice; nothing reads it

@@ -71,10 +71,10 @@ long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long
 }
 
 // Sets everything in s_codec that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out,
-// the windows. Returns 0, or k_decoder_bad_data if the block is smaller than the stream's smallest. As in the original an error of
-// codec_choose_windows is not noticed: it has no window for blocks of more than 2,048 samples, which only a stream gets that claims to
-// have a single byte a second (decoder_frame_samples); such a block goes on with the window of the block before, and the first one with a
-// null pointer.
+// the windows. Returns 0, or k_decoder_bad_data if the block is smaller than the stream's smallest.
+// As in the original this function ignores an error from codec_choose_windows, which has no window for a block
+// of more than 2,048 samples.
+// codec_allocate in codec_setup.c sets the pointers to the window tables.
 // @retail 0x38bdfe
 long __stdcall block_set_size(s_codec *codec)
 {
@@ -162,6 +162,7 @@ long __stdcall block_set_size(s_codec *codec)
 	}
 	codec_choose_windows(codec);
 done:
+	// An unknown size skips the spectrum and window setup.
 	return result;
 }
 
@@ -304,6 +305,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 	long first, last;
 	dword value, count, code;
 
+	// Read the flags for all coded channels before their gains. The saved state selects the pass.
 	switch (decoder->header_state)
 	{
 	case _header_noise_bands:
@@ -360,6 +362,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 				gains = channel->band_gains;
 				if (noise_flags[0] > 0)
 				{
+					// Read the first gain in full. Each later code gives the change from the previous noise band.
 					if (*index == 0)
 					{
 						result = bits_read(&decoder->bits, k_gain_bits, &value);
@@ -387,6 +390,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 		}
 	}
 done:
+	// A failed read leaves the channel and index at the unfinished part.
 	return result;
 }
 
@@ -424,6 +428,7 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 				end = last < edge[k + 1] ? last : edge[k + 1];
 				if (noise_flags[k] == 1)
 				{
+					// the mean square of its lines
 					n = end - begin;
 					sum = 0.0f;
 					weight = &weights[begin];
@@ -436,7 +441,7 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 				levels[j] = (float)sqrt(energies[j] / energies[count - 1]);
 			if (count > 0)
 				levels[count - 1] = 1.0f;
-			*noise_flags = count;
+			noise_flags[0] = count;       // this entry stands for no band, but for their number
 		}
 	}
 }
@@ -484,6 +489,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 	long *has_own, *exponents;
 	s_channel *channel;
 
+	// Resume at the unfinished part. Each completed part sets the starting point for the next read.
 	switch (decoder->header_state)
 	{
 	case _header_sizes:
@@ -496,6 +502,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 			result = bits_need(&decoder->bits, 3 * k_size_bits + 3);     // three sizes, and the three flags below
 			if (result < 0)
 				goto done;
+			// At the start, read all three sizes. Later blocks need only the next size.
 			if (codec->reads_three_sizes)
 			{
 				result = bits_read(&decoder->bits, bits, &value);
@@ -680,11 +687,13 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 			result = block_read_filters(decoder, bits_counted);
 			if (result < 0)
 				goto done;
+			// Noise levels depend on the weights just read or carried over.
 			if (codec->has_noise == 1)
 				block_noise_levels(decoder);
 		}
 	}
 	decoder->header_state = _header_done;
 done:
+	// Read errors leave the unfinished part selected. Silent blocks join the other completed headers here.
 	return result;
 }

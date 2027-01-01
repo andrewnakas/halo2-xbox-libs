@@ -44,7 +44,7 @@
 #define k_users_mask        15                  // a bit for the place of each user
 #define k_arbitration_head_room 0x100           // bytes for the head in front of a message
 #define k_answer_size       0x3ac8              // bytes, for the answer to a registration or a report
-#define k_most_group_text 0x100                 // characters of the text of a group, see arbitration_group_size
+#define k_most_group_text 0x100                 // bytes of group text, see arbitration_group_size
 #define k_tag_arbitration   0x9b
 
 // what a report has, in the flags of the message; the highest two come from the title
@@ -118,8 +118,8 @@ struct s_arbitration_body         // the message
 };
 CHECK_SIZE(s_arbitration_body, 0x1b);
 
-// The answer to a registration: a word with the number of machines, then these, each followed by its users. Nothing here looks at unknown_8
-struct s_arbitration_machine { qword id; byte unknown_8; byte user_count; };
+// The registration reply starts with a count of machines. Each machine record precedes its users.
+struct s_arbitration_machine { qword id; byte unused_8; byte user_count; };
 CHECK_SIZE(s_arbitration_machine, 0xa);
 
 struct s_arbitration_user { qword id; dword flags; };
@@ -127,7 +127,7 @@ CHECK_SIZE(s_arbitration_user, 0xc);
 #pragma pack(pop)
 
 // Gives how many bytes of the message are in front of a field.
-#define MESSAGE_UP_TO(field) ((dword)&((s_arbitration_body *)0)->field)
+#define MESSAGE_UP_TO(field) ((dword)offsetof(s_arbitration_body, field))
 
 extern const char *g_online_arbitration_register_path, *g_online_arbitration_extend_path, *g_online_arbitration_report_path;
 
@@ -140,11 +140,9 @@ static __forceinline qword qword_from_halves(dword low, dword high)
 	return value.value;
 }
 
-// Returns the size of a group in the message, in bytes; 0 if its text is longer than 256 characters. As in the original
-// arbitration_put_group, which writes the group, does not agree with this size if the text has 256 characters or more, because it writes only
-// the low byte of the length: of 256 characters it writes none, so that the message ends with 256 bytes that nobody has set, and a group with
-// a longer text is written but not counted, so that the message is cut off (the game reports no groups). What is not counted lies in the room
-// that the head has left over, and in that for the answer.
+// Returns the size of a group in bytes, or 0 if its text exceeds 256 bytes. arbitration_put_group uses only the low byte of the
+// text length. For 256 bytes it writes no text, though the size includes it. For longer texts it writes a group that the size
+// leaves out. The game reports no groups.
 // @retail 0x3ad6ed
 int c_client::arbitration_group_size(const s_group *group)
 {
@@ -222,11 +220,14 @@ HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 				if (data == 0 || status != k_http_ok || size < sizeof(word))
 					goto bad;
 				// goes through the consoles, each with its users after it, as far as the bytes reach
-				word count = *(word *)data;
+				word count;
+				count = *(word *)data;
 				if (count == 0 || count > k_most_machines)
 					goto bad;
-				byte *next = data + sizeof(word);
-				dword left = size - sizeof(word);
+				byte *next;
+				dword left;
+				next = data + sizeof(word);
+				left = size - sizeof(word);
 				for (word i = 0; i < count; i++)
 				{
 					if (left < sizeof(s_arbitration_machine))
@@ -334,9 +335,10 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 				result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
 			else
 				status = task->request.status;
+			// Retry by datagram only when the web request failed before any status came back.
 			if (FAILED(result) && status == 0)
 			{
-				// instead of it the datagram, which has fewer parts and so other flags in the message
+				// switch to the flags and length calculated for the datagram
 				s_request_options address;
 				address.flags = task->request.flags;
 				address.address = task->request.address;
@@ -370,6 +372,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 			else
 				result = datagram_get_result(&task->datagram, (const void **)&data, &length);
 		}
+		// Save the final result for later calls once either transport finishes.
 		if (task->datagram_open)
 		{
 			datagram_close(&task->datagram, 1);
@@ -439,8 +442,8 @@ byte *c_client::arbitration_put_group(const s_group *group, byte *out)
 	return out;
 }
 
-// Allocates a task with room for the message and the answer, both in bytes. Only its head is cleared. It counts as over until something is
-// under way. Returns E_OUTOFMEMORY without memory.
+// Allocates a task with room for the message and the answer, both in bytes. Clears the request and sets up the task, leaving the message
+// and answer untouched. It counts as over until something is under way. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3adbb2
 HRESULT c_client::arbitration_make_task(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out,
 	void **body, void **reply)
@@ -462,7 +465,7 @@ HRESULT c_client::arbitration_make_task(dword body_size, dword reply_size, arbit
 	return 0;
 }
 
-// Makes a new number for a round (public entry).
+// Generates a nonzero random round ID or returns k_online_not_started if there is no client.
 // @retail 0x3adc4c
 extern "C" HRESULT __stdcall XOnlineArbitrationCreateRoundID(qword *round)
 {
@@ -586,24 +589,110 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 	return result;
 }
 
-// Counts a group for the message, and for the datagram if it still fits there. Works on the local variables of arbitration_report_start.
-#define ADD_GROUP(group, flag) \
-	part = arbitration_group_size(group); \
-	size += part; \
-	all_flags |= flag; \
-	if (!full && part + datagram_size <= limit) \
-	{ \
-		datagram_flags |= flag; \
-		datagram_size += part; \
-	} \
-	else \
+// ---- the steps of arbitration_report_start. A report is counted twice, whole and as a datagram of at most `limit` bytes: `size` and `all_flags`
+// belong to the whole message, `datagram_size` and `datagram_flags` to the datagram. `full` is 1 once a part did not fit into it
+
+// Counts a part of `part` bytes for the message, and for the datagram if it still fits there: only then the datagram gets the part's flags.
+static __forceinline void count_part(dword part, dword flags, dword limit, long &full, dword &size, dword &datagram_flags,
+	dword &datagram_size)
+{
+	size += part;
+	if (!full && part + datagram_size <= limit)
+	{
+		datagram_flags |= flags;
+		datagram_size += part;
+	}
+	else
 		full = 1;
+}
+
+// Counts the list of consoles and the three groups of users.
+static __forceinline void count_groups(c_client *client, const s_groups *groups, dword limit, long &full, dword &all_flags,
+	dword &datagram_flags, dword &size, dword &datagram_size)
+{
+	if (groups->machine_count > 0)
+	{
+		// As in the original the list of consoles, which is in front of the groups, is not counted for the datagram, though that has the
+		// list, too: a report that goes out as a datagram lacks as many bytes at its end, and can even end inside of that list or in front
+		// of it (the game reports no consoles).
+		all_flags |= k_report_flag_2000 | k_report_flag_1000;
+		datagram_flags |= k_report_flag_2000;
+		size += groups->machine_count * sizeof(qword) + 1;
+	}
+	if (groups->group_8 != 0)
+	{
+		dword part = client->arbitration_group_size(groups->group_8);
+		all_flags |= k_report_group_8;
+		count_part(part, k_report_group_8, limit, full, size, datagram_flags, datagram_size);
+	}
+	if (groups->group_c != 0)
+	{
+		dword part = client->arbitration_group_size(groups->group_c);
+		all_flags |= k_report_group_c;
+		count_part(part, k_report_group_c, limit, full, size, datagram_flags, datagram_size);
+	}
+	if (groups->group_10 != 0)
+	{
+		dword part = client->arbitration_group_size(groups->group_10);
+		all_flags |= k_report_group_10;
+		count_part(part, k_report_group_10, limit, full, size, datagram_flags, datagram_size);
+	}
+}
+
+// Sets the two flags that the title can ask for, in the message and in the datagram.
+static __forceinline void choose_flags(dword flags, dword &all_flags, dword &datagram_flags)
+{
+	if (flags & k_report_wants_8000)
+	{
+		all_flags = k_report_flag_8000;
+		datagram_flags = k_report_flag_8000;
+	}
+	if (flags & k_report_wants_4000)
+	{
+		all_flags |= k_report_flag_4000;
+		datagram_flags |= k_report_flag_4000;
+	}
+}
+
+// Writes the parts of the message at `next`, in the order in which they were counted: the consoles, the groups, the changes of the statistics and
+// the data of the title.
+static __forceinline void put_parts(c_client *client, const s_groups *groups, dword change_count, const void *changes,
+	const dword &changes_size, dword data_size, const void *data, byte *next)
+{
+	if (groups != 0)
+	{
+		if (groups->machine_count > 0)
+		{
+			*next++ = groups->machine_count;
+			next = client->arbitration_put_machines(groups->machine_count, groups->machines, next);
+		}
+		if (groups->group_8 != 0)
+			next = client->arbitration_put_group(groups->group_8, next);
+		if (groups->group_c != 0)
+			next = client->arbitration_put_group(groups->group_c, next);
+		if (groups->group_10 != 0)
+			next = client->arbitration_put_group(groups->group_10, next);
+	}
+	if (change_count > 0)
+	{
+		*(dword *)next = changes_size;
+		next += sizeof(dword);
+		client->stats_put_changes(client->title_id, change_count, (s_stats_change *)changes, (s_stats_changes *)next, changes_size);
+		next += changes_size;
+	}
+	if (data_size > 0)
+	{
+		*(dword *)next = data_size;
+		next += sizeof(dword);
+		memcpy(next, data, data_size);
+	}
+}
 
 // Starts to send the result of a round: what is reported about consoles and users (`groups`, or 0), the changes of the statistics, and a block
 // of data of the title; the only caller here, arbitration_report_without_data, has no such block. It goes by web request, or by datagram if
-// that cannot start. The message is built once for both. A datagram has a head of its own in front of it, other flags, and only the first
-// parts, up to the one that does not fit; the changes and the block of data count as one part if there are both. Returns the error of a step
-// if it cannot start.
+// that cannot start. The message is built once for both. The datagram has its own head and can carry the whole message or just the
+// first parts that fit. See count_groups for the exception when consoles are listed. Changes and title data count as one part.
+// Returns the error of a step if it cannot start.
 // @retail 0x3adf1f
 HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups,
 	dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out)
@@ -620,46 +709,13 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	long full = 0;                       // the rest does not fit into a datagram
 	dword all_flags = 0;
 	dword datagram_flags = 0;
-	if (flags & k_report_wants_8000)
-	{
-		all_flags = k_report_flag_8000;
-		datagram_flags = k_report_flag_8000;
-	}
-	if (flags & k_report_wants_4000)
-	{
-		all_flags |= k_report_flag_4000;
-		datagram_flags |= k_report_flag_4000;
-	}
+	choose_flags(flags, all_flags, datagram_flags);
 
-	// Calculate the lengths and flags for the full report and the part that fits in a datagram.
-	// Once a group does not fit, the datagram gets no later parts.
+	// The sizes of the whole report and of the part of it that fits into a datagram. The changes and the data of the title count as one part
 	dword size = MESSAGE_UP_TO(data);
 	dword datagram_size = MESSAGE_UP_TO(data);
-	dword part;
 	if (groups != 0)
-	{
-		if (groups->machine_count > 0)
-		{
-			// As in the original the list of consoles, which is in front of the groups, is not counted for the datagram, though
-			// that has the list, too: a report that goes out as a datagram lacks as many bytes at its end, and can even end
-			// inside of that list or in front of it (the game reports no consoles).
-			all_flags |= k_report_flag_2000 | k_report_flag_1000;
-			datagram_flags |= k_report_flag_2000;
-			size += groups->machine_count * sizeof(qword) + 1;
-		}
-		if (groups->group_8 != 0)
-		{
-			ADD_GROUP(groups->group_8, k_report_group_8)
-		}
-		if (groups->group_c != 0)
-		{
-			ADD_GROUP(groups->group_c, k_report_group_c)
-		}
-		if (groups->group_10 != 0)
-		{
-			ADD_GROUP(groups->group_10, k_report_group_10)
-		}
-	}
+		count_groups(this, groups, limit, full, all_flags, datagram_flags, size, datagram_size);
 	dword changes_size, has_fe_id;                // the second is not needed here
 	if (change_count > 0)
 	{
@@ -667,37 +723,26 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		if (FAILED(result))
 			goto done;
 		all_flags |= k_report_changes;
-		part = changes_size + sizeof(dword);
+		dword part = changes_size + sizeof(dword);
 		if (data_size > 0)
 		{
 			all_flags |= k_report_data;
 			part += data_size + sizeof(dword);
 		}
-		size += part;
-		if (!full && part + datagram_size <= limit)
-		{
-			datagram_flags |= all_flags & (k_report_changes | k_report_data);
-			datagram_size += part;
-		}
+		count_part(part, all_flags & (k_report_changes | k_report_data), limit, full, size, datagram_flags, datagram_size);
 	}
 	else
 	{
 		changes_size = 0;
 		if (data_size > 0)
 		{
-			part = data_size + sizeof(dword);
-			size += part;
 			all_flags |= k_report_data;
-			if (!full && part + datagram_size <= limit)
-			{
-				datagram_flags |= k_report_data;
-				datagram_size += part;
-			}
+			count_part(data_size + sizeof(dword), k_report_data, limit, full, size, datagram_flags, datagram_size);
 		}
 	}
 
-	// Find the server and reserve room for the task, the full report and the reply.
-	// Write the HTTP header for the fallback datagram first. Its content length covers only the datagram body.
+	// The server; a task with room for the whole report and the answer; then the head of a web request for the datagram, in front of the message.
+	// The length of the content in it is that of the datagram
 	s_request_options address;
 	result = arbitration_get_server(&address, id->session);
 	if (FAILED(result))
@@ -714,8 +759,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	if (FAILED(result))
 		goto done;
 
-	// Write the fixed fields of the shared body with the web request's flags.
-	// Save the location of those flags and their replacement for the fallback datagram.
+	// The message. It gets the flags of the whole report; the task keeps their place and those of the datagram, in case that is needed
 	body = (s_arbitration_body *)(start + head_size);
 	body->version = k_body_version;
 	body->flags = (word)all_flags;
@@ -726,39 +770,10 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	task->body_flags = &body->flags;
 	task->datagram_flags = (word)datagram_flags;
 
-	// Write the optional parts in the order used to calculate their sizes.
-	// The console list comes first, then the groups, the statistics changes and the title's data.
 	next = body->data;
-	if (groups != 0)
-	{
-		if (groups->machine_count > 0)
-		{
-			*next++ = groups->machine_count;
-			next = arbitration_put_machines(groups->machine_count, groups->machines, next);
-		}
-		if (groups->group_8 != 0)
-			next = arbitration_put_group(groups->group_8, next);
-		if (groups->group_c != 0)
-			next = arbitration_put_group(groups->group_c, next);
-		if (groups->group_10 != 0)
-			next = arbitration_put_group(groups->group_10, next);
-	}
-	if (change_count > 0)
-	{
-		*(dword *)next = changes_size;
-		next += sizeof(dword);
-		stats_put_changes(title_id, change_count, (s_stats_change *)changes, (s_stats_changes *)next, changes_size);
-		next += changes_size;
-	}
-	if (data_size > 0)
-	{
-		*(dword *)next = data_size;
-		next += sizeof(dword);
-		memcpy(next, data, data_size);
-	}
+	put_parts(this, groups, change_count, changes, changes_size, data_size, data, next);
 
-	// Start the web request with the full report. If that fails, switch the flags and send the prepared HTTP header and the first part of the
-	// report by datagram.
+	// The whole report goes by web request. If that cannot start, its beginning goes by datagram, with the head and with the other flags
 	result = web_request_init(k_service_arbitration, k_method_report, g_online_arbitration_report_path, reply, k_answer_size, 0, 0,
 		(const byte *)body, size, k_request_timeout, task->event, &task->request, &address, 0);
 	if (FAILED(result))
@@ -776,20 +791,20 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	task->state = k_arbitration_waits;
 	*out = task;
 	task = 0;
-done:
+done:               // On failure close any task still waiting to be handed to the caller.
 	if (task != 0)
 		arbitration_close(task);
 	return result;
 }
 
-// Registers for a round (public entry).
+// Starts a web request to register this console and its users for an arbitration round.
 // @retail 0x3ae32b
 extern "C" HRESULT __stdcall XOnlineArbitrationRegister(const s_round_id *id, word seconds, long flags, void *event, s_arbitration_task **out)
 {
 	return g_online_client->arbitration_register_start(id, seconds, flags, event, out);
 }
 
-// Asks for more time (public entry).
+// Requests more time for an arbitration round by datagram and returns a task that waits for the reply.
 // @retail 0x3ae33a
 extern "C" HRESULT __stdcall XOnlineArbitrationExtendRound(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {
@@ -804,7 +819,7 @@ HRESULT c_client::arbitration_report_without_data(const s_round_id *id, dword ch
 	return arbitration_report_start(id, change_count, changes, groups, 0, 0, flags, event, out);
 }
 
-// Reports the result of a round (public entry).
+// Starts reporting round results and statistics changes without a separate block of title data.
 // @retail 0x3ae36a
 extern "C" HRESULT __stdcall XOnlineArbitrationReport(const s_round_id *id, dword change_count, const void *changes,
 	const s_groups *groups, dword flags,

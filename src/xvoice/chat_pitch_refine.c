@@ -10,8 +10,8 @@ double sqrt(double);
 // Returns a refined pitch from `count` samples. It tries whole periods within `share` of the given pitch, up to 4 samples
 // away, and takes the one with the largest sum of products of samples one period apart. If that has a neighbor on each side,
 // a parabola through the three sums gives the pitch between samples.
-// `peak` gets the largest sum divided by the square root of the product of both energies: how similar the pieces are, about 1 if they
-// are identical and 0 if they have nothing in common. With a `share` of 0 it only measures the given pitch, rounded to whole samples.
+// `peak` gets the interpolated height, or the largest sum at an endpoint, divided by sqrt(energy1 * energy2 + 1e-6).
+// With a `share` of 0 it only measures the given pitch, rounded to whole samples.
 // @retail 0x34a160
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
 {
@@ -63,7 +63,7 @@ float pitch_refine_in_time(const float *samples, int count, float pitch, float *
 		result = (float)lag;
 		*peak = best;
 	}
-	// divided by the energies of both pieces
+
 	energy = vector_dot_product(samples, samples, count - lag);
 	*peak = *peak / (float)sqrt(vector_dot_product(samples + lag, samples + lag, count - lag) * energy + 1e-06f);
 	return result;

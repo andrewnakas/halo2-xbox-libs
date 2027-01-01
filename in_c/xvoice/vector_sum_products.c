@@ -1,12 +1,11 @@
-// Sums of the products of two vectors: two real ones, two complex ones, or a real and a complex one.
+// Dot products of real and complex vectors. The 16-bit versions accumulate in 64 bits, or in 32 bits for the scaled versions.
+// The C version of src/xvoice/vector_sum_products.asm. The game calls only sum_products_float.
 //
-// The C version of src/xvoice/vector_sum_products.asm. There are three groups: float; elements of 16 bits with a sum of 64 bits (short); and
-// elements of 16 bits with a sum of 32 bits, which is `scaled` at the end. This program calls only sum_products_float. Without elements the sum is
-// 0, before it is scaled. (With a count of 0 three functions of the original multiply an element or two all the same: sum_products_float if `a` is at
-// no multiple of 16 bytes, sum_products_short and sum_products_short_scaled if it is at no multiple of 8.)
-//
-// The original adds several products at the same time. That shows in a result: floats are rounded after each addition, so their order counts, and two
-// products of shorts may be too large together. So these functions add in the same order; where it depends on the address of a vector, it does here.
+// The order of addition matters for float rounding and for pairs of 16-bit products summed in 32 bits.
+// Keep the same starting alignment as the original to reproduce that order.
+// Pass positive counts to the original sum_products_float, sum_products_short and sum_products_short_scaled.
+// For empty vectors these C routines start with a zero sum before scaling.
+
 #include <stdint.h>
 #include "signal.h"
 
@@ -27,9 +26,8 @@ typedef struct s_complex_int64
 
 // ---- float ----
 
-// Calculates the sum of a[i] * b[i]. There are eight partial sums, x[0] to x[3] and y[0] to y[3]. x[0] gets the elements in front of a multiple of 16
-// bytes in `a`, and those behind the last 16. In between, of 16 elements the first four go to x, the next four to y, then x and y again; but at the
-// end of the last 16 it is y and x.
+// Sums a[i] * b[i] in eight lanes. Leading terms before the first 16-byte boundary of a and trailing terms go to x[0].
+// Each full block of 16 sends four products at a time to x, y, x, y. The last full block uses x, y, y, x.
 // Stands for sum_products_float (0x365ee0).
 void sum_products_float(const float *a, const float *b, int count, float *sum)
 {
@@ -42,14 +40,15 @@ void sum_products_float(const float *a, const float *b, int count, float *sum)
 	}
 	for (; count - i >= 16; i += 16)
 	{
-		int is_last = count - i < 32, third = i + (is_last ? 12 : 8), fourth = i + (is_last ? 8 : 12);
+		int is_last = count - i < 32;
+		int next_x = i + (is_last ? 12 : 8), next_y = i + (is_last ? 8 : 12);
 
 		for (k = 0; k < 4; k++)
 		{
 			x[k] += a[i + k] * b[i + k];
 			y[k] += a[i + 4 + k] * b[i + 4 + k];
-			x[k] += a[third + k] * b[third + k];
-			y[k] += a[fourth + k] * b[fourth + k];
+			x[k] += a[next_x + k] * b[next_x + k];
+			y[k] += a[next_y + k] * b[next_y + k];
 		}
 	}
 	for (k = 0; k < 4; k++)
@@ -63,9 +62,9 @@ void sum_products_float(const float *a, const float *b, int count, float *sum)
 	*sum = (x[1] + x[3]) + (x[0] + x[2]);
 }
 
-// The same for two complex vectors. The elements with even and those with odd index have partial sums of their own, for each of the four products of
-// parts: re[..][0] adds up re * re and re[..][1] im * im, im[..][0] re * im and im[..][1] im * re. If one of the vectors is at no multiple of 16
-// bytes, a last element without a partner has the latter two exchanged.
+// Sums complex products without conjugating either input. The first subscript separates even and odd indices.
+// The second separates real-real from imaginary-imaginary products in re and the two cross products in im.
+// When either vector lacks 16-byte alignment, the last unpaired element swaps the cross product lanes.
 // Stands for sum_products_complex (0x366020).
 void sum_products_complex(const s_complex *a, const s_complex *b, int count, s_complex *sum)
 {
@@ -85,8 +84,8 @@ void sum_products_complex(const s_complex *a, const s_complex *b, int count, s_c
 	sum->im = (im[0][0] + im[1][0]) + (im[0][1] + im[1][1]);
 }
 
-// The same for a real and a complex vector: four partial sums, which take the elements in turn as long as there are eight. The first gets the rest.
-// With each element of the rest the original also adds 0 times the second sum as it was before; if that was infinite, a NaN comes of it.
+// Sums real times complex products in four lanes over complete groups of eight. The tail goes to the first lane.
+// The original also multiplies the saved second lane by zero on each tail step. This matters for infinity and NaN.
 // Stands for sum_products_real_complex (0x366120).
 void sum_products_real_complex(const float *a, const s_complex *b, int count, s_complex *sum)
 {
@@ -110,8 +109,7 @@ void sum_products_real_complex(const float *a, const s_complex *b, int count, s_
 
 // ---- 16 bits, with a sum of 32 bits ----
 
-// Gives the product of two elements as a number without sign. The sums may overflow, and C says only for numbers without sign that they wrap around
-// then, as those of the original do.
+// Returns the signed product as an unsigned word so subsequent sums wrap modulo 2^32.
 static uint32_t product(int16_t a, int16_t b)
 {
 	return (uint32_t)((int32_t)a * b);
@@ -125,14 +123,17 @@ static int32_t limited_to_16_bits(int32_t value)
 // Divides by 2 to the power of `bits` and rounds down.
 static int32_t shifted_down(int32_t value, int bits)
 {
-	return bits > 31 ? -(value < 0) : value >= 0 ? value >> bits : ~(~value >> bits);
+	if (bits > 31)
+	{
+		return value < 0 ? -1 : 0;
+	}
+	// Inverting twice makes the shift fill negative values with ones.
+	return value >= 0 ? value >> bits : ~(~value >> bits);
 }
 
-// Multiplies a sum by 2 to the power of -scale and limits it to 16 bits.
-// scale above 0 divides: a half is rounded to the even neighbor. As in the original the addition for the rounding may overflow, so that a sum just
-// below 2^31 becomes negative; and for a scale of 32 or more only the sign of sum - 1 is left, so that 0 becomes -1.
-// scale below 0 multiplies: the sum is limited before and after. As in the original -15 changes the sign, because 2^15 is negative in 16 bits, and
-// with less all becomes 0.
+// Scales a 32-bit sum by 2^(-scale) and clips to signed 16 bits. Positive scales divide with ties to even.
+// The rounding bias can wrap. At scale 32 or higher the result is the sign extended from sum - 1, so zero gives -1.
+// Negative scales clip before multiplying too. The signed 16-bit multiplier is -32768 at -15 and zero below -15.
 static int32_t scaled_sum(uint32_t sum, int scale)
 {
 	int32_t value = (int32_t)sum;
@@ -147,14 +148,19 @@ static int32_t scaled_sum(uint32_t sum, int scale)
 	}
 	else if (scale < 0)
 	{
-		int32_t power = scale > -15 ? 1 << -scale : scale == -15 ? INT16_MIN : 0;
+		int32_t power = 0;
+
+		if (scale >= -15)
+		{
+			power = scale == -15 ? INT16_MIN : 1 << -scale;
+		}
 
 		value = limited_to_16_bits(value) * power;
 	}
 	return limited_to_16_bits(value);
 }
 
-// Calculates the sum of the products, scaled.
+// Sums products of signed 16-bit inputs modulo 2^32, then scales and clips the result.
 // Stands for sum_products_short_scaled (0x366230).
 void sum_products_short_scaled(const int16_t *a, const int16_t *b, int count, int32_t *sum, int scale)
 {
@@ -168,7 +174,7 @@ void sum_products_short_scaled(const int16_t *a, const int16_t *b, int count, in
 	*sum = scaled_sum(result, scale);
 }
 
-// The same for two complex vectors, each part scaled.
+// Sums complex products modulo 2^32. Scale and clip the real and imaginary sums separately.
 // Stands for sum_products_complex_short_scaled (0x366370).
 void sum_products_complex_short_scaled(const s_complex_short *a, const s_complex_short *b, int count, s_complex_long *sum, int scale)
 {
@@ -184,7 +190,7 @@ void sum_products_complex_short_scaled(const s_complex_short *a, const s_complex
 	sum->im = scaled_sum(im, scale);
 }
 
-// The same for a real and a complex vector.
+// Sums real times complex products modulo 2^32. Scale and clip each component separately.
 // Stands for sum_products_real_complex_short_scaled (0x366480).
 void sum_products_real_complex_short_scaled(const int16_t *a, const s_complex_short *b, int count, s_complex_long *sum, int scale)
 {
@@ -203,9 +209,9 @@ void sum_products_real_complex_short_scaled(const int16_t *a, const s_complex_sh
 // ---- 16 bits, with a sum of 64 bits ----
 
 // These sums are exact but for one case, a mistake of the original: most products are added in pairs first, in 32 bits. If both are (-32768)^2, their
-// sum 2^31 does not fit and becomes -2^31, so the result is 2^32 too small, or too large where the pair is subtracted.
+// sum 2^31 does not fit and becomes -2^31, so each such pair lowers the result by 2^32 or raises it by 2^32 where the pair is subtracted.
 
-// Gives a * b + c * d in 32 bits.
+
 static int32_t pair_of_products(int16_t a, int16_t b, int16_t c, int16_t d)
 {
 	return (int32_t)(product(a, b) + product(c, d));
@@ -233,7 +239,7 @@ void sum_products_short(const int16_t *a, const int16_t *b, int count, int64_t *
 	*sum = result;
 }
 
-// The same for a real and a complex vector. The elements behind the last 4 are added one by one.
+// Sums real times complex products in 64 bits. Pair terms in complete groups of four, then add the tail individually.
 // Stands for sum_products_real_complex_short (0x366680).
 void sum_products_real_complex_short(const int16_t *a, const s_complex_short *b, int count, s_complex_int64 *sum)
 {
@@ -253,7 +259,7 @@ void sum_products_real_complex_short(const int16_t *a, const s_complex_short *b,
 	*sum = result;
 }
 
-// The same for two complex vectors. The pairs are products of the same parts of two elements; a last element without a partner is added alone.
+// Sums complex products in 64 bits. Pair like terms across adjacent elements. Add an unpaired final element directly.
 // Stands for sum_products_complex_short (0x366780).
 void sum_products_complex_short(const s_complex_short *a, const s_complex_short *b, int count, s_complex_int64 *sum)
 {

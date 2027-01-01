@@ -5,7 +5,7 @@
 
 extern "C"
 {
-	unsigned int __cdecl wcslen(const WCHAR *);
+	size_t __cdecl wcslen(const WCHAR *);
 
 	// how many bytes follow the first byte of a UTF-8 character, in the old forms of five and six bytes, too
 	extern const signed char g_utf8_following_bytes[256];
@@ -121,7 +121,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 	if (size > 0)
 	{
 		used = 0;
-		do
+		do          // Read one sequence per pass. Stop if the remaining bytes fail the length check.
 		{
 			letter = 0;
 			// `more` is how many bytes follow the first one. The cases go on into each other and put all of them together
@@ -155,7 +155,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 				used++;
 			}
 			letter -= g_utf8_offsets[more];  // takes the marks out again that say how the bytes belong together
-			if (letter <= g_utf16_last_single)
+			if (letter <= g_utf16_last_single)   // Use a pair beyond the single-word range or a replacement above the limit.
 			{
 				PUT_WORD(letter)
 			}
@@ -171,7 +171,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 			}
 		} while (used < size);
 	}
-
+	// A zero capacity asks only for the count. Otherwise the entire result must fit.
 	if (result_size != 0)
 	{
 		if (result_size < count)
@@ -292,8 +292,7 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 	if (code_page == CP_UTF7)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
-		count = 0;
-		goto done;
+		goto failed;
 	}
 	if (code_page == CP_UTF8)
 		return UnicodeToUTF8(text, size, result, result_size);
@@ -326,6 +325,6 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 		return count;
 	SetLastError(RtlNtStatusToDosError(status));     // as in MultiByteToWideChar
 	return 0;
-done:
-	return count;
+failed:                                          // a 0 of its own only for the compiler
+	return 0;
 }

@@ -1,7 +1,7 @@
 ; Intel's signal processing library: the largest element of a vector and its index. Output of Intel's C compiler: stack aligned through ebx,
-; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm); `fcomi` and `fcmovnbe`, which VC
-; never makes. ippsMinIndx_32f is the name in the table of functions, though it looks for the largest, not the smallest element; C code calls it
-; vector_find_largest (ipps_lib.h).
+; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm).
+; The comparison loops use `fcomi` and `fcmovnbe`. ippsMinIndx_32f is the name in the table of functions, though it looks for the
+; largest, not the smallest element; C code calls it vector_find_largest (ipps_lib.h).
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -55,7 +55,7 @@ index	textequ <[ebx + 20]>
 	jne small
 	cmp edx, 34
 	jge large
-small:
+small:                                ; Short vectors and addresses between float boundaries use the scalar search.
 	mov [esp], ecx
 	mov [esp + 4], edx
 	mov [esp + 8], eax
@@ -67,7 +67,7 @@ small:
 	mov esp, ebx
 	pop ebx
 	ret 16
-large:
+large:                                ; Longer aligned vectors can search for a maximum by blocks.
 	mov [esp], ecx
 	mov [esp + 4], edx
 	mov [esp + 8], eax
@@ -79,7 +79,7 @@ large:
 	mov esp, ebx
 	pop ebx
 	ret 16
-no_index:
+no_index:                             ; A caller that wants only the value can skip the search for its position.
 	push esi
 	push edx
 	push ecx
@@ -108,7 +108,7 @@ _ippsMinIndx_32f@16	endp
 
 k_block_elements equ 800h	; so many are looked at at once, 8192 bytes
 
-; Returns the largest element; *index gets the place of the first one (of 0 and -0 see above). The caller gives at least 34 elements, at a
+; Returns the maximum and its first index, which may skip an earlier zero of the opposite sign. Pass at least 34 elements at a
 ; multiple of 4 bytes, and a place for the index.
 ; float find_largest_float(const float *vector, int count, int *index)
 ; Single elements up to a multiple of 16 bytes; then blocks of k_block_elements, whose largest is found with the SSE unit and looked up only if
@@ -145,7 +145,7 @@ last_block	textequ <[esp + 56]>
 	mov ecx, vector
 	fld qword ptr largest
 	fill 8
-single_elements:
+single_elements:                      ; Scan single values up to the first aligned block.
 	fld dword ptr [ecx + edi*4]
 	fld st(1)
 	add edx, 4
@@ -177,7 +177,7 @@ at_16:
 	mov saved_best, esi
 	mov esi, edx
 	fill 3
-next_block:
+next_block:                           ; Compare each full block's maximum with the best value so far.
 	mov saved_left, ebp
 	mov [esp], esi
 	mov dword ptr [esp + 4], k_block_elements
@@ -187,7 +187,7 @@ next_block:
 	jb larger_in_block
 	fstp st(0)
 	jmp block_done
-larger_in_block:
+larger_in_block:                      ; Only a new maximum needs a second search for its first position in the block.
 	fst dword ptr single
 	fld dword ptr single
 	fstp qword ptr largest
@@ -204,7 +204,7 @@ block_done:
 	jg next_block
 	mov ebp, saved_left
 	mov esi, saved_best
-last_blocks:
+last_blocks:                          ; Process the remaining complete groups before looking at individual values.
 	mov edx, vector
 	lea ecx, [edx + edi*4]
 	mov last_block, ecx
@@ -234,7 +234,7 @@ last_done:
 	mov ecx, edx
 	mov edx, vector
 	fld qword ptr largest
-tail_elements:
+tail_elements:                        ; Compare the trailing elements one by one, keeping the earlier index on ties.
 	fld dword ptr [edx + ebp*4]
 	fxch
 	fst dword ptr single

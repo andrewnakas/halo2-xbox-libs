@@ -373,7 +373,7 @@ __forceinline void retry_status_request(c_node *node, s_hub *hub, s_request *req
 	}
 }
 
-// Handles the changes of a port whose status has arrived in hub->status. After an error the hub is asked again.
+// Handles the changes of a port whose status has arrived in hub->status. On error it retries up to k_hub_errors_most times.
 // @retail 0x40e25e
 void __stdcall usb_hub_port_status_read(s_request *request, void *context)
 {
@@ -390,7 +390,7 @@ void __stdcall usb_hub_port_status_read(s_request *request, void *context)
 		retry_status_request(node, hub, request);
 }
 
-// Goes on with the ports after a change of the hub itself was cleared. After an error the order to clear it is sent again. As in
+// Goes on with the ports after a change of the hub itself was cleared. A fourth error in a row resets the hub. As in
 // the original the order is sent again by retry_status_request, which is made for reading a status: it has neither data nor a
 // buffer, but now goes out with four bytes of data at a null pointer.
 // @retail 0x40e2b9
@@ -436,8 +436,8 @@ void __stdcall usb_hub_detach(c_node *node)
 }
 
 // Notes what a hub has reported as changed, and begins to ask about it. In the report bit 0 is the hub itself and bit n port n.
-// (In s_hub::connected port 1 has bit 0.) After an error the halt of the endpoint is cleared; the fourth error in a row resets
-// the hub.
+// (In s_hub::connected port 1 has bit 0.) After an error it asks the hub to clear the halt. A failed request or a fourth
+// error in a row resets the hub.
 // @retail 0x40e364
 void __stdcall usb_hub_changes_read(s_request *request, void *context)
 {
@@ -474,7 +474,7 @@ void __stdcall usb_hub_changes_read(s_request *request, void *context)
 }
 
 // Clears one change of the hub itself, whose status has arrived in hub->status, or goes on with the ports if there is none.
-// After an error the hub is asked again.
+// After an error the hub is asked again, up to k_hub_errors_most times.
 // @retail 0x40e430
 void __stdcall usb_hub_status_read(s_request *request, void *context)
 {
@@ -596,7 +596,7 @@ void __stdcall usb_hub_device_connected(s_request *, void *context)
 	node->send_request(&hub->request);
 }
 
-// Notes the number of ports, which is in the hub descriptor, and tells the enumeration that the hub is attached. Then it
+// Takes the port count from the hub descriptor, up to k_hub_ports_most, and reports the attachment. Then it
 // switches on the power of port 1. After an error the hub is closed.
 // @retail 0x40e6de
 void __stdcall usb_hub_descriptor_read(s_request *request, void *context)

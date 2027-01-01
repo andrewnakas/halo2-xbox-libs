@@ -1,12 +1,12 @@
 // The calls of Windows Sockets: the public entries, and `call_...`, the methods that do the work or hand it on to sockets.cpp.
-// Begin with acquire_socket and call_socket; all other methods are built alike. Options and `select` have files of their own,
+// Begin with acquire_socket and call_socket; most other methods acquire the socket. Options and `select` have files of their own,
 // socket_options.cpp and socket_select.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
 // A call returns 0 or a number of bytes, or SOCKET_ERROR after an error, which WSAGetLastError tells. The exceptions: `socket`
-// returns a handle or INVALID_SOCKET; `select` how many entries of its sets are ready, so that a socket in two sets counts twice,
-// or SOCKET_ERROR; WSAGetOverlappedResult true or false; inet_addr an address or INADDR_NONE. The comments below say only what is
+// returns a handle or INVALID_SOCKET. `select` counts each entry that tests ready, even within one set, or returns SOCKET_ERROR.
+// WSAGetOverlappedResult returns true or false and inet_addr an address or INADDR_NONE. The comments below say only what is
 // not as everywhere.
 // To send or receive with an s_overlapped may give SOCKET_ERROR and WSA_IO_PENDING: the request goes on by itself. Until it is
 // done, which WSAGetOverlappedResult tells or waits for, the buffers, the s_overlapped and, when receiving, the room for the
@@ -42,7 +42,7 @@ long __stdcall ioctlsocket(dword handle, long command, dword *argument)
 	return g_network_stack->call_ioctlsocket(handle, command, argument);
 }
 
-// Sets an option of a socket.
+// Sets a socket option from `value`. Numeric options use one byte if `size` is under four. Returns 0 or SOCKET_ERROR.
 // @retail 0x3cd1b4
 long __stdcall setsockopt(dword handle, long level, long option, const void *value, long size)
 {
@@ -56,7 +56,7 @@ long __stdcall getsockopt(dword handle, long level, long option, char *value, lo
 	return g_network_stack->call_getsockopt(handle, level, option, value, size);
 }
 
-// Gives a socket the port in `address`, or any free one if that is 0. The IP address there has to be 0.
+// Gives a socket the port in `address`. Port 0 lets the stack choose under the usual sharing rules. The IP address must be 0.
 // @retail 0x3cd1d2
 long __stdcall bind(dword handle, const s_socket_address *address, long size)
 {
@@ -70,7 +70,7 @@ long __stdcall connect(dword handle, const s_socket_address *address, long size)
 	return g_network_stack->call_connect(handle, address, size);
 }
 
-// Waits until a socket of the three sets has an event; the sets then hold only those that have one.
+// Keeps each ready socket once per set but counts ready entries. A zero timeout polls and a null timeout waits indefinitely.
 // @retail 0x3cd1e8
 long __stdcall select(long count, s_fd_set *read, s_fd_set *write, s_fd_set *except, const s_wait *timeout)
 {
@@ -92,7 +92,7 @@ long __stdcall cancel_socket_requests(dword handle)
 	return g_network_stack->call_cancel_requests(handle);
 }
 
-// Receives into one buffer. Returns 0 if a stream has ended.
+// Receives up to `size` bytes. Returns the byte count, 0 at the end of a stream or SOCKET_ERROR on failure.
 // @retail 0x3cd211
 long __stdcall recv(dword handle, char *data, dword size, dword flags)
 {
@@ -106,14 +106,14 @@ long __stdcall WSARecv(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_recv(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Receives into one buffer and tells the address of the sender.
+// Receives up to `size` bytes and reports the sender's address if asked. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd22b
 long __stdcall recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size)
 {
 	return g_network_stack->call_recvfrom(handle, data, size, flags, address, address_size);
 }
 
-// Sends one buffer.
+// Sends up to `size` bytes to the connected peer. Ignores `flags`. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd23a
 long __stdcall send(dword handle, const char *data, dword size, dword flags)
 {
@@ -127,14 +127,14 @@ long __stdcall WSASend(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_send(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Sends one buffer to an address.
+// Sends up to `size` bytes to `address`. A stream ignores the address. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd254
 long __stdcall sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size)
 {
 	return g_network_stack->call_sendto(handle, data, size, flags, address, address_size);
 }
 
-// Sends several buffers to an address, if wanted as an overlapped request.
+// Sends several buffers to an address, if wanted as an overlapped request. A stream ignores the address.
 // @retail 0x3cd263
 long __stdcall WSASendTo(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_socket_address *address, long size,
 	s_overlapped *overlapped, void *completion)
@@ -142,7 +142,7 @@ long __stdcall WSASendTo(dword handle, s_buffer *buffers, dword count, dword *by
 	return g_network_stack->call_wsa_send_to(handle, buffers, count, bytes, flags, address, size, overlapped, completion);
 }
 
-// Returns the error of the last call that failed in this thread. It is the same number as that of GetLastError.
+// Returns the thread's current last-error value, which socket calls share with other calls to SetLastError.
 // @retail 0x3cd718
 dword __stdcall WSAGetLastError()
 {
@@ -158,6 +158,7 @@ dword __stdcall inet_addr(const char *name)
 	const byte *text = (const byte *)name;
 	dword parts[4];
 	dword count = 0;
+	// Read up to four numbers. Spaces can surround a number and the separating dot is optional.
 	for (;;)
 	{
 		while (*text == ' ')
@@ -216,7 +217,7 @@ dword __stdcall inet_addr(const char *name)
 	}
 	if (*text != 0)
 		return INADDR_NONE;
-done:
+done:               // The end of the text can finish an address with fewer than four parts.
 	// puts the numbers together; the last one fills all bytes that are left
 	dword address;
 	switch (count)
@@ -247,20 +248,19 @@ dword __stdcall htonl(dword number)
 	return _byteswap_ulong(number);
 }
 
-// Does the same as htonl for a number of two bytes.
+// Turns a number of two bytes from the console's order into that of the network, or back.
 // @retail 0x3ce184
 word __stdcall htons(word number)
 {
 	return _byteswap_ushort(number);
 }
 
-// Marks a socket as used by a call and returns it. At the end the caller has to put k_signature_free back, unless it has closed
-// the socket, whose memory may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the
-// error.
+// Marks a socket as used by a call and returns it. At the end the caller has to let it go with let_go, unless it has closed the socket, whose memory
+// may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the error.
 // @retail 0x3cd748
 s_socket *__stdcall acquire_socket(dword handle)
 {
-	s_socket *socket = (s_socket *)handle;
+	s_socket *socket = FROM_SHORT_ADDRESS(s_socket, handle);
 	dword error;
 	if (socket != 0 && handle != INVALID_SOCKET)
 	{
@@ -354,13 +354,12 @@ dword c_stack::call_socket(long family, long type, long protocol)
 	if ((type == SOCK_STREAM) != (protocol == k_protocol_tcp))
 	{
 		error = WSAEPROTONOSUPPORT;
-failed:
-		SetLastError(error);
-		return INVALID_SOCKET;
+		goto failed;
 	}
 	s_irql irql;
 	irql.raise();
-	s_socket *socket = socket_allocate(type == SOCK_STREAM, 0);
+	s_socket *socket;
+	socket = socket_allocate(type == SOCK_STREAM, 0);
 	if (socket != 0)
 	{
 		socket->set(k_socket_held);
@@ -368,10 +367,13 @@ failed:
 			socket->set(k_socket_split);
 		LINK_INSERT_LAST(&sockets, (LIST_ENTRY *)socket);
 		irql.lower();
-		return (dword)socket;
+		return SHORT_ADDRESS(socket);
 	}
 	irql.lower();
 	SetLastError(WSAENOBUFS);
+	return INVALID_SOCKET;
+failed:
+	SetLastError(error);
 	return INVALID_SOCKET;
 }
 
@@ -435,13 +437,13 @@ long c_stack::call_shutdown(dword handle, long how)
 	}
 	error = error_of(status);
 done:
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
 }
 
-// Gives a socket the port in `address`, or any free one if that is 0. An IP address cannot be chosen: only 0 is good. Returns an error if
+// Gives a socket the port in `address`. Port 0 lets the stack choose under the usual sharing rules. The IP address must be 0. Fails if
 // the socket has a port already.
 // @retail 0x3ce595
 long c_stack::call_bind(dword handle, const s_socket_address *address, long)
@@ -458,7 +460,7 @@ long c_stack::call_bind(dword handle, const s_socket_address *address, long)
 		error = WSAEADDRNOTAVAIL;
 	else
 		error = error_of(socket_bind(socket, address->port));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -504,7 +506,7 @@ long c_stack::call_connect(dword handle, const s_socket_address *address, long)
 		}
 		error = error_of(status);
 	}
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -521,14 +523,14 @@ long c_stack::call_recv(dword handle, char *data, dword size, dword flags)
 		return SOCKET_ERROR;
 	dword result;
 	s_receive_request request;
-	request.data = data;
+	request.data = (byte *)data;
 	request.size = size;
 	request.address = 0;
 	request.flags = flags;
 	request.bytes = &result;
 	request.overlapped = 0;
 	long error = error_of(socket_receive(socket, &request));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return result;
@@ -546,19 +548,19 @@ long c_stack::call_wsa_recv(dword handle, s_buffer *buffers, dword, dword *bytes
 	s_receive_request request;
 	set_receive_request(&request, buffers, bytes, *flags, overlapped, 0);
 	long error = receive_with(this, socket, &request, flags);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
 }
 
-// Receives into one buffer and tells the address of the sender. Returns the number of bytes.
+// Receives into one buffer and tells the address of the sender if asked. Returns the number of bytes or SOCKET_ERROR.
 // @retail 0x3cf6b2
 long c_stack::call_recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size)
 {
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = data;
+	buffer.data = (byte *)data;
 	if (call_wsa_recv_from(handle, &buffer, 1, &size, &flags, address, address_size, 0, 0) == 0)
 		return size;
 	return SOCKET_ERROR;
@@ -584,7 +586,7 @@ long c_stack::call_wsa_recv_from(dword handle, s_buffer *buffers, dword, dword *
 		address->family = AF_INET;
 	}
 	long error = receive_with(this, socket, &request, flags);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -601,7 +603,7 @@ long c_stack::call_send(dword handle, const char *data, dword size, dword)
 		return SOCKET_ERROR;
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = (char *)data;
+	buffer.data = (byte *)data;
 	s_send_request request;
 	request.overlapped = 0;
 	request.buffers = &buffer;
@@ -609,7 +611,7 @@ long c_stack::call_send(dword handle, const char *data, dword size, dword)
 	request.size = size;
 	request.address = 0;
 	long error = error_of(socket_send(socket, &request));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return request.size;
@@ -629,19 +631,19 @@ long c_stack::call_wsa_send(dword handle, s_buffer *buffers, dword count, dword 
 	set_send_request(&request, buffers, count, overlapped);
 	request.address = 0;
 	long error = send_with(this, socket, &request, bytes);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
 }
 
-// Sends one buffer to an address. Returns the number of bytes.
+// Sends one buffer to an address. A stream ignores the address. Returns the number of bytes or SOCKET_ERROR.
 // @retail 0x3cf6f3
 long c_stack::call_sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size)
 {
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = data;
+	buffer.data = (byte *)data;
 	if (call_wsa_send_to(handle, &buffer, 1, &size, flags, address, address_size, 0, 0) == 0)
 		return size;
 	return SOCKET_ERROR;
@@ -692,7 +694,7 @@ long c_stack::call_wsa_send_to(dword handle, s_buffer *buffers, dword count, dwo
 		request.address = 0;
 	error = send_with(this, socket, &request, bytes);
 done:
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -711,7 +713,7 @@ long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped,
 		return 0;
 	if (overlapped->status == k_status_pending && wait)
 	{
-		// if somebody else has set the event, the request ends here, with what it has
+		// if the request is still pending when the wait returns, it ends here with what it has
 		WaitForSingleObject(overlapped->event, INFINITE);
 		s_irql irql;
 		irql.raise();
@@ -726,7 +728,7 @@ long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped,
 		*flags = overlapped->flags;
 	}
 	long error = status == k_status_pending ? WSA_IO_INCOMPLETE : error_of(status);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return 0;
 	return 1;
@@ -746,6 +748,6 @@ long c_stack::call_cancel_requests(dword handle)
 	socket_finish_request(socket, socket->receive, NET_ERROR(WSAECANCELLED));
 	socket_finish_request(socket, socket->send, NET_ERROR(WSAECANCELLED));
 	irql.lower();
-	socket->signature = k_signature_free;
+	let_go(socket);
 	return 0;
 }

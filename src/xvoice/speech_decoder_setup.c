@@ -263,7 +263,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 		ALLOCATE(lsfs[i], decoder->order * sizeof(float))
 	}
 	FILL_EVEN_LSF(decoder->last_superframe_lsf)
-	// 4. The old excitation and the other memories. Then the lags: their limits and how their codes are spread, as in search_code_frame
+	// 4. The lag limits give the length of the old excitation. Set up the histories, then the lag codes as in find_lag_codes.
 	decoder->max_lag = (int)((float)(decoder->samples_per_second * k_longest_lag_seconds) + 0.2f);
 	decoder->min_lag = (int)((float)(decoder->samples_per_second * k_shortest_lag_seconds) + 0.2f);
 	decoder->history_samples = decoder->max_lag + k_lag_margin;
@@ -279,6 +279,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->half_lags_end = (short)(lag_range_128th * k_half_lags_end);
 	decoder->last_lag = (short)(decoder->max_lag - 1);
 	decoder->lag_difference_range = (word)((int)lag_range_128th * k_lag_difference_codes);
+	// four codes per lag below quarter_lags_end, two below half_lags_end, one from there on
 	decoder->lag_codes = (short)(decoder->last_lag + (decoder->quarter_lags_end - (word)decoder->min_lag * 2) * 2 + decoder->half_lags_end + 1);
 	decoder->lowest_lag_difference = -(decoder->lag_difference_range >> 1);
 	decoder->highest_lag_difference = (decoder->lag_difference_range >> 1) - 1;
@@ -287,7 +288,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->pitch_width = (word)bits_for_count(decoder->max_lag - decoder->min_lag);
 	decoder->after_speech = 1;
 	decoder->first_kind_pending = 1;
-	// 5. Room for the bits of a superframe in the richest mode, rounded up to bytes
+	// 5. Room for a superframe with joint frequency coding and mode k_tree_modes - 1, rounded up to bytes
 	if (decoder->joint_lsf)
 		bits = decoder->joint_lsf_bits;
 	else

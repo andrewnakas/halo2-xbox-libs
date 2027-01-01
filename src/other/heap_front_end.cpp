@@ -191,9 +191,9 @@ void *c_front_end::resize(void *address, long new_size, long minimum_change, lon
 	return 0;
 }
 
-// Gets `size` bytes of memory that stay until the heap goes. Returns 0 if `size` is not shorter than a page of the source, or
-// if there is no memory; then a lock of the heap stays claimed, see c_new_pages::new_permanent. Returns 0 as well if the heap is dead or
-// `size` is not above 0; then no lock was claimed.
+// Gets `size` bytes of memory that stay until the heap goes. A dead heap or a nonpositive size returns 0 before any lock is taken.
+// For a request of a page or more, or if there is no memory, c_new_pages::new_permanent returns 0 without releasing its lock
+// if it took one.
 // @retail 0x32a460
 void *c_front_end::new_permanent(long size)
 {
@@ -294,7 +294,7 @@ inline long count_entries(const byte *list, long size)
 //   vector_words                 the lengths, in words, of the bit vectors for which there are headers: rising, and a 0 at the end
 //   hash_size, recent_size       lists in the page table, and entries of the table of recent addresses: powers of two, at least
 //                                k_shortest_hash and k_shortest_recent (heap_find.cpp)
-//   recent_threshold             after that many calls the table of recent addresses is used; the shared one is used at once
+//   recent_threshold             calls of find_recent before recent lookups begin. The shared table starts at once.
 //   free_bytes_kept              how many bytes the top cache keeps in empty pages
 //   area_source                  where the memory comes from
 //   reuse_deleted                deleted allocations can be handed out again without going back to their page
@@ -352,6 +352,7 @@ c_front_end::c_front_end(const s_cache_description *small_sizes, const s_cache_d
 			memory += sizeof(c_find);
 			new (own_find) c_find(hash_size, recent_size, recent_threshold, false, true, source, thread_safe);
 
+			// Only the first heap to use the shared table constructs it.
 			if (use_shared_find)
 			{
 				g_heap_table_lock.claim();

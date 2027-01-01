@@ -119,7 +119,7 @@ void convolve_start(float *to, const float *a, const float *b, short count)
 		const float *a_backwards, *b_forwards;
 		float *sum = to;
 		short i, j;
-
+		// Without SSE, each new output includes one more pair of samples than the last.
 		for (i = 0; i < count; i++, sum++)
 		{
 			*sum = 0.0f;
@@ -138,7 +138,7 @@ void speech_convolve(float *out, const float *a, const float *b, short count)
 	convolve_start(out, a, b, count);
 }
 
-// Adds up some values.
+// Returns the sum of `count` floats, or 0 for an empty vector.
 // @retail 0x3423bb
 float float_sum(const float *values, word count)
 {
@@ -168,7 +168,7 @@ float float_max_allow_empty(const float *values, short count, short *index)
 	return most;
 }
 
-// Does the same as float_max_allow_empty, but there must be at least one value: it is read in any case.
+// Finds the largest value and its place, the last one of equals. There must be at least one value: it is read in any case.
 // @retail 0x342413
 float float_max(const float *values, short count, short *index)
 {
@@ -187,7 +187,7 @@ float float_max(const float *values, short count, short *index)
 	return most;
 }
 
-// Subtracts one vector from another.
+
 // @retail 0x34244c
 void float_sub(const float *a, const float *b, float *out, short count)
 {
@@ -215,14 +215,14 @@ void float_muladd(const float *a, float factor, const float *b, float *out, word
 	ADD_MULTIPLE(0.0)
 }
 
-// Does the same as float_muladd.
+// Adds a multiple of a vector to another one: out = factor * a + b. float_muladd does the same.
 // @retail 0x3424db
 void speech_muladd(const float *a, float factor, const float *b, float *out, word count)
 {
 	ADD_MULTIPLE(0.0f)
 }
 
-// Copies 16-bit values.
+// Copies `count` shorts from `from` to `to` in forward order.
 // @retail 0x34253d
 void short_copy(const short *from, short *to, word count)
 {
@@ -247,14 +247,14 @@ void mean_magnitude(const float *values, float *mean, word size)
 		*mean = 1.0f;
 }
 
-// Does the same as float_dot_product.
+// Returns the sum of the products of two vectors. float_dot_product does the same.
 // @retail 0x3425b3
 float speech_dot_product(const float *a, const float *b, word count)
 {
 	return float_dot_product(a, b, count);
 }
 
-// Multiplies a vector by a number.
+
 // @retail 0x3425b8
 void float_mul(const float *a, float factor, float *out, word count)
 {
@@ -262,14 +262,14 @@ void float_mul(const float *a, float factor, float *out, word count)
 		*out++ = factor * *a++;
 }
 
-// The same under a second name: the linker of the original has made one function of both.
+// Multiplies a vector by a number. float_mul does the same: the linker of the original has made one function of both.
 void speech_mul(const float *a, float factor, float *out, word count)
 {
 	while (count--)
 		*out++ = factor * *a++;
 }
 
-// Sets values to 0.
+
 // @retail 0x3425de
 void float_clear(float *values, word count)
 {
@@ -377,14 +377,14 @@ float float_dot_product(const float *a, const float *b, short count)
 	}
 }
 
-// Copies values.
+
 // @retail 0x34778b
 void float_copy(const float *from, float *to, short count)
 {
 	memcpy(to, from, count * sizeof(float));
 }
 
-// Adds one vector to another.
+
 // @retail 0x3477ae
 void float_add(const float *a, const float *b, float *out, short count)
 {
@@ -394,7 +394,7 @@ void float_add(const float *a, const float *b, float *out, short count)
 		*out++ = *a++ + *b++;
 }
 
-// Sets 16-bit values to a number.
+
 // @retail 0x3477db
 void short_fill(short *to, short value, word count)
 {
@@ -404,7 +404,7 @@ void short_fill(short *to, short value, word count)
 		*to++ = value;
 }
 
-// Sets values to a number.
+
 // @retail 0x347807
 void float_fill(float *to, float value, word count)
 {
@@ -432,7 +432,7 @@ void samples_to_short(const float *from, short *to, int count)
 	}
 }
 
-// Moves the seed of the noise on to the next one.
+// Advances the noise seed by one and wraps to zero at k_noise_seeds.
 // @retail 0x341f4d
 void noise_next_seed(word *seed)
 {

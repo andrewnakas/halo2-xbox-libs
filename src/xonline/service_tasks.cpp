@@ -80,7 +80,7 @@ HRESULT c_client::service_task_run(s_service_task *task)
 	return result;
 }
 
-// Ends the request, calls task->close and frees the task (cleanup function of the task).
+// Ends the request, runs the close callback if present and frees the task. A null task does nothing.
 // @retail 0x3c65ae
 void c_client::service_task_close(s_service_task *task)
 {
@@ -109,8 +109,8 @@ HRESULT c_client::datagram_get_result(s_datagram *task, const void **data, dword
 	return task->result;
 }
 
-// Fills in the head of a task, which the caller has cleared. The caller adds body, reply and the tag of the memory. The event is set, so
-// that the task is called and sends the request.
+// Fills in the head of a task, which the caller has cleared. The caller supplies body, reply and the memory tag. Signals the event
+// if one was supplied, so the task can send the request.
 // @retail 0x3c661e
 void c_client::service_task_init(s_service_task *task, s_service_name *service, void *event)
 {
@@ -211,10 +211,10 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	task->own_event = own_event;
 	network_set_timer(&task->timer, task->send.overlapped.event, delay);
 	return 0;
-failed:
+failed:             // On failure close a private socket. A shared socket stays with the caller.
 	if (socket != INVALID_SOCKET && shared_socket == 0)
 		closesocket(socket);
-done:
+done:               // An early error may still leave a private event to close.
 	if (own_event != 0)
 		CloseHandle(own_event);
 	return result;
@@ -294,6 +294,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			result = socket_transfer_get_result(&task->receive, &received, &flags, &buffers);
 			if (FAILED(result))
 				break;
+			// A raw reply needs only a byte count. Other replies carry a header with the server's result.
 			if (task->raw)
 			{
 				size = received;
@@ -301,9 +302,9 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			else
 			{
-				byte space[sizeof(s_web_request)];      // only to read the head with
+				byte space[sizeof(s_web_request)];     // only to read the head with
 				long head_ended;
-				s_request *request = (s_request *)space;
+				s_web_request *request = (s_web_request *)space;
 				memset(space, 0, sizeof(space));
 				request->buffer = buffers->data;
 				request->address.service = task->service;

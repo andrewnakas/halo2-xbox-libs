@@ -18,7 +18,6 @@ c_new_pages::c_new_pages(const long *vector_words, c_area_source *area_source, l
 	long rest = page - table;
 	long block_limit = rest / sizeof(void *);
 
-	// do the numbers fit?
 	if (is_power_of_two(page) && page >= get_page_size() && count >= 1 && vector_words[count - 1] * k_allocations_in_word <= k_maximum_allocations)
 	{
 		byte *root = (byte *)area_source->new_area(page - 1, page, false);
@@ -72,7 +71,7 @@ __forceinline void *c_new_pages::new_area(long alignment_mask, long size, bool f
 	void *result = source->new_area(alignment_mask, size, for_page);
 	if (result != 0)
 	{
-		if (((long)result & alignment_mask) == 0)
+		if (ADDRESS_BITS(result, alignment_mask) == 0)
 			return result;
 		source->delete_area(result, size, for_page);
 		report_failure("Alignment of allocation in VerifyNewArea", true);
@@ -114,8 +113,8 @@ void c_new_pages::delete_page(c_page *page)
 }
 
 // Returns the number of the first group whose bit vectors are long enough for that many allocations, or k_no_size_key. As in the
-// original the allocations of a page are counted in a short, although the constructor takes bit vectors for up to
-// k_maximum_allocations (0xffff): with more than 0x7fff the number is negative, so that nothing can be allocated in such a page.
+// original the number of allocations per page is a signed short. The constructor checks the capacity in whole words against
+// k_maximum_allocations. Counts from 0x8000 through 0xffff become negative and the page hands out nothing.
 // @retail 0x32b400
 short c_new_pages::find_group(short allocations)
 {
@@ -186,7 +185,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 				for (long i = 0; i < count; i++)
 				{
 					c_page *unused = (c_page *)next;
-					new (unused) c_page(0, cache, 0, 0, 0);         // no page yet: that leaves an odd version
+					new (unused) c_page(0, cache, 0, 0, 0);         // the destructor below makes version 0 odd
 					unused->~c_page();
 					unused->new_page_link.insert_first(&group->unused);
 					next += bytes;
@@ -199,6 +198,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 		void *address;
 		c_cache *parent = cache->parent;
 		page = c_page::from_new_page_link(group->unused.first);
+		// Set a header aside while the lock is free and the page gets its memory.
 		page->new_page_link.remove(&group->unused);
 		release();
 
@@ -215,6 +215,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 			address = new_area(mask, size, true);
 		}
 
+		// With the lock back, register the page with the cache and the lookup table or return its header.
 		claim();
 		if (address != 0)
 		{
@@ -322,8 +323,7 @@ void *c_new_pages::new_permanent(long size)
 }
 
 // Steps from the page that `allocation` names to the first allocation of the next page, or of the first page if
-// allocation->address is 0. The pages of the top cache are left out: they are divided into pages of other caches. False at the
-// end; then allocation->address is 0.
+// allocation->address is 0. Only the lower page lists are searched. False at the end, when allocation->address is 0.
 // @retail 0x32bbb0
 bool c_new_pages::next_page(s_allocation *allocation, c_find *find)
 {

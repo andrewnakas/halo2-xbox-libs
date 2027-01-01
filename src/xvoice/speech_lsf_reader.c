@@ -166,10 +166,9 @@ HRESULT lsf_read_pair_10(const byte *data, int *position, const float *last_diff
 	return k_wmav_ok;
 }
 
-// Reads the line spectral frequencies of the first two frames of a superframe, order 16, into the same arrays as lsf_read_pair_10. The low,
-// middle and high ones have a code book each. `rate_index` is 0 for 16000 Hz and 1 for 22050. Returns k_wmav_fail if the tables have too many
-// stages. As in the original tables with four stages would pass, though after the index of the mixture there is only room for three; the
-// tables have three, so nothing happens.
+// Rebuilds the spectral mixture and corrections for the first two order-16 frames of a superframe.
+// Low, middle and high frequencies each use a separate codebook. The rate index is 0 at 16000 Hz and 1 at 22050 Hz.
+// Returns k_wmav_fail when the three codebooks have more than four stages in total.
 // @retail 0x3518d8
 HRESULT lsf_read_pair_16(const byte *data, int *position, const float *last_difference, const float *previous_difference, float *mixture,
 	float *correction, short rate_index)

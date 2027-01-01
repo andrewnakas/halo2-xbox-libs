@@ -1,5 +1,5 @@
-// Online library: the client, the one object that everything belongs to. XOnlineStartup makes it and starts the network, XOnlineCleanup
-// frees it; both are called by the title. In between are the functions that they need, those that close the cache files, and small questions
+// Online library: the client, the one object that everything belongs to. XOnlineStartup starts the sockets and makes or reuses the client.
+// The last XOnlineCleanup frees it. In between are the functions that they need, those that close the cache files, and small questions
 // about the logon that the title and other files ask: its result, its users, the kind of router. The logon itself is in logon_start.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -20,7 +20,6 @@ extern "C"
 #define k_factory_serial_number          0x100       // XC_FACTORY_SERIAL_NUMBER
 
 #define k_sockets_version                0x200       // for WSAStartup
-#define k_sockets_description_size       0x190       // bytes of what it tells about the sockets, the WSADATA of Win32
 
 extern long g_online_client_lock;      // 0 = free
 // The names of the servers for tickets, by k_server_..; the domain of the console, if it has one, comes in with a point in front of it.
@@ -89,11 +88,11 @@ HRESULT c_client::client_start(dword *heap_size)
 	return 0;
 }
 
-// Ends the tasks of all cache files and closes the files, before the library ends or another program starts. Waits for the disk; a file that
-// still counts as busy is saved first, as far as that works. Errors are not reported, and the pointers to the closed tasks stay. True if
-// there was no task, at work or not, for the files with friends, blocked users, names of titles or new content; that is not checked. As in
-// the original the branch for content_started 0 would take the truth value content_task->has_record for a task and close that; the program
-// never gets there, because content_start sets content_started together with content_task.
+// Closes the cache tasks and files before the library ends or another program starts. Waits for the disk and tries to save busy files.
+// Errors are not reported, and the pointers to the closed tasks stay. Returns false if it closes a task for friends, blocked users, title
+// names or new content, even an idle one. With content_started clear it would also treat content_task->has_record as a task pointer.
+// content_start claims content_task first. Once that succeeds it sets content_started before it initializes the task
+// and tries to open the file.
 // @retail 0x3a0a96
 long c_client::client_flush_files()
 {
@@ -131,7 +130,7 @@ long c_client::client_flush_files()
 			}
 			if (content_task->has_record != 0)
 			{
-				task_close((void *)content_task->has_record);   // a truth value, see above
+				task_close((void *)(size_t)content_task->has_record);   // a truth value, see above
 				idle = 0;
 			}
 		}
@@ -197,12 +196,12 @@ void c_client::client_stop()
 // @retail 0x3a0c39
 extern "C" HRESULT __stdcall XOnlineStartup(dword *heap_size)
 {
-	byte description[k_sockets_description_size];      // nothing looks at it
+	s_version version;                                  // nothing looks at it
 
 	while (try_lock(&g_online_client_lock) != 0)
 		Sleep(0);
 	HRESULT result = 0;
-	if (WSAStartup(k_sockets_version, (s_version *)description) != 0)
+	if (WSAStartup(k_sockets_version, &version) != 0)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		if (SUCCEEDED(result))

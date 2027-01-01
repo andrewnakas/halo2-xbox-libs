@@ -1,6 +1,7 @@
-// Sets constants of the game that only one of its sources defines, by subject: what is seen, how far away placements are drawn, how things
+// Sets constants of the game by subject. These cover what is seen, how far away placements are drawn, how things
 // move, how actors and the player look around, cosines, whole numbers. Begin with the placements: there single numbers are made into
 // tables. Each of the others stands for itself, and its comment says what the game does with it.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "win32_functions.h"
@@ -45,7 +46,7 @@ void set_camera_maximum_distance()
 // @retail 0x3788f0
 void set_particle_collision_sweep_fraction()
 {
-	g_particle_collision_sweep_fraction = 2.0f / 12.0f;       // two of the twelve steps
+	g_particle_collision_sweep_fraction = 2.0f / 12.0f;
 }
 
 // ---- placements: small models and flat pieces that a level repeats in many places (header_constants.cpp has their octree). There are
@@ -62,21 +63,21 @@ enum e_detail_class { _detail_near, _detail_middle, _detail_far, k_detail_class_
 extern float g_near_detail_fade_start, g_middle_detail_fade_start, g_far_detail_fade_start, g_near_detail_distance,
 	g_middle_detail_distance, g_far_detail_distance;
 
-// Sets the distance at which near detail begins to fade.
+// Starts the near detail fade at two thirds of its draw distance.
 // @retail 0x376710
 void set_near_detail_fade_start()
 {
 	g_near_detail_fade_start = FADE_START(k_near_detail);
 }
 
-// Sets the distance at which middle detail begins to fade.
+// Starts the middle detail fade at two thirds of its draw distance.
 // @retail 0x376730
 void set_middle_detail_fade_start()
 {
 	g_middle_detail_fade_start = FADE_START(k_middle_detail);
 }
 
-// Sets the distance at which far detail begins to fade.
+// Starts the far detail fade at two thirds of its draw distance.
 // @retail 0x376750
 void set_far_detail_fade_start()
 {
@@ -161,7 +162,7 @@ void set_unit_animation_periodic_weight_scale()
 	g_unit_animation_periodic_weight_scale = k_animation_weight_scale;
 }
 
-// Sets the same factor for weights kept in unsigned bytes: for the channels, the 13 named poses between which a unit fades.
+// Sets the scale for blending animation poses from unsigned byte weights in units of 1/128.
 // @retail 0x376d50
 void set_unit_animation_channel_weight_scale()
 {
@@ -176,7 +177,7 @@ void set_havok_minimum_mass_ratio()
 	g_havok_minimum_mass_ratio = 1.0f / 16.0f;
 }
 
-// Sets the turning speed, in radians a second, below which a flying character that hardly moves keeps its direction.
+// Sets the turn rate limit in radians per second for a flyer to hold its heading. Speed, input and heading error must also be small.
 // @retail 0x377ed0
 void set_character_physics_flight_rest_turn_rate()
 {
@@ -204,7 +205,7 @@ void set_ai_central_cone_angle()
 	g_ai_central_cone_angle = DEGREES(3.0f);
 }
 
-// Sets the angles between straight ahead and two rings around that cone. Another table has eight directions on each ring.
+// Sets two rings of AI look directions around straight ahead, storing the angles in radians.
 // @retail 0x3785f0
 void set_ai_outward_ring_angles()
 {
@@ -240,7 +241,7 @@ void set_actor_idle_look_yaw_range()
 	g_actor_idle_look_yaw_range = DEGREES(10.0f);
 }
 
-// Sets how far up and down such a glance may stray.
+// Sets how far up and down the glance of an idle actor may stray from the direction in which it aims.
 // @retail 0x3786a0
 void set_actor_idle_look_pitch_range()
 {
@@ -254,9 +255,9 @@ void set_actor_idle_look_pitch_range()
 
 extern float g_impact_matching_normal_cosine, g_cosine_of_2_degrees_1, g_cosine_of_2_degrees_2;
 
-// Sets the cosine above which the normals of two contacts count as alike: contacts of the same things that lie up to four world units apart
-// then belong to one impact. As in the original the number is 45, which was probably meant as degrees, but cos takes radians: the result is
-// 0.525, so that the normals may be about 58.3 degrees apart.
+// Sets the cosine above which two contact normals count as alike. Matching contacts less than four world units apart can then
+// share an impact. Below half a unit the normals need not agree. As in the original cos takes 45 radians, giving about 0.525,
+// so the normals may be about 58.3 degrees apart.
 // @retail 0x378170
 void set_impact_matching_normal_cosine()
 {

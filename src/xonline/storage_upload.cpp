@@ -178,7 +178,7 @@ done:
 // room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns k_storage_bad_name if the name is
 // damaged, and *out_size becomes 0 then; k_online_no_user if the user in it is not logged on anymore, and *out_size stays.
 // @retail 0x3ab8c8
-HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size)
+HRESULT c_client::storage_put_upload_head(s_files_task *task, byte reserved_9, dword packing, byte *out, dword *out_size)
 {
 	dword size = 0;
 	HRESULT result = online_storage_check_file_name(&task->name);
@@ -205,14 +205,14 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 			s_upload_head *head = (s_upload_head *)out;
 			head->title_id = task->title_id;
 			head->title_version = title_version;
-			head->field_9 = field_9;
+			head->reserved_9 = reserved_9;
 			head->packing = packing;
 			head->disk_size = task->disk_size;
 			head->size = task->cabinet.size;
 			head->user_country = (byte)users[i].country;
-			head->field_8a = 0;
+			head->reserved_8a = 0;
 			memcpy(head->hash, task->names, sizeof(head->hash));      // storage_upload_end_cabinet has put it there
-			memset(head->field_22, 0, sizeof(head->field_22));
+			memset(head->reserved_22, 0, sizeof(head->reserved_22));
 		}
 		if (size > *out_size)
 			result = k_e_insufficient_buffer;
@@ -227,7 +227,7 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 // @retail 0x3ab9f4
 HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 {
-	s_files_task *task = (s_files_task *)((byte *)callback - (dword)&((s_files_task *)0)->file_found);     // the callback is this member of the task
+	s_files_task *task = (s_files_task *)((byte *)callback - offsetof(s_files_task, file_found));     // the callback is this member of the task
 	s_walk_task *find = &task->find;
 	byte hash[k_digest_size] = { 0 };
 	dword length = find->length + strlen(find->found.name);
@@ -347,8 +347,8 @@ HRESULT c_client::storage_upload_start_signatures(s_files_task *task)
 	return result;
 }
 
-// Step 7: when a block of the file is read: puts it with its head after the output, starts to write all whole sectors and to read the next
-// block at the same time. Returns the error of the transfer if one fails.
+// Step 7 puts the block and its head after the remaining output and starts to write all whole sectors. If more data remain,
+// it starts the next read while the write runs. Returns the error of the transfer if one fails.
 // @retail 0x3abdc0
 HRESULT c_client::storage_upload_block_read(s_files_task *task)
 {
@@ -363,7 +363,8 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	// the block after what is left in the output, with its head. The hash of the file has only the data, that of the folder the head as well
 	XcSHAUpdate_2d6f8a(&task->file_sha, data, size);
 	task->folder_size += size;
-	s_block *block = (s_block *)&task->output[task->output_used];
+	s_block *block;
+	block = (s_block *)&task->output[task->output_used];
 	block->checksum = 0;
 	block->size = (word)size;
 	block->packed_size = (word)size;
@@ -373,7 +374,6 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	task->folders[task->folder].block_count++;
 	XcSHAUpdate_2d6f8a(&task->folder_sha, block, size);
 	task->output_used += size;
-	// writes the whole sectors, and reads the next block meanwhile
 	file_transfer_init(task->write.file, task->output, task->output_used & ~k_sector_mask, task->write_position, task->event, &task->write);
 	result = file_transfer_start(&task->write, k_file_write);
 	if (SUCCEEDED(result))
@@ -538,7 +538,7 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 	task->step = _step_end_cabinet;
 	result = 0;
 done:
-close:
+close:                              // two labels only for the compiler
 	if (file != INVALID_HANDLE_VALUE)
 		CloseHandle(file);
 	return result;
@@ -770,7 +770,7 @@ HRESULT c_client::storage_upload_step(s_files_task *task)
 	return result;
 }
 
-// Ends the task at any time and frees it (cleanup function of the task).
+// Cancels remaining upload work, tries to remove temporary files and frees the task from the heap that supplied it.
 // @retail 0x3ac847
 void c_client::storage_upload_close(s_files_task *task)
 {
@@ -782,11 +782,11 @@ void c_client::storage_upload_close(s_files_task *task)
 		memory_free_untagged(task);
 }
 
-// Fills in a new task: copies the name of the file with the tasks that come with it. Of the name only the facility and the sizes are checked;
-// storage_put_upload_head looks at the rest. `before` and `after` are 0 or point to a task in `data` of the name. The only caller here gives 0
-// for both, so that the steps 1 and 15 have nothing to wait for; stats_prepare_file makes a name with a task.
-// Returns k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of the service. `directory` must not be empty
-// and may have 510 characters; that is not checked.
+// Fills in a new task. Checks the facility, the size of the name and the positions of any tasks in its data. Copies the name and adjusts the
+// pointers to those tasks. The only caller here gives 0 for both `before` and `after`. Steps 1 and 15 have nothing to wait for.
+// stats_prepare_file makes a name with a task.
+// Returns k_storage_bad_facility or k_storage_bad_name if a check fails, or the error of the service. `directory` must be nonempty
+// and fit with a trailing backslash and a zero. That is not checked.
 // @retail 0x3ac879
 HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {
@@ -899,7 +899,8 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 		result = k_storage_bad_text;
 		goto failed;
 	}
-	s_file_name *file = (s_file_name *)task->extra;
+	s_file_name *file;
+	file = (s_file_name *)task->extra;
 	file->size = k_storage_name_most;
 	result = storage_write_name(facility, k_action_write, user, text, 0, k_packing_cabinet, 0, 0, (const s_time *)&time, 0, file->body, &file->size);
 	if (FAILED(result))
@@ -1046,12 +1047,11 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	XcSHAInit_2d6f90(&task->files_sha);
 	result = ::cabinet_write_file_entry(task, 0, k_signature_file, task->signature_size, 0, 0);
 	if (FAILED(result))
-	{
+		goto failed;
+	task->step = _step_start_signatures;
+	goto done;
 failed:
-		CloseHandle(file);
-	}
-	else
-		task->step = _step_start_signatures;
+	CloseHandle(file);
 done:
 	return result;
 }

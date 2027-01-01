@@ -27,7 +27,7 @@ void s_miniport::switch_on_and_read_clocks()
 	dword value = READ(registers, NV_PMC_ENABLE);
 	saved_enable = value;
 	if (value == 0)
-		WRITE(registers, NV_PMC_ENABLE, value);      // writes back the 0 that was just read: without effect, as in the original
+		WRITE(registers, NV_PMC_ENABLE, value);      // writes back the 0 that was just read
 	saved_interrupts = READ(registers, NV_PMC_INTR_EN_0);
 	WRITE(registers, NV_PMC_ENABLE, 0xffffffff);
 	read_clock(this, registers, NV_PRAMDAC_MPLL_COEFF, &clocks[0], &clock_rates[0]);
@@ -35,18 +35,18 @@ void s_miniport::switch_on_and_read_clocks()
 	read_clock(this, registers, NV_PRAMDAC_NVPLL_COEFF, &clocks[2], &clock_rates[2]);
 }
 
-// Claims the chip's instance memory from the kernel, clears it and divides it up: first the table of handles, then the states of the channels in the
-// queue, then the graphics engine's table of its channels. What is left goes to objects and to the states of the channels in the engine
-// (`next_instance`). Also keeps two settings of the memory controller for s_miniport::stop.
+// Claims the chip's instance memory from the kernel. Sets aside space for handles and the queue's channel states, clears the memory,
+// then reserves the graphics engine's channel table. What is left goes to objects and channel states in the engine (`next_instance`).
+// Also keeps two settings of the memory controller for s_miniport::stop.
 // @retail 0x401d96
 void s_miniport::claim_instance_memory()
 {
 	s_registers *registers = this->registers;
 	saved_config_0 = READ(registers, NV_PFB_CFG0);
 	saved_config_1 = READ(registers, NV_PFB_CFG1);
-	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;      // a register of the bus without a public name
-	dword offset;
-	dword end = (dword)MmClaimGpuInstanceMemory(k_instance_memory_size, (SIZE_T *)&offset);
+	unused_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;     // a register of the bus without a public name
+	SIZE_T offset;
+	dword end = SHORT_ADDRESS(MmClaimGpuInstanceMemory(k_instance_memory_size, &offset));
 	instance_memory = end - k_instance_memory_size;
 	dword address = offset + NV_PRAMIN;
 	handle_table = address;
@@ -55,6 +55,7 @@ void s_miniport::claim_instance_memory()
 	fifo_contexts = address;
 	address += k_fifo_channels * k_fifo_context_size;
 	fifo_contexts_2 = address;
+	// both tables in one register: from bit 2 on the first one's address / 1024, from bit 17 on that of the second one, and bit 16
 	WRITE(registers, NV_PFIFO_RAMFC, (address & 0x1fc00 | 0x200) << 7 | fifo_contexts >> 8 & 0x1fc);
 	next_instance = INSTANCE(address + k_fifo_contexts_2_size - NV_PRAMIN);
 	// a register of the memory controller without a public name
@@ -137,7 +138,7 @@ void s_miniport::reset_fifo()
 {
 	s_registers *registers = this->registers;
 	fifo_delay = 0xff;
-	field_124 = 0x800000;
+	unused_124 = 0x800000;
 	fifo_interrupts = NV_PFIFO_INTR_0_CACHE_ERROR | NV_PFIFO_INTR_0_RUNOUT | NV_PFIFO_INTR_0_RUNOUT_OVERFLOW | NV_PFIFO_INTR_0_DMA_PUSHER |
 		NV_PFIFO_INTR_0_DMA_PT | NV_PFIFO_INTR_0_SEMAPHORE | NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT;      // all of them
 	WRITE(registers, NV_PFIFO_CACHE1_PUT, 0);
@@ -424,6 +425,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	size = (size >> 5) - 1;
 	if (requests > 15)
 		requests = 15;
+	// from bit 3 on the trigger, from bit 13 on the size, from bit 16 on the number of requests
 	dword control = (((requests & 0x1f) << 3 | size & 7) << 10 | trigger & 0x1f) << 3;
 	context->fetch = control;
 	// it becomes the current one of the queue, with nothing to read yet; then the queue begins to work
@@ -504,9 +506,9 @@ void s_miniport::fill_graphics_context()
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x440
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x450
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x460
-	NEXT(0); NEXT(0); NEXT(0); NEXT(0x101);      // 0x470
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0x101);  // 0x470
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x480
-	NEXT(0x111); NEXT(0); NEXT(0); NEXT(0);      // 0x490
+	NEXT(0x111); NEXT(0); NEXT(0); NEXT(0);  // 0x490
 	NEXT(0); NEXT(0); NEXT(0x44400000); NEXT(0);      // 0x4a0
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4b0
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4c0
@@ -552,7 +554,7 @@ void s_miniport::fill_graphics_context()
 	NEXT_TIMES(104, 0);      // 0x2f1c
 	NEXT_TIMES(208, 0);      // 0x30bc
 	dword block_33fc = next;
-	NEXT_TIMES(4, 0);      // 0x33fc
+	NEXT_TIMES(4, 0);       // 0x33fc
 	dword block_340c = next;
 	NEXT_TIMES(20, 0);      // 0x340c
 	NEXT_TIMES(15, 0);      // 0x345c
@@ -594,7 +596,7 @@ void s_miniport::fill_graphics_context()
 	SET_WORD(block_340c + 7, 0x1c527c);      // 0x3428
 	SET_WORD(block_340c + 8, 0x1c527c);      // 0x342c
 	SET_WORD(block_340c + 9, 0x1c527c);      // 0x3430
-	SET_WORD(block_340c + 10, 0x1c527c);      // 0x3434
-	SET_WORD(block_340c + 11, 0x1c527c);      // 0x3438
+	SET_WORD(block_340c + 10, 0x1c527c);     // 0x3434
+	SET_WORD(block_340c + 11, 0x1c527c);     // 0x3438
 }
 

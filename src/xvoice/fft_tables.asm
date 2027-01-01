@@ -1,5 +1,5 @@
-; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks that fit
-; the cache. A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
+; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks.
+; A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
 ; one; both look in g_column_orders whether the vector is halved or taken as a matrix. The library's allocation of memory, ippsMalloc_8u,
 ; ippsMalloc_32u and ippsFree, is here too.
 ; The order tables say which elements change places. The twiddle factors are complex numbers of magnitude 1, which turn the elements when
@@ -207,7 +207,7 @@ second	textequ <[esp + 36]>	;; the second half, or the factors of the next level
 	sar ebp, 1
 	cmp ebp, 400h
 	jne divide
-	mov [esp], esi
+	mov [esp], esi                    ;; The halves now fit the radix-4 routine. Scale each one if requested.
 	mov eax, [edi + 32]
 	mov edx, buffer
 	mov [esp + 4], ebp
@@ -246,7 +246,7 @@ second_half:
 	mov [esp + 8], ecx
 	call _scale_floats
 	jmp join
-divide:
+divide:                               ;; Larger halves go through the same split with the next set of factors.
 	mov eax, count
 	sar eax, 2
 	mov edx, factors
@@ -270,7 +270,7 @@ divide:
 	mov [esp + 16], ecx
 	mov dword ptr [esp + 20], 0
 	call name
-join:
+join:                                 ;; Both paths join the transformed halves in the layout the caller requested.
 	mov [esp], esi
 	mov eax, count
 	mov edx, factors
@@ -443,7 +443,7 @@ loop_level:
 	cmp ebp, eax
 	jl loop_level
 	mov edi, eax
-columns_now:
+columns_now:                          ;; The rows are complete. Reserve one section of the buffer for each of four columns.
 	mov ecx, spec
 	mov ebp, level
 	mov eax, [ecx + ebp*4 + 64]
@@ -488,7 +488,7 @@ loop_columns:
 	mov dword ptr [esp + 12], forward
 	mov [esp + 16], eax
 	mov [esp + 20], edi
-	call _fft_columns_to_rows
+	call _fft_columns_to_rows         ;; Turn the columns into contiguous rows so the same transform can work on each one.
 	transform_row buffer, radix4
 	transform_row second_row, radix4
 	transform_row third_row, radix4
@@ -501,7 +501,7 @@ loop_columns:
 	mov [esp + 8], edx
 	mov [esp + 12], edi
 	mov [esp + 16], eax
-	call _fft_rows_to_columns
+	call _fft_rows_to_columns         ;; Return all four results to their columns before reusing the buffer.
 	mov ecx, factors
 	add ebp, 32
 	mov edx, column
@@ -612,7 +612,7 @@ loop_carry:
 	sar eax, 1
 	cmp eax, ecx
 	jle loop_carry
-carried:
+carried:                              ; Record a swap only at the smaller index so each pair occurs once.
 	add ecx, eax
 	cmp edi, ecx
 	jge not_less
@@ -624,7 +624,7 @@ carried:
 	add edx, 2
 	jmp next_index
 	fill 12
-not_less:
+not_less:                             ; An index unchanged by reversal goes at the far end of the table.
 	jne next_index
 	mov ebp, last_single
 	mov eax, table
@@ -639,7 +639,7 @@ next_index:
 	jl loop_index
 	mov eax, table
 	mov ebp, entries
-finish:
+finish:                               ; Mark the ends of the swaps and the single entries with zeros.
 	xor ecx, ecx
 	mov [eax + edx*4], ecx
 	mov [eax + ebp*4], ecx
@@ -745,7 +745,7 @@ number	textequ <[esp + 8]>
 	fill 5
 store_sine:
 	fstp dword ptr [eax + edx*4 - 4]
-loop_sine:
+loop_sine:                            ; Use the sine directly through the first eighth of a turn.
 	mov number, edx
 	fild dword ptr number
 	fmul st, st(1)
@@ -754,7 +754,7 @@ loop_sine:
 	cmp edx, ebp
 	jle store_sine
 	fstp dword ptr [eax + edx*4 - 4]
-upper_half:
+upper_half:                           ; Complete the quarter turn with the cosine of the distance from its end.
 	inc ebp
 	cmp ebp, esi
 	jg no_upper_half
@@ -833,7 +833,7 @@ current_order	textequ <[esp + 40]>
 	mov table, edx
 	mov current_order, ebp
 	mov result, eax
-loop_order:
+loop_order:                           ; Work down from the longest transform to the last one that joins two halves.
 	mov ebp, 1
 	mov edx, current_order
 	mov ecx, edx
@@ -913,7 +913,7 @@ loop_three:
 	mov table, ebp
 	mov edi, [esp + 32]
 	mov edx, [esp + 4]
-rest:
+rest:                                 ; Finish any angles left over from the groups of three.
 	mov esi, edi
 	imul esi, ecx
 	mov eax, table
@@ -932,7 +932,7 @@ loop_one:
 	add esi, [esp + 32]
 	cmp ecx, edx
 	jl loop_one
-regroup:
+regroup:                              ; Separate the cosines and negated sines in groups of four for the transform.
 	xor esi, esi
 	test edx, edx
 	jle next_order
@@ -943,7 +943,7 @@ loop_group:
 	regroup_four_pairs ebp, edi, [esp + 4]
 	jl loop_group
 	mov table, ebp
-next_order:
+next_order:                           ; Each smaller order needs half as many angles.
 	mov eax, current_order
 	dec eax
 	cmp eax, 10
@@ -962,22 +962,22 @@ no_memory:
 _fft_make_joining_factors	endp
 	fill 4
 
-; Transforms both halves forward and joins them, for fft_forward_by_halves.
+; Computes the forward FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
 ; @asm 0x35d264 intel
 	blocks_l2 _fft_forward_halves, _fft_radix4_forward, _fft_forward_join_halves, 8
 	fill 14
 
-; Transforms both halves back and joins them, for fft_inverse_by_halves.
+; Computes the inverse FFT of bit-reversed inputs in 1024-point blocks and joins them in place.
 ; @asm 0x35d3a4 intel
 	blocks_l2 _fft_inverse_halves, _fft_radix4_inverse, _fft_inverse_join_halves, 12
 	fill 14
 
-; Transforms 2048 elements and more forward, by halves.
+; Computes a forward FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
 ; @asm 0x35d4e4 intel
 	start_l2 _fft_forward_by_halves, _fft_forward_halves
 	fill 15
 
-; Transforms 2048 elements and more back, by halves.
+; Computes a inverse FFT of at least 2048 bit-reversed inputs in place, scaling each block if requested.
 ; @asm 0x35d534 intel
 	start_l2 _fft_inverse_by_halves, _fft_inverse_halves
 	fill 15
@@ -1006,14 +1006,14 @@ factors	textequ <[esp + 92]>
 step	textequ <[esp + 100]>
 	enter_frame 74h
 	mov esi, order
-	mov edi, _g_column_orders[esi*4 - first_long*4]
+	mov edi, _g_column_orders[esi*4 - first_long*4]   ; The row length decides which tables to build first.
 	sub esi, edi
 	cmp esi, 10
 	jle short_rows
 	mov eax, _g_column_orders[esi*4 - first_long*4]
 	test eax, eax
 	jne next_level
-	mov [esp], esi
+	mov [esp], esi                    ; A long row without columns uses smaller transforms joined in pairs.
 	mov eax, sine
 	mov edx, sine_order
 	mov [esp + 4], eax
@@ -1034,7 +1034,7 @@ step	textequ <[esp + 100]>
 	mov [edx + 32], eax
 	je no_memory
 	jmp this_level
-next_level:
+next_level:                           ; A row with columns needs its own matrix tables before this level can use it.
 	mov eax, spec
 	mov edx, sine
 	mov ebp, sine_order
@@ -1049,7 +1049,7 @@ next_level:
 	test eax, eax
 	je this_level
 	leave_frame 74h
-short_rows:
+short_rows:                           ; A short row needs only the radix-4 tables.
 	mov [esp], esi
 	mov eax, sine
 	mov edx, sine_order
@@ -1060,7 +1060,7 @@ short_rows:
 	test eax, eax
 	mov [edx + 32], eax
 	je no_memory
-this_level:
+this_level:                           ; All row sizes now need the factors for a transform down one column.
 	mov [esp], edi
 	mov eax, sine
 	mov edx, sine_order
@@ -1086,7 +1086,7 @@ this_level:
 	shl edx, cl
 	add esi, esi
 	mov row_count, edx
-	push esi
+	push esi                          ; Keep the full set of factors in the description and use a temporary block for four columns.
 	call _ippsMalloc_8u@4
 	mov esi, eax
 	test esi, esi
@@ -1149,7 +1149,7 @@ this_level:
 	mov factors, esi
 	mov step, edi
 	mov whole, ebp
-loop_four_columns:
+loop_four_columns:                    ; Work across the row in groups of four columns.
 	xor esi, esi
 	xor ebp, ebp
 	mov [esp + 72], edx
@@ -1260,7 +1260,7 @@ next_row:
 	mov edi, [esp + 6ch]
 	mov ebp, [esp + 88]
 	mov esi, [esp + 96]
-reorder:
+reorder:                              ; Put each finished column in bit-reversed order before mixing it with its neighbors.
 	mov [esp], edi
 	mov edx, row_count
 	mov eax, bit_order
@@ -1324,7 +1324,7 @@ next_rows:
 	cmp edx, eax
 	jl loop_four_columns
 	mov ebp, whole
-regroup:
+regroup:                              ; Separate the real and imaginary parts of each group for the vector loads.
 	mov edx, level
 	mov eax, spec
 	mov edi, [eax + edx*4 + 64]
@@ -1336,7 +1336,7 @@ regroup:
 loop_group:
 	regroup_four_pairs edi, ebp, whole
 	jl loop_group
-finish:
+finish:                               ; Keep the largest work space needed at any level.
 	mov eax, block_bytes
 	mov edx, spec
 	cmp eax, [edx + 24]
@@ -1356,7 +1356,7 @@ no_columns:
 	mov eax, block
 	lea edi, [ebp + eax]
 	jmp reorder
-no_order:
+no_order:                             ; A failed swap table leaves the temporary block to free.
 	mov eax, block
 	push eax
 	call _ippsFree@4
@@ -1414,22 +1414,22 @@ no_memory:
 _fft_make_long_tables	endp
 	fill 10
 
-; Does one level of fft_forward_long, the vector seen as a matrix.
+; Computes a forward FFT by rows, then transforms four columns at a time in the work buffer.
 ; @asm 0x35db14 intel
 	blocks _fft_forward_matrix, _fft_radix4_forward, _fft_forward_halves, 8, 1
 	fill 15
 
-; Transforms a vector of order 11 and more forward.
+; Computes a forward FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
 ; @asm 0x35de04 intel
 	start_large _fft_forward_long, _fft_forward_by_halves, _fft_forward_matrix
 	fill 5
 
-; Does one level of fft_inverse_long, the vector seen as a matrix.
+; Computes a inverse FFT by rows, then transforms four columns at a time in the work buffer.
 ; @asm 0x35de74 intel
 	blocks _fft_inverse_matrix, _fft_radix4_inverse, _fft_inverse_halves, 12, 0
 	fill 15
 
-; Transforms a vector of order 11 and more back.
+; Computes a inverse FFT of bit-reversed inputs in place, using halves when the column order is zero and a matrix otherwise.
 ; @asm 0x35e164 intel
 	start_large _fft_inverse_long, _fft_inverse_by_halves, _fft_inverse_matrix
 	fill 5
@@ -1467,11 +1467,11 @@ current_order	textequ <[esp + 80]>
 	call _ippsMalloc_8u@4
 	test eax, eax
 	je no_memory
-	cmp edi, 8
+	cmp edi, 8                        ; Short transforms return the allocation without filling it.
 	jle done
 	mov edx, eax
 	mov edi, esi
-	and edi, 1
+	and edi, 1                        ; Start at the shortest pass of the same parity as the requested order.
 	add edi, 4
 	cmp edi, esi
 	jg done
@@ -1563,7 +1563,7 @@ loop_order:
 	; eax is k; the pairs for k, 2k and 3k go to the third, the second and the fourth quarter. The table of sines ends at a quarter of a circle,
 	; so the angle is looked up by its distance from a quarter, and beyond that from half or three quarters of a circle, in elements:
 	; [esp + 64] and [esp + 48] are a quarter and a half less 2k, [esp + 60], [esp + 56] and [esp + 52] a quarter, a half and three quarters less 3k
-loop_angle:
+loop_angle:                           ; Look up the angle, its double and its triple. The first stays in the first quadrant.
 	mov esi, quarter
 	sub esi, eax
 	imul esi, step
@@ -1587,7 +1587,7 @@ loop_angle:
 	movss [edx + 12], xmm0
 	jmp triple
 	fill 8
-double_second:
+double_second:                        ; The double angle has passed a quarter turn. Its cosine changes sign.
 	mov esi, [esp + 48]
 	sub edi, quarter
 	imul edi, step
@@ -1596,7 +1596,7 @@ double_second:
 	movss [edx + 8], xmm1
 	load_negated xmm0, ebp + esi
 	movss [edx + 12], xmm0
-triple:
+triple:                               ; The triple angle can reach a third quadrant, so test both boundaries.
 	lea edi, [eax + eax*2]
 	mov esi, quarter
 	cmp edi, esi
@@ -1634,7 +1634,7 @@ triple_third:
 	imul edi, step
 	mov esi, [ebp + edi]
 	mov [edx + 20], esi
-next_angle:
+next_angle:                           ; Advance all three angles together for the next element of the quarter.
 	add ecx, 24
 	add edx, 24
 	mov esi, [esp + 40]
@@ -1773,7 +1773,7 @@ loop_group:
 	mov [esp + 72], edi
 	jl loop_group
 	mov edx, [esp + 16]
-next_order:
+next_order:                           ; Place the next pass after this one. Its transform is four times as long.
 	mov eax, [esp + 84]
 	lea edx, [edx + eax*8]
 	mov ecx, current_order
@@ -1840,7 +1840,7 @@ _ippsFree@4	endp
 ; float *fft_make_real_factors(int order, const float *sine)
 ; Above order 3 they are in groups of 4 each, from k = 1 on. Returns 0 if there is no memory.
 ; Up to order 3 they are in pairs from k = 0 on, but nothing asks for these: ippsFFTInitAlloc_R_32f, the only caller, needs no factors there.
-; loop_three would not run even then, since it is for more than the 2 pairs that there are
+; loop_three needs at least four pairs. There are at most two for orders up to 3.
 ; @asm 0x35e764 intel
 	public _fft_make_real_factors
 _fft_make_real_factors	proc near
@@ -1862,7 +1862,7 @@ sine	textequ <[ebx + 12]>
 	neg edx
 	mov [esp + 4], ebp
 	mov ebp, sine
-loop_three:
+loop_three:                           ; Short orders skip this loop over triples of pairs. Longer orders go straight to in_groups.
 	movss xmm2, [esi + edx*4]
 	mulss xmm2, xmm1
 	movss [eax + edi*8], xmm2
@@ -1889,7 +1889,7 @@ loop_three:
 	cmp edi, ecx
 	jle loop_three
 	mov ebp, [esp + 4]
-rest:
+rest:                                 ; Short orders arrive from few and take one angle at a time.
 	movss xmm1, _g_fft_half
 	movss xmm0, _g_minus_half
 	mov edx, edi
@@ -1910,7 +1910,7 @@ loop_one:
 	jl loop_one
 done_1:
 	leave_frame 20
-in_groups:
+in_groups:                            ; Longer transforms read four first components followed by four second components.
 	xor edx, edx
 	test ebp, ebp
 	jle done_2
@@ -1923,7 +1923,7 @@ in_groups:
 	neg edi
 	mov ecx, sine
 	fill 1
-loop_group:
+loop_group:                           ; Read back from a quarter turn for the cosines and forward for the sines.
 	movss xmm2, [esi + edi - 4]
 	mulss xmm2, xmm1
 	movss [eax + edx*8], xmm2
@@ -1992,7 +1992,7 @@ sine	textequ <[ebx + 12]>
 	mov [esp + 4], ebp
 	mov ebp, sine
 	fill 11
-loop_three:
+loop_three:                           ; Only the paired layout has this loop, and it has too few angles to enter it.
 	mov edi, [ecx + edx*4]
 	mov [eax + esi*8], edi
 	load_negated xmm0, ebp + esi*4
@@ -2011,7 +2011,7 @@ loop_three:
 	cmp esi, edi
 	jle loop_three
 	mov ebp, [esp + 4]
-rest:
+rest:                                 ; Short orders arrive from few and store a cosine and a negated sine together.
 	mov edx, esi
 	neg edx
 	lea edx, [ecx + edx*4]
@@ -2028,7 +2028,7 @@ loop_one:
 	jl loop_one
 done_1:
 	leave_frame 20
-in_groups:
+in_groups:                            ; Longer transforms skip pairs and start one angle past zero.
 	xor edi, edi
 	test ebp, ebp
 	jle near ptr done_2
@@ -2039,7 +2039,7 @@ in_groups:
 	neg ecx
 	mov edx, sine
 	mov [esp + 4], ebp
-loop_group:
+loop_group:                           ; Store four cosines together, then their four negated sines.
 	mov ebp, [esi + ecx - 4]
 	mov [eax + edi*8], ebp
 	mov ebp, [esi + ecx - 8]

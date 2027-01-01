@@ -1,5 +1,5 @@
-// Online library: feedback about other users. Begin with feedback_send, which makes a task and sends the message; feedback_run
-// waits for the answer. What was sent already is remembered for each player. What the numbers of the kinds mean does not show here.
+// Online library: feedback about other users. feedback_send makes a task. What was sent already is remembered for each player.
+// feedback_run waits for the answer or ends at once for a known user and kind. What the numbers of the kinds mean does not show here.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"

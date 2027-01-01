@@ -121,20 +121,16 @@ __forceinline void copy_digits(int &c, char *&text, int &digits_seen, int &width
 	}
 }
 
-// Collects the text of a floating point number at `text`, which moves along. `width` counts the characters with the sign. As in the original
-// at most k_float_length are taken after the sign: with a minus sign in front there is no room left for the 0 at the end. `c` is the first
+// Collects the text of a floating point number at `text`, which moves along. The field width includes the sign. After the sign
+// the width is capped at k_float_length. An exponent's minus sign is copied before the width test. `c` is the first
 // character, and then the one after the number. `digits_seen` counts the digits.
 __forceinline void collect_float(int &c, char *&text, int &digits_seen, int width_given, int &width, int &position, FILE *stream)
 {
 	// sign, digits, point, digits
 	if (c == '-')
-	{
 		*text++ = '-';
-		goto after_sign_f;
-	}
-	if (c == '+')
+	if (c == '-' || c == '+')
 	{
-after_sign_f:
 		width--;
 		c = NEXT();
 	}
@@ -361,9 +357,9 @@ __forceinline void copy_text(void *&target, void *&start, int &c, int type, char
 }
 
 // Interprets a format string and reads values from a stream that the caller has locked. Returns how many values were stored, without
-// those of %n. Returns EOF if the input ended before any conversion found something, be it only to drop it (%*d); %n always finds
-// something. As in the original the length of the text of a floating point number is not fully tested here (%e, %f and %g). Spaces
-// in the format do not notice the end of the input: if there is nothing else, 0 comes back.
+// those of %n. Returns EOF if the input ended before any conversion found something, even if only to drop it (%*d). With a
+// width of 0 the conversion fails. Otherwise %n needs no input. Spaces in the format do not notice the end of the input.
+// If there is nothing else, 0 comes back.
 //
 // One round of the loop handles white space, a conversion, or a plain character, which must be in the input too. The steps of a conversion:
 //   read_modifiers   takes what is between % and the letter: width, size and *
@@ -388,7 +384,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	unsigned long number;
 	unsigned __int64 number_64;
 	unsigned char previous;
-	int digits_seen;                   // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
+	int digits_seen;               // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
 	int width_given, width, is_64;
 	char inverted;                 // -1: [^...], all characters but these
 	char negative;
@@ -401,6 +397,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	const unsigned char *listed;   // the next character between [ and ]
 	char *text;
 
+	// Match the format in order. A mismatch ends the scan and leaves earlier assignments in place.
 	while (*format)
 	{
 		if (IS_CLASS(*format, _SPACE))         // stands for any white space, also none
@@ -419,10 +416,11 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 			wide = to_wide = done = suppressed = negative = inverted = 0;
 			size = 1;
 			is_64 = 0;
+			// Read the field width and size before taking a destination. A suppressed field needs none.
 			read_modifiers(format, type, width_given, width, size, wide, suppressed, is_64, number_64, done);
 			if (!suppressed)
 			{
-				this_argument = arguments;
+				va_copy(this_argument, arguments);
 				target = va_arg(arguments, void *);
 			}
 			done = 0;
@@ -434,6 +432,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 					wide--;
 			}
 			type = *format | 0x20;             // a small letter; '[' becomes '{'
+			// Look ahead one character except for %n. Only %c and a set take leading spaces as data.
 			if (type != 'n')
 			{
 				if (type != 'c' && type != '{')
@@ -487,7 +486,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 						goto finish;
 					if (type == '{')
 						format = listed;
-read_text:
+read_text:          // Characters, strings and sets share the same test for an empty match.
 					// `target` and `start` differ as soon as something was found
 					start = target;
 					copy_text(target, start, c, type, set, inverted, suppressed, to_wide, width_given, width, position, stream);
@@ -521,7 +520,7 @@ read_text:
 				case 'u':
 				case 'd':
 					read_sign(c, negative, done, width_given, width, position, stream);
-read_number:
+read_number:        // All integer conversions arrive here after the sign and any prefix.
 					if (is_64)
 					{
 						read_digits(number_64, c, type, done, digits_seen, width_given, width, position, stream);
@@ -541,7 +540,7 @@ read_number:
 					if (!suppressed)
 					{
 						assigned++;
-store_number:
+store_number:       // %n joins the integers here without counting as an assignment.
 						store_value(target, size, is_64, number, number_64);
 					}
 					break;
@@ -611,7 +610,7 @@ store_number:
 		if (c == EOF && (*format != '%' || format[1] != 'n'))      // at the end of the input only %n can follow
 			break;
 	}
-finish:
+finish:             // Free the set even when a mismatch ends the scan early.
 	if (set_allocated == 1)
 		free(set);
 	if (c == EOF)

@@ -1,10 +1,11 @@
 // Sets in which states an actor, a character that the game controls, may take 78 of its behaviors. Each function copies a mask of
-// states from a global, g_actor_behavior_..._mask, into the record of the behavior. The compiler has filled in the masks.
+// states from a global, g_actor_behavior_..._mask, into the record of the behavior.
 // Begin with s_actor_behavior_header and the first function: the others do the same for other behaviors.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 //
 // Bits 0 to 9 of a mask stand for the levels of alertness 0 to 9, bit 10 for an actor on foot, bit 11 for a driver, bit 12 for a
-// passenger. An actor may take the behavior if the bit of its level and the bit of its way of moving are both set. Three masks serve two
-// behaviors each: peek and cover, the two groups after a fight, and the triggers for a player's vehicle and for the vehicle that was left.
+// passenger. The mask must include both the actor's level and its way of moving. Three masks serve two behaviors each,
+// peek and cover, the two groups after a fight, and the triggers for a player's vehicle and for the vehicle that was left.
 //
 // Words used here:
 //   trigger          a test that suggests a behavior, or asks at once for a single act such as a grenade throw
@@ -291,8 +292,7 @@ void set_actor_behavior_postcombat_mask()
 	g_actor_behavior_postcombat.mask = g_actor_behavior_postcombat_mask;
 }
 
-// Sets the states for the second group after a fight: an actor visits the body of an ally, gathers with others or holds its position. The
-// mask is that of the first group.
+// Uses the postcombat mask for visiting a fallen ally, gathering with others or holding position.
 // @retail 0x377b70
 void set_actor_behavior_postcombat_allies_mask()
 {
@@ -474,8 +474,7 @@ void set_actor_behavior_player_vehicle_mask()
 	g_actor_behavior_player_vehicle.mask = g_actor_behavior_vehicle_entry_trigger_mask;
 }
 
-// Sets the states for the trigger that sends an actor back into the vehicle that it left when it overturned. The mask is that of the
-// trigger above.
+// Uses the player vehicle entry mask for returning to a vehicle after it overturns.
 // @retail 0x377d10
 void set_actor_behavior_vehicle_reentry_mask()
 {

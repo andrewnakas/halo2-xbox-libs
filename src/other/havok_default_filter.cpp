@@ -52,7 +52,7 @@ struct c_referenced
 	virtual ~c_referenced() = 0;
 	word size;                      // 0x4: bytes, for release_block. The highest bit says that the object has a name
 	word references;                // 0x6: the object goes with the last one
-	void *operator new(unsigned int bytes)
+	void *operator new(size_t bytes)
 	{
 		c_referenced *object = (c_referenced *)g_havok_allocator->allocate_block(bytes, k_filter_memory_class);
 		object->size = (word)bytes;

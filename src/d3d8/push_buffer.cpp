@@ -17,7 +17,7 @@ extern struct s_stopped_channel { dword put, get; } g_stopped_channel;
 
 // Makes the word that a fence leaves in `mark`: the place in the push buffer in bits 7 to 31, five bits of the number in bits 2 to 6, two bits
 // of the round.
-#define FENCE_MARK(push, time, wraps) (((dword)(push) << 3 | (time) & 0x1f) << 2 | (wraps) & 3)
+#define FENCE_MARK(push, time, wraps) ((SHORT_ADDRESS(push) << 3 | (time) & 0x1f) << 2 | (wraps) & 3)
 #define k_mark_time 0x7c
 #define k_mark_wraps 3
 #define MARK_PLACE(mark) ((mark) >> 5 & 0x7fffffc)      // the way back: the place, without the highest bits of its address
@@ -26,7 +26,7 @@ extern struct s_stopped_channel { dword put, get; } g_stopped_channel;
 #define RECENT_INDEX(time) (((time) >> 1) & k_recent_fences - 1)
 
 // d3d_wait_for_fence, in bytes that the chip still has to read
-#define k_sleep_distance 0x2400     // from here on the thread sleeps
+#define k_sleep_distance 0x2400     // minimum distance for considering sleep
 #define k_too_close 0x2000          // the chip may have read what would be changed
 
 #define k_least_rest 0x4000         // bytes: if a new segment would leave no more than this at the end of the push buffer, it gets all that is left
@@ -40,7 +40,7 @@ struct s_private_data             // what the title has attached to a resource
 {
 	s_private_data *next;
 	s_resource *owner;
-	byte unknown_8[0x14];  // nothing here looks at it
+	byte unused_8[0x14];
 	dword flags;
 	struct s_unknown *object;
 };
@@ -72,7 +72,7 @@ HRESULT __stdcall d3d_create_push_buffer(s_device *device)
 	device->push_end = device->push_start + (g_push_buffer_size >> 2);
 	device->put = device->push_start;
 	device->limit = device->push_start + (g_segment_size >> 2) - (k_push_room + 1);
-	device->time = 5;      // the chip has reached the fence before it. An odd number, so that by steps of 2 it never becomes 0
+	device->time = 5;      // the next fence. It starts odd and advances by 2, so it never reaches 0
 	*device->gpu_time = 3;
 	// how many segments there can be, rounded up to a power of two, for segment_mask
 	dword count = (g_push_buffer_size - 1) / g_segment_size;
@@ -101,8 +101,8 @@ dword __stdcall d3d_set_fence(dword flags)
 	push[1] = FENCE_MARK(push, time, device->wraps);
 	push[2] = METHOD(1, NV097_BACK_END_WRITE_SEMAPHORE_RELEASE);
 	push[3] = time;
-	push[4] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);      // these two only keep room, d3d_wait_for_fence writes others over them:
-	push[5] = 0;                                           // the color for clearing, which each clear sets again
+	push[4] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);      // d3d_wait_for_fence may replace these clear color commands
+	push[5] = 0;                                           // each clear supplies its own color
 	push[6] = METHOD(1, NV097_SET_COLOR_CLEAR_VALUE);
 	push[7] = 0;
 	device->put = push + k_fence_dwords;
@@ -116,7 +116,7 @@ dword __stdcall d3d_set_fence(dword flags)
 		device->segments[segment].time = time;
 		device->segments[segment].push = push;
 	}
-	device->field_3c = 0;
+	device->unused_3c = 0;
 	device->time += 2;
 	if (!(flags & k_fence_no_kick))
 		d3d_kick(device);
@@ -129,8 +129,8 @@ dword __stdcall d3d_set_fence(dword flags)
 __forceinline dword unwrap(s_device *device, push_dword *push)
 {
 	if (push <= device->put)
-		push = (push_dword *)((dword)push + device->wrap_size);
-	return (dword)push;
+		push = (push_dword *)((byte *)push + device->wrap_size);
+	return LOWER_HALF(push);
 }
 
 // Returns how many bytes were written from one place in the push buffer to another; negative if `to` is the older one.
@@ -212,7 +212,7 @@ s_fence *__stdcall d3d_find_fence(dword time)
 // @retail 0x3fa880
 push_dword *__stdcall d3d_read_position(s_device *device)
 {
-	push_dword *get = (push_dword *)(device->channel->get | k_cached_address);
+	push_dword *get = FROM_SHORT_ADDRESS(push_dword, device->channel->get | k_cached_address);
 	if (get >= device->push_start && get < device->push_end)
 	{
 		device->cached_wraps = device->wraps - (device->put < get);
@@ -222,7 +222,7 @@ push_dword *__stdcall d3d_read_position(s_device *device)
 	dword mark = device->registers->mark;
 	dword behind = (device->wraps - mark) & k_mark_wraps;      // rounds
 	dword cached = device->wraps - device->cached_wraps;
-	get = (dword *)(MARK_PLACE(mark) | k_cached_address);
+	get = FROM_SHORT_ADDRESS(dword, MARK_PLACE(mark) | k_cached_address);
 	if (cached < behind || cached == behind && device->cached_get > get)
 		return device->cached_get;
 	device->cached_get = get;
@@ -249,7 +249,7 @@ push_dword *__stdcall d3d_read_position_for_wait(s_device *device, dword wait)
 		while (((current << 2 ^ mark) & k_mark_time) != 0);
 	}
 	dword read = device->channel->get;
-	push_dword *get = (push_dword *)(read | k_cached_address);
+	push_dword *get = FROM_SHORT_ADDRESS(push_dword, read | k_cached_address);
 	if (!(get >= device->push_start && get < device->push_end))
 	{
 		dword time = *device->gpu_time + 2;
@@ -263,9 +263,9 @@ push_dword *__stdcall d3d_read_position_for_wait(s_device *device, dword wait)
 	return get;
 }
 
-// Waits until the chip has reached a fence. If there is much left, the fence is changed into one that sets an event, and the thread sleeps; else
-// it looks again and again. The title's callback is called before either, so twice if the chip comes too near to sleep after the first call; then
-// k_wait_spins is set. A fence whose place has been used again counts as reached.
+// Waits until the chip has reached a fence. A fence whose place has been used again counts as reached. If the chip is far enough
+// away, the thread tries to sleep until the chip signals an event. Otherwise it polls. The optional callback runs before the sleep attempt
+// and gets k_wait_spins before polling. The distance is checked again after the callback and after writing the commands.
 // @retail 0x3fa970
 void __stdcall d3d_wait_for_fence(dword time, dword flags)
 {
@@ -343,8 +343,8 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 	if (device->flags & k_device_recording)
 	{
 		// the recording is longer than its memory: begin again. `recorded` counts on, so that the title can see how much it needs
-		device->recorded += (dword)device->put - device->recording->data;
-		device->put = (dword *)device->recording->data;
+		device->recorded += SHORT_ADDRESS(device->put) - device->recording->data;
+		device->put = FROM_SHORT_ADDRESS(dword, device->recording->data);
 		return device->put;
 	}
 	push_dword *put = device->put;
@@ -356,8 +356,8 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 		if ((dword *)((byte *)put + wanted) > device->push_end)
 		{
 			device->wraps++;
-			device->wrap_size = (dword)device->put - (dword)device->push_start;
-			*device->put = JUMP(device->push_start);
+			device->wrap_size = (byte *)device->put - (byte *)device->push_start;
+			*device->put = JUMP(SHORT_ADDRESS(device->push_start));
 			if (get > device->put)
 				get = device->push_start + 1;
 			put = device->push_start;
@@ -401,7 +401,7 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 // Returns how far the push buffer is written. While commands are recorded, that is the place at which it was left for the recording.
 __forceinline dword written_end(s_device *device)
 {
-	return (dword)(device->flags & k_device_recording ? device->outside_put : device->put);
+	return SHORT_ADDRESS(device->flags & k_device_recording ? device->outside_put : device->put);
 }
 
 // Lets the chip read as far as `put`.
@@ -429,7 +429,7 @@ void __stdcall d3d_kick(s_device *device)
 	}
 	else
 	{
-		put = (dword)device->put & k_physical_bits;
+		put = SHORT_ADDRESS(device->put) & k_physical_bits;
 		device->channel = CONTAINING_RECORD(&g_stopped_channel.put, s_channel, put);      // only `put` and `get` have memory
 		device->channel->put = put;
 		device->channel->get = put;
@@ -438,7 +438,7 @@ void __stdcall d3d_kick(s_device *device)
 	}
 }
 
-// Tells the chip how far it may read, and waits until it is idle.
+// Tells the chip how far it may read and waits until it is idle. Skips both steps if the device has stopped.
 // @retail 0x3face0
 void __stdcall d3d_kick_and_wait(s_device *device)
 {
@@ -581,8 +581,8 @@ __forceinline void copy_pairs(push_dword *push, const word *indices, dword pairs
 	}
 }
 
-// Copies the pairs of indices of a large command behind its header, 64 bytes at a time and past the processor's cache. The header at `push` and the
-// first 15 pairs make the first block; the number of pairs must fill the last one, and there must be two blocks at least.
+// Copies pairs of indices in 64-byte blocks. The header and the first 15 pairs make one block. The first pair uses an ordinary store.
+// The rest use non-temporal stores. The pairs must fill the last block and there must be at least two blocks.
 __forceinline void copy_blocks(push_dword *push, const word *indices, dword pairs)
 {
 	__asm
@@ -643,10 +643,10 @@ again:
 	}
 }
 
-// Draws vertices by a list of indices, which are copied into the push buffer, two in each dword. If there are enough, they are copied in blocks of 64
-// bytes past the processor's cache: first a small command, until the push buffer is aligned to 32 bytes, then large ones, whose first block begins
-// with the command's header. The first large one takes the whole blocks of what the full ones would leave over, if that is
-// k_fewest_for_blocks indices or more. The rest goes in an ordinary copy, an odd last index alone.
+// Draws vertices by a list of indices, which are copied into the push buffer, two in each dword. For a long list a short command aligns the
+// next header to 32 bytes if needed. Large commands fill 64-byte blocks, including the header, as in copy_blocks. The first large one takes
+// the whole blocks of what the full ones would leave over, if that is k_fewest_for_blocks indices or more. The rest goes in an ordinary
+// copy, an odd last index alone.
 // @retail 0x3fafa0
 void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word *indices)
 {
@@ -656,10 +656,10 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 	push_dword *start = reserve_push(2 + 7 + k_largest_command);      // the beginning, the small command, a large one
 	push_1(start, METHOD(1, NV097_SET_BEGIN_END), type);
 	push_dword *push = start + 2;
-	dword unaligned = (dword)-(int)push >> 2 & 7;      // dwords up to a multiple of 32 bytes
+	dword unaligned = (32 - ADDRESS_BITS(push, 31)) / 4 & 7;      // dwords up to the next multiple of 32 bytes, 0 if it is at one
 	if (count >= unaligned * 2 + k_fewest_for_blocks)
 	{
-		// the small command
+		// Use a short command to align the next header to 32 bytes.
 		if (unaligned != 0)
 		{
 			unaligned--;      // the header takes one of them, a pair of indices each of the others
@@ -669,7 +669,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 			indices += unaligned * 2;
 			count -= unaligned * 2;
 		}
-		// the large ones; how much the first takes, see first_large_command
+		// Each large command fills whole 64-byte blocks, including its header.
 		dword pairs = first_large_command(count);       // of indices in the next command, a dword each
 		do
 		{
@@ -685,7 +685,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 		while (count >= k_indices_in_command);
 		__asm emms
 	}
-	// the rest
+	// Three indices come straight here. The first two share a dword and the third gets its own command.
 	dword pairs = count >> 1;
 	*push = REPEATED_METHOD(pairs, NV097_ARRAY_ELEMENT16);
 	copy_pairs(push, indices, pairs);
@@ -753,7 +753,7 @@ void __stdcall d3d_destroy_resource(s_resource *resource)
 		goto header;
 	block = resource->data | k_cached_address;
 release:
-	free_memory((void *)block, _memory_texture);      // whatever it is: only headers are given back in another way
+	free_memory(FROM_SHORT_ADDRESS(void, block), _memory_texture);      // whatever it is: only headers are given back in another way
 header:
 	XMemFree(resource, k_header_memory_freed);
 }
@@ -917,7 +917,7 @@ void __stdcall d3d_bind_objects()
 	push += 10;
 	push_1(push, METHOD_ON(k_subchannel_memory_copy, 1, NV039_SET_CONTEXT_DMA_NOTIFIES), _object_copy_notifier);
 	push_1(push + 2, METHOD_ON(k_subchannel_blit, 1, NV09F_SET_OPERATION), NV09F_SET_OPERATION_SRCCOPY);
-	memset(device->field_194c, 0, sizeof(device->field_194c));
+	memset(device->unused_194c, 0, sizeof(device->unused_194c));
 	memset(device->copy_state, 0, sizeof(device->copy_state));
 	device->copy_state[0] = 0;
 	device->copy_state[1] = NV09F_SET_OPERATION_SRCCOPY;

@@ -1,5 +1,6 @@
+README.md: | The C runtime, compiler helpers and C++ exceptions.
 heap.cpp: 3202bb 321379 322dc3 322dea 322e16 322e28 3241e9 3243b8 324c91 328283 | Memory from the process heap: new and delete, malloc, calloc, realloc, free. Begin with malloc. The heap itself is in src/xapilib/heap_blocks.cpp.
-exception_objects.cpp: 32031e 322ca3 322d01 322d61 322f78 322e43 322e88 322ed7 322eed 322f16 | C++ exceptions as objects: std::bad_alloc, the class `exception`, type_info, throwing, and arrays of objects whose constructors or destructors throw. Begin with _CxxThrowException, at the end. What happens after it is in frame_handler.cpp. As in the original an exception object that found no memory for its text cannot be copied: its copy constructor then reads from address 0.
+exception_objects.cpp: 32031e 322ca3 322d01 322d61 322f78 322e43 322e88 322ed7 322eed 322f16 3202df 3202ea 320306 379bfa | C++ exceptions as objects: std::bad_alloc, the class `exception`, type_info, throwing, and arrays of objects whose constructors or destructors throw. Begin with _CxxThrowException, at the end. What happens after it is in frame_handler.cpp. As in the original an exception object that found no memory for its text cannot be copied: its copy constructor then reads from address 0.
 frame_handler.cpp: 326bc0 326c32 326c50 326d1e 326d63 326d82 326f29 3270a5 32710c 3271ca 3273a9 | C++ exceptions: finds the catch block for an exception, makes the object that it declares, unwinds the frames in between and runs it. Begin with __InternalCxxFrameHandler, at the end, which the handler of every function calls, then find_catch. The words are explained in crt_eh.h.
 frame_jumps.cpp: 32200a 32203a 322041 322093 3220c9 322104 3221cb 32227d 3222f7 32231f 322340 32238c 3274c0 | C++ exceptions: the functions that change registers and handler frames, to enter a catch block and go on after it, to unwind, and to call a translator; the search for the try blocks around a state (_GetRangeOfTrysToCheck); and the thread's list of the exceptions that are being handled (_CreateFrameInfo). Begin with __CxxFrameHandler, the exception handler of every function with C++ states. The words are explained in crt_eh.h.
 exception_ends.cpp: 32744b 327487 328110 328156 328168 3291fc 329217 329232 | C++ exceptions that no handler can take: the end of the program (terminate), damaged tables, and the filter for unhandled exceptions. Begin with terminate. At the end are the tests of addresses that frame_handler.cpp makes.
@@ -36,19 +37,18 @@ math_x87.cpp: 373b74 322b0c | Functions for the floating point unit, written by 
 audio_flags.cpp: 3739fa | XGetAudioFlags: the sound settings of the console. It belongs to the functions of src/xapilib/settings.cpp, but lies among those of the C library.
 mul_div.cpp: 373a40 | MulDiv, a function of Windows, written by hand. For each combination of signs there is a piece of code that works with positive numbers: it multiplies, adds half of c, divides, and sets the sign.
 row_product.cpp: 347840 | The sum of the products of two rows of numbers, for the speech codec of src/xvoice. It is here because the table of functions (config/functions.csv) counts it among those of the C++ library, as __Stof, another function that has the same code.
-# The rest is assembly, which the tool does not read; nor does it see the functions in .cpp files that are marked @asm.
-# memcpy.asm: 320890
-# strchr.asm: 3219e0
-# strstr.asm: 3217c0
-# compare_ascii.asm: 3238e0 323950
-# unwind_notice.asm: 320cd1 320cda
-# math_entries.asm: 372d14 372d1e 372d25 372d2c 372d36 372d3d 372ff8 373b60 373b6a
-# math_dispatch.asm: 327d64 327dcb 327e57 327e61 327e68 327e6f 327e76 327ea1 327ecb 327f0a 327f27
-# math_finite.asm: 3732d0 373365 37336a 373378 3733a9 3733bb 3733cc 37340a 373447 37348f 3735dd 373610 37364c 3736b4 3736c6 3736e0 3736f0 37374c 37377b 37378d 37379a 3737dd 373811
-# math_pow.asm: 372d44 372d48 372d63 372f31
-# math_acos.asm: 322bd8 322bec
-# math_asin.asm: 373014 373028
-# math_exits.asm: 327f30 327f84 327f99 327fb0 327fc9 32800c 328022 32802f 328059
+memcpy.asm: 320890 | Copies bytes, including between overlapping ranges.
+strchr.asm: 3219e0 | Finds the first occurrence of a byte in a string.
+strstr.asm: 3217c0 | Finds a string inside another string.
+compare_ascii.asm: 3238e0 323950 | Compares strings, ignoring the case of ASCII letters.
+unwind_notice.asm: 320cd1 320cda | Records the destination of a jump for the debugger.
+math_entries.asm: 372d14 372d1e 372d25 372d2c 372d36 372d3d 372ff8 373b60 373b6a | Entry points for sinh, cosh, tanh, exp and fmod.
+math_dispatch.asm: 327d64 327dcb 327e57 327e61 327e68 327e6f 327e76 327ea1 327ecb 327f0a 327f27 | Chooses the calculation for each class of floating point argument.
+math_finite.asm: 3732d0 373365 37336a 373378 3733a9 3733bb 3733cc 37340a 373447 37348f 3735dd 373610 37364c 3736b4 3736c6 3736e0 3736f0 37374c 37377b 37378d 37379a 3737dd 373811 | Calculations for finite arguments and special cases of the math functions.
+math_pow.asm: 372d44 372d48 372d63 372f31 | Raises a number to a power.
+math_acos.asm: 322bd8 322bec | Computes the inverse cosine in radians.
+math_asin.asm: 373014 373028 | Computes the inverse sine in radians.
+math_exits.asm: 327f30 327f84 327f99 327fb0 327fc9 32800c 328022 32802f 328059 | Loads arguments and handles results and errors for acos, asin and pow.
 # heap.cpp: operator new must not see the body of _Nomemory (exception_objects.cpp), or the compiler knows that it does not come back.
 # characters.cpp: tolower and toupper must not see _isctype and iswctype, which stand in character_classes.cpp.
 # frame_jumps.cpp: the order of its parts is that of the settings `#pragma optimize("g", off)`.

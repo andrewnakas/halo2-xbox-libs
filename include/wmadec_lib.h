@@ -10,22 +10,23 @@
 // by a modified discrete cosine transform (MDCT). The values of the spectrum are divided by weights and rounded to whole numbers,
 // so that the ear hears as little as possible of the error. The decoder goes the other way: it reads the whole numbers,
 // multiplies them by the weights and by the gain of the block, transforms them back, and adds neighboring blocks where they
-// overlap. block_decode in decoder.c has these steps in order, up to the transform; output.c and output_fast.c add the overlaps.
+// overlap. decoder.c uses block_decode_directly for band exponents without noise and block_decode otherwise. Both include
+// the transform. output.c and output_fast.c add the overlaps.
 //
 // Words that all comments use:
 //   a header       what is in front of the content of a file, packet, payload, superframe or block and describes it
 //   a packet       the unit of the file. It carries payloads of one or more streams
 //   a payload      a piece of one stream; for audio it holds one or more superframes. A compressed payload, as ASF calls it, holds
 //                  several sub-payloads, each with a byte for its size in front
-//   a superframe   what the decoder gets at once: as many bytes as the WAVE format calls a block. In many streams it has a header
-//                  and several frames, and its last frame can go on in the next superframe. In the others it is one frame
+//   a superframe   as many bytes as the WAVE format calls a block. The decoder takes up to 128 bytes at a time. In many streams it has
+//                  a header and several frames, and its last frame can go on in the next superframe. In the others it is one frame
 //   a frame        a fixed number of samples of each channel: 512, 1,024 or 2,048, rarely more
 //   a block        the part of a frame that is transformed at once: the whole frame, a half, a quarter ...
 //   a line         one value of a block's spectrum, which stands for one frequency. A block has as many lines as samples
 //   a band         a group of neighboring lines
 //   a weight       the factor for the values of a line or of a band
 //   an exponent    the weight of a band as a whole number, in steps of 1.25 dB: 10 ^ (exponent / 16)
-//   a filter       the other source of weights, for low bit rates: ten numbers describe a filter, and the weight of each line follows
+//   a filter       the source of weights without band exponents: ten numbers describe a filter, and the weight of each line follows
 //                  from the filter's gain at the line's frequency
 //   noise          random values in place of those that were left out to save bits. From noise_line on a noise band has nothing but noise
 //   a code tree    a table of codes with different numbers of bits, few for frequent values (Huffman codes)
@@ -116,8 +117,8 @@ typedef struct s_stream_info
 	dword channels;              // 0x8
 	dword duration;              // 0xc: ms
 	dword packet_size;           // 0x10: bytes
-	dword first_packet;          // 0x14: its position
-	dword last_packet;           // 0x18: its position
+	dword first_packet;          // 0x14: first byte after the data object header
+	dword last_packet;           // 0x18: start of the last packet, equal to first_packet even for an empty list
 	dword is_protected;          // 0x1c
 	dword extra_size;            // 0x20: bytes in s_stream::extra
 	dword bit_rate;              // 0x24: bits per second
@@ -174,19 +175,19 @@ enum e_field { _field_none, _field_byte, _field_word, _field_dword };
 // parse_offset they are only noted. Nothing reads the two times and `sequence` either.
 typedef struct s_packet_header   // 0x48 bytes
 {
-	dword has_opaque_data;       // 0xdc: the packet holds something else than payloads
+	dword has_opaque_data;       // 0xdc: with has_correction, skip this packet
 	dword parse_offset;          // 0xe0: how far the packet has been read
 	dword has_correction;        // 0xe4: data for error correction comes first
-	byte correction_size;        // 0xe8: bytes of it
-	byte packet_length_type;     // 0xe9: e_field, as are the other types
+	byte correction_size;        // 0xe8: bytes of it, must be 2 when correction data is read
+	byte packet_length_type;     // 0xe9: e_field as for the other types. Only _field_none and _field_word are accepted here
 	word pad_ea;
 	dword flags_offset;          // 0xec
-	byte padding_type;           // 0xf0
-	byte sequence_type;          // 0xf1
+	byte padding_type;           // 0xf0: absent, one byte or two
+	byte sequence_type;          // 0xf1: any e_field, including _field_none
 	word pad_f2;
 	dword has_many_payloads;     // 0xf4: a number of payloads follows, else there is one, without a field for its length
 	byte offset_size;            // 0xf8: bytes of the field for s_payload_header::object_offset
-	byte offset_type;            // 0xf9
+	byte offset_type;            // 0xf9: one, two or four bytes
 	word pad_fa;
 	dword length_offset;         // 0xfc
 	dword packet_length;         // 0x100: bytes; 0 = packet_size of the stream
@@ -197,10 +198,10 @@ typedef struct s_packet_header   // 0x48 bytes
 	                             //        packet does not have the field
 	dword send_time;             // 0x114: ms
 	word send_duration;          // 0x118: ms
-	byte payload_length_type;    // 0x11a
+	byte payload_length_type;    // 0x11a: _field_byte or _field_word for multiple payloads, _field_none for one
 	byte payload_length_size;    // 0x11b: bytes of the field for the length of a payload
 	dword payload_flags_offset;  // 0x11c
-	dword payload_count;         // 0x120
+	dword payload_count;         // 0x120: 1 to 63
 } s_packet_header;
 CHECK_SIZE(s_packet_header, 0x48);
 
@@ -211,14 +212,14 @@ CHECK_SIZE(s_packet_header, 0x48);
 // An object is what ASF calls the piece of a stream that is played at one time.
 typedef struct s_payload_header  // 0x24 bytes
 {
-	word payload_offset;         // 0x124: where the payload begins in the packet
+	word payload_offset;         // 0x124: byte offset of the header from the start of the packet
 	word payload_total_size;     // 0x126: bytes of its header and data. While the header is read: of the header alone
 	byte payload_stream;         // 0x128: the lowest two bits of the stream's number
 	byte object_number;          // 0x129: nothing reads it
 	word pad_12a;
-	dword object_offset;         // 0x12c: where the data belongs in its object, bytes
+	dword object_offset;         // 0x12c: byte offset in the object. For compressed payloads the field supplies object_time and this becomes 0
 	dword object_size;           // 0x130: bytes; nothing reads it
-	dword object_time;           // 0x134: when the object is played, ms; it counts the preroll
+	dword object_time;           // 0x134: presentation time in ms including preroll, or k_asf_unknown_time
 	byte replicated_size;        // 0x138: bytes about the object that each of its payloads repeats, or k_compressed_payload
 	byte pad_139;
 	word payload_size;           // 0x13a: bytes of the data
@@ -226,7 +227,7 @@ typedef struct s_payload_header  // 0x24 bytes
 	                             //        the size sub_payload_total, without that byte
 	word sub_payload_total;      // 0x13e: bytes of all of them
 	byte sub_payload_state;      // 0x140: e_sub
-	byte is_compressed;          // 0x141: the payload holds sub-payloads; with 0 or 2 to 7 bytes in replicated_size it keeps the old value
+	byte is_compressed;          // 0x141: 1 for sub-payloads. The header can leave it unchanged. asf_next_payload sets it from replicated_size
 	byte sub_payload_size;       // 0x142: bytes of the current one
 	byte pad_143;
 	word sub_payload_left;       // 0x144: bytes of it after the current superframe
@@ -256,18 +257,18 @@ enum e_waits_for { _waits_for_nothing, _waits_for_block, _waits_for_superframe }
 struct s_stream                  // 0x160 bytes: the parser. Positions are in bytes from the beginning of the file
 {
 	dword packet;                // 0x0: position of the current packet; while the header is read: of what comes next in it
-	dword next_packet;           // 0x4: position
-	dword first_packet;          // 0x8: position
+	dword next_packet;           // 0x4: where the next packet read will start, including retries
+	dword first_packet;          // 0x8: first packet offset. asf_read_header adds the data object header size to reach it
 	dword packet_size;           // 0xc: bytes
-	dword spread_size;           // 0x10: from the error correction data, in bytes of samples; nothing uses it
+	dword spread_size;           // 0x10: spread in decoded bytes. One format uses part of an address in the calculation. The result goes unused
 	dword packet_count;          // 0x14
 	dword duration;              // 0x18: ms: the time that sending the file takes (asf_read_file_properties)
 	dword preroll;               // 0x1c: ms by which all times in the packets are too large
 	dword data_start;            // 0x20: the same as first_packet
-	dword last_packet;           // 0x24: position
+	dword last_packet;           // 0x24: start of the last packet, or data_start if packet_count is 0
 	word version;                // 0x28: of the codec, 1 or 2
 	word pad_2a;
-	dword sample_rate;           // 0x2c
+	dword sample_rate;           // 0x2c: samples per second per channel
 	dword byte_rate;             // 0x30: bytes per second
 	dword superframe_size;       // 0x34: bytes
 	word channels;               // 0x38
@@ -286,10 +287,10 @@ struct s_stream                  // 0x160 bytes: the parser. Positions are in by
 	word rating_size;            // 0xa4
 	word pad_a6;
 	s_attribute_list *attributes;   // 0xa8
-	byte unknown_ac[0xb4 - 0xac];   // nothing uses it
+	byte unused_ac[0xb4 - 0xac];
 	dword extra_size;            // 0xb4: bytes
 	byte *extra;                 // 0xb8: the contents of an object of unknown purpose (asf_read_extra)
-	word stream_number;          // 0xbc: of the audio stream that is played
+	word stream_number;          // 0xbc: of the audio stream that is played. The header keeps seven bits, payloads only two
 	word pad_be;
 	void *header_reader;         // 0xc0: both are the same c_audio_file or c_memory_reader (asf_read)
 	void *packet_reader;         // 0xc4
@@ -301,7 +302,7 @@ struct s_stream                  // 0x160 bytes: the parser. Positions are in by
 
 	s_packet_header header;      // 0xdc
 	s_payload_header payload;    // 0x124
-	dword payload_index;         // 0x148: in the packet
+	dword payload_index;         // 0x148: zero-based number of the payload being read
 	word data_offset;            // 0x14c: of the payload's data in the packet
 	word pad_14e;
 	dword is_protected;          // 0x150
@@ -371,7 +372,7 @@ struct s_bit_reader              // 0x138 bytes
 	dword bits;                  // 0x20: the lowest bits_left bits are not read yet
 	dword bits_left;             // 0x24
 	long number;                 // 0x28: of the superframe, 0 to 15
-	dword has_headers;           // 0x2c: k_option_superframe_headers
+	dword has_headers;           // 0x2c: 1 if k_option_superframe_headers is set, else 0
 	dword is_first;              // 0x30: the next superframe may have any number
 	byte buffer[0x100];          // 0x34: the piece of data that `read` has brought last
 	long (__stdcall *get_bits)(s_bit_reader *bits, dword count, dword *value);   // 0x134: bits_peek, or without headers bits_peek_some
@@ -383,9 +384,9 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	long count;                  // 0x0: blocks that are known so far
 	long sizes[16];              // 0x4: samples
 	long starts[16];             // 0x44: samples from the beginning of the frame
-	long field_84;               // -1 from the set-up on, as is the next one; nothing reads them
-	long field_88;
-	dword unknown_8c;            // nothing uses it
+	long unused_84;              // decoder.c sets both words to -1 before copying the frame
+	long unused_88;
+	dword unused_8c;
 	long has_own_weights[16];    // 0x90: 1 = the block brings exponents or a filter of its own, 0 = it keeps the last ones
 } s_blocks;
 CHECK_SIZE(s_blocks, 0xd0);
@@ -398,7 +399,7 @@ CHECK_SIZE(s_oscillator, 0x14);
 
 typedef struct s_noise            // the random numbers of get_noise
 {
-	long last;                   // what the last one was made of
+	long last;                   // previous scaled value, subtracted from the new one
 	long seed;
 } s_noise;
 CHECK_SIZE(s_noise, 0x8);
@@ -428,7 +429,7 @@ struct s_channel                 // 0x70 bytes
 	long largest_exponent;       // 0x34
 	short position;              // 0x38: of the next sample to hand out, from 0 to twice the block's size; or k_block_done
 	word pad_3a;
-	float *output_next;          // 0x3c: where that sample is taken from in `output`
+	float *output_next;          // 0x3c: next sample when reading forward, one past it when reading backward
 	short *overlap;              // 0x40: the lower 16 bits of the block before, where it fades out; the channels alternate
 	short *overlap_signs;        // 0x44: the signs of these, a bit for each, 16 in a word, the first one highest
 	short *overlap_next;         // 0x48: the place in `overlap` for the next sample
@@ -510,7 +511,7 @@ struct s_codec                   // 0x430 bytes
 	long run;                    // 0x1c: zeros in front of the value just read
 	short level;                 // 0x20: the value just read, without its sign; channel_read_values_to gives it the sign
 	word pad_22;
-	dword is_negative;           // 0x24: its sign: -1 or 0
+	dword is_negative;           // 0x24: all bits set for a negative value, 0 for positive
 	long last_index;             // 0x28: of the last value of the channel (channel_read_spectrum)
 	long band_end;               // 0x2c: last line of the current band (channel_read_spectrum)
 	dword has_noise;             // 0x30: noise takes the place of values that were left out
@@ -520,17 +521,17 @@ struct s_codec                   // 0x430 bytes
 	dword level_mask;            // 0x40: as many ones; nothing reads it
 	dword version;               // 0x44: 1 or 2
 	dword status;                // 0x48: k_codec_
-	dword field_4c;              // 1 after a loss, and if the first block was not silent; nothing reads it
+	dword single_block_drop;     // 0x4c: set for a nonsilent first block or a lost superframe. Nothing reads it.
 	dword drops_next_block;      // 0x50: after a loss: as many samples as the next block has are not heard (block_finish)
 	long sample_rate;            // 0x54: samples per second
 	word channel_count;          // 0x58: 1 or 2
 	word pad_5a;
 	long sample_size;            // 0x5c: k_bytes_per_sample
 	long block_samples;          // 0x60: the same as block_size
-	dword has_superframe_headers; // 0x64: k_option_superframe_headers
-	dword has_block_sizes;       // 0x68: k_option_block_sizes: the blocks have several sizes
-	dword has_weights_by_block;  // 0x6c: k_option_weights_by_block
-	long block_index;            // 0x70: in the frame
+	dword has_superframe_headers; // 0x64: 1 if k_option_superframe_headers is set, else 0
+	dword has_block_sizes;       // 0x68: 1 if the stream has headers and k_option_block_sizes is set, else 0
+	dword has_weights_by_block;  // 0x6c: k_option_weights_by_block or 0. The decoder keeps the mask here
+	long block_index;            // 0x70: zero-based index in this_frame
 	short value_position;        // 0x74: where the next value goes; in channel_read_spectrum the line of the value just read
 	word pad_76;
 	dword reads_three_sizes;     // 0x78: the superframe begins: the sizes of the block before and of the block itself come too
@@ -542,14 +543,14 @@ struct s_codec                   // 0x430 bytes
 	long size_count;             // 0x90: how many block sizes there are
 	long size_index;             // 0x94: 0 = the block is the whole frame, 1 = half of it ...
 	long double_block;           // 0x98: twice the block
-	long block_size;             // 0x9c: before the first block that of a frame
+	long block_size;             // 0x9c: lines in the block, half the sample count before overlap. Starts at frame_samples
 	long half_block;             // 0xa0
 	s_blocks last_frame;         // 0xa4
 	s_blocks this_frame;         // 0x174
 	s_blocks next_frame;         // 0x244: only its first block is known
 	long frame_bits;             // 0x314: the logarithm of frame_samples to the base 2
 	long double_frame;           // 0x318: twice the frame
-	long frame_samples;          // 0x31c
+	long frame_samples;          // 0x31c: samples per channel
 	long half_frame;             // 0x320
 	long first_line;             // 0x324: the lines from first_line to before last_line have values
 	long last_line;              // 0x328
@@ -560,20 +561,20 @@ struct s_codec                   // 0x430 bytes
 	dword tree_index;            // 0x33c: k_tree_
 	float noise_level;           // 0x340: k_noise_share or k_noise_share_filters; channel_make_spectrum takes it only below first_line
 	dword gain;                  // 0x344: of the block, dB
-	float field_348;             // set to 0.5; nothing reads it
+	float unused_348;            // set to 0.5
 	float scale;                 // 0x34c: factor of the transform in version 1; version 2 takes 2 / block_samples
 	long band_count;             // 0x350: bands of the block
-	long *band_edges;            // 0x354: the lines where they begin, and where the last one ends
+	long *band_edges;            // 0x354: first line of each band, followed by the line just past the last band
 	s_oscillator rising;         // 0x358: the window at the beginning of the block
 	s_oscillator falling;        // 0x36c: that at its end; nothing uses it, falling_window takes its place
-	long previous_size;          // 0x380: of the block before, of this one and of the one after it
+	long previous_size;          // 0x380: sizes of the previous, current and next blocks in samples per channel
 	long size;                   // 0x384
 	long next_size;              // 0x388
 	long rise_begin;             // 0x38c: positions in the block (0 to twice its size) between which it fades in ...
 	long rise_end;               // 0x390
 	long fall_begin;             // 0x394: ... and out
 	long fall_end;               // 0x398
-	void *field_39c;             // memory that is freed at the end, but nothing allocates it
+	void *unused_allocation;     // 0x39c: codec_create sets it to null. Only codec_free checks and frees it.
 	s_channel *channels;         // 0x3a0
 	float *spectra;              // 0x3a4: the memory for the spectra of all channels
 	long *all_exponents;         // 0x3a8
@@ -584,24 +585,24 @@ struct s_codec                   // 0x430 bytes
 	float noise_frequency;       // 0x3bc: Hz, where the noise begins
 	long noise_band;             // 0x3c0: the first band that can be a noise band
 	long noise_line;             // 0x3c4: where the noise begins in this block
-	long field_3c8;              // 1, or 3 for streams of 11,025 and 16,000 samples a second with many bits (codec_set_up_noise); nothing reads it
+	long unused_noise_setting;   // starts at 1. NOISE_AT_16000 sets 3 above 0.5 bits per sample, NOISE_AT_11025 at 0.9 or more.
 	long *noise_bands;           // 0x3cc: noise_band for each block size
 	byte *all_noise_flags;       // 0x3d0
 	float *all_band_levels;      // 0x3d4
 	long *all_band_gains;        // 0x3d8
 	dword *all_unused_band_values; // 0x3dc
-	dword field_3e0;             // set to 0, as are 0x3f0 and 0x404; nothing reads them
+	dword unused_3e0;            // set to 0
 	float *all_weights;          // 0x3e4
 	dword frame_count;           // 0x3e8: frames begun so far; nothing reads it
 	// Turns the values of a channel into its spectrum: channel_make_spectrum or codec_dequantize_low_rate. 0 = block_decode_directly
 	// does without it.
 	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, float *weights);   // 0x3ec
-	dword field_3f0;             // 0, see field_3e0
+	dword unused_3f0;            // set to 0
 	long (__stdcall *read_pair)(s_decoder *decoder, s_channel *channel, dword *bits_counted);   // 0x3f4: channel_read_pair
 	long (__stdcall *write_samples)(s_codec *codec, short *to, short *count, dword unused);    // 0x3f8: one of the three in output*.c
 	long (__stdcall *transform)(s_codec *codec, float *values, float scale, long *out);    // 0x3fc: inverse_transform
 	void (__stdcall *fourier_transform)(float *values, long bits);   // 0x400: with SSE or without
-	dword field_404;             // 0, see field_3e0
+	dword unused_404;            // set to 0
 	s_noise noise;               // 0x408
 	const float *windows[k_window_count];   // 0x410: tables for overlaps of 2048, 1024 ... 64 samples
 	const float *rising_window;  // 0x428: the next value of the window at the beginning of the block
@@ -665,8 +666,8 @@ struct s_decoder                 // 0x1a0 bytes
 	long is_at_end;              // 0x28: data_callback had no data the last time
 	dword is_frame_done;         // 0x2c: the block is the last one of its frame
 	s_bit_reader bits;           // 0x30
-	dword field_168, field_16c, field_170, field_174, field_178, field_17c, field_180;     // cleared; nothing else uses them
-	dword field_184, field_188, field_18c, field_190, field_194;   // the same
+	dword unused_168, unused_16c, unused_170, unused_174, unused_178, unused_17c, unused_180;  // cleared with the next five
+	dword unused_184, unused_188, unused_18c, unused_190, unused_194;
 	// Many functions have a parameter `bits_counted`: they add the number of bits that they read, but not for all parts. Nothing uses it.
 	long (__stdcall *decode_block)(s_decoder *decoder, dword *bits_counted);   // 0x198: block_decode or block_decode_directly
 	long (__stdcall *read_values)(s_decoder *decoder, s_channel *channels, dword *bits_counted);   // 0x19c: channel_read_values for one

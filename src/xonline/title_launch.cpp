@@ -1,6 +1,6 @@
 // Online library: starting another executable. online_launch_image is the place to begin: it leaves a page with paths and data in memory for the
-// executable that comes next and restarts the console. XLaunchNewImageA (src/xapilib/launch.cpp) calls it for all titles that use this library,
-// also for the dashboard. The other two start the update of a title: title_update_start is what the title calls (XOnlineTitleUpdate), and
+// executable that comes next and restarts the console. XLaunchNewImageA (src/xapilib/launch.cpp) calls it if it is the first nonzero launch
+// hook, also for the dashboard. The other two start the update of a title. The title calls title_update_start (XOnlineTitleUpdate), and
 // online_launch_title_update chooses between the two places of the update. None of them returns if all goes well.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -44,8 +44,8 @@ extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Parti
 // if that is the reason; if it is not there, the ordinary one starts. As in the original an error in saving the logon is not noticed: the place
 // for it is then all 0. `data` are left in memory for the executable, and `type` (LDT_..) says what they are; for the dashboard it does not
 // count. Returns only after an error, a number of Win32: ERROR_INVALID_PARAMETER for any other path, or for one on t: or y: that is too long. One
-// on d: is cut off instead. As in the original the place of drive D is noted for the executable even if there was no memory for `data`, and
-// that write then goes to the address 0.
+// on d: is cut off instead. The library tries to save the drive D mapping for a launch from the update folder or drive Y,
+// and for a launch from drive D with data, even if it could not allocate the launch page.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
@@ -127,6 +127,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	}
 	else
 	{
+		// Expand an update or dashboard path before writing it to the launch page.
 		if ((path[0] == 'T' || path[0] == 't') && path[1] == ':' && path[2] == '\\' && path[3] == '$'
 			&& (path[4] == 'U' || path[4] == 'u') && path[5] == '\\')
 		{
@@ -150,6 +151,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
+	// Flush the online files only after the next program's launch data is in place.
 	if (NT_SUCCESS(status))
 	{
 		if (g_online_client != 0)
@@ -158,7 +160,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		HalReturnToFirmware(HalQuickRebootRoutine);
 	}
 	return RtlNtStatusToDosError(status);
-invalid:
+invalid:            // An unknown drive or a path that did not fit prevents the restart.
 	return ERROR_INVALID_PARAMETER;
 }
 
@@ -199,7 +201,7 @@ HRESULT c_client::title_update_start(dword number)
 	page.parameter_1 = 0;
 	page.parameter_2 = 0;
 	page.title_id = title_id;
-	page.field_14 = 0;
+	page.reserved_14 = 0;
 	page.version = title_version;
 	online_launch_title_update(&page);
 	return 0;

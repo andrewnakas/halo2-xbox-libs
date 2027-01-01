@@ -42,7 +42,7 @@ c_hardware_stream::c_hardware_stream(c_processor *processor, c_stream_settings *
 	set_flags(&flags, k_state_stream);
 }
 
-// Ends the timers, gives back all packets and frees the processor voices.
+// Cancels timers, flushes the stream and frees its processor voices. Packet returns follow the rules of flush.
 // @retail 0x37fe5a
 c_hardware_stream::~c_hardware_stream()
 {
@@ -54,8 +54,8 @@ c_hardware_stream::~c_hardware_stream()
 	FREE(packets);
 }
 
-// Sets the format, makes the room for packets, and takes processor voices. With k_voice_takes_late only add_packet takes these. Fails
-// if there is no memory, or if too few processor voices are free.
+// Sets the format and makes room for packets. With k_voice_takes_late the first add_packet takes processor voices. Otherwise
+// open takes them. Fails if there is no memory or too few processor voices are free.
 // @retail 0x37f478
 HRESULT c_hardware_stream::open()
 {
@@ -75,7 +75,7 @@ HRESULT c_hardware_stream::open()
 	return result;
 }
 
-// Puts a packet of the title into the list of those that wait and fills the parts, which also starts the stream; while the title
+// Queues a packet and tries to fill the parts. The first filled part starts the stream. While the title
 // holds the stream back (_pause_before_start) the packet only waits. The caller must have seen k_stream_takes_packets, because this
 // function does not check whether there is room. Fails if too few processor voices are free; the stream then does not take the
 // packet, but the packet's status is E_PENDING anyway.
@@ -210,7 +210,7 @@ dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 		if (!samples)
 			break;
 		dword step = settings->format.bits * 2 / 8;     // bytes of two samples, one for each of the two channels
-		// each processor voice has pieces of its own, which begin at the samples of its two channels
+		// each processor voice starts at its own channel or pair of channels
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
@@ -312,7 +312,7 @@ void c_hardware_stream::return_packet(s_stream_packet *packet, dword status)
 	if (packet->completion_status != E_PENDING)
 		status = packet->completion_status;
 	MmLockUnlockBufferPages(packet->packet.data, packet->packet.size, k_unlock_pages);
-	sound_packet_finish(&packet->packet, packet->packet.size, (packet_function)settings->callback, (void *)settings->callback_context, status);
+	sound_packet_finish(&packet->packet, packet->packet.size, settings->callback, settings->callback_context, status);
 }
 
 // Handles the event _stream_return_packets: gives the finished packets back to the title. The event comes again as long as the
@@ -351,9 +351,9 @@ void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, pac
 		NtSetEvent(packet->context, 0);
 }
 
-// Looks at what was played and goes on with the next packets. When the processor has ended the stream it gives all packets back;
-// when all packets were played it stops if they were to be the last or the release has ended, else it pauses until new ones come. Always
-// returns 1.
+// Looks at what was played and goes on with the next packets. When the processor reports the end, flush handles packet returns.
+// When the last part drains, the stream stops if these were the last packets or the release ended. Otherwise it waits for more.
+// Always returns 1.
 // @retail 0x37fdd2
 dword c_hardware_stream::poll()
 {
@@ -402,8 +402,8 @@ HRESULT c_hardware_stream::end_after_packets()
 
 // Stops the stream and gives its packets back. Those that wait or are in a part get the status E_ABORT; those that were played
 // before keep theirs. At a raised interrupt level two steps are left to events: giving back the packets and, with
-// k_voice_takes_late, the processor voices. As in the original the event for the voices then comes first and cancels the one for the
-// packets (free_resources), so that the title gets them only after the stream has played again. With `keep_release_flags` the title
+// k_voice_takes_late, the processor voices. The event that frees the voices comes first. If it runs, it cancels the event for the
+// packets (free_resources). An intervening add_packet can cancel the first event. With `keep_release_flags` the title
 // can still see that the release has ended, until the processor voices are given back; else that is cleared. Nothing else happens to a
 // stream without processor voices.
 // @retail 0x37fbfe
@@ -522,7 +522,7 @@ HRESULT c_hardware_stream::pause(dword mode)
 	return E_FAIL;
 }
 
-// Gets what the stream does at the moment, as k_stream_ bits. Always returns 0.
+// Reports packet space, release and playback flags, counting a stream still stopping as playing.
 // @retail 0x37f591
 HRESULT c_hardware_stream::get_status(dword *status)
 {
@@ -571,8 +571,8 @@ void c_hardware_stream::free_resources()
 	return_voices();
 }
 
-// Gives all packets back and changes to another format, that of the settings. If the new format needs another number of processor
-// voices the old ones are given back first. Fails if too few are free.
+// Flushes the stream if it has processor voices, then takes the format from the settings. Packet returns can wait for an event.
+// If the new format needs another number of voices the old ones are given back first. Fails if too few are free.
 // @retail 0x37feb7
 HRESULT c_hardware_stream::set_format()
 {
@@ -629,14 +629,14 @@ long c_hardware_stream::start_timer(dword index, qword time, dword value)
 	return processor->start_timer(timer);
 }
 
-// Ends one of the stream's timers or events.
+// Cancels a pending stream timer or event by index and does nothing if it is no longer queued.
 // @retail 0x37f90b
 void c_hardware_stream::stop_timer(dword index)
 {
 	processor->cancel_timer(&timers[index]);
 }
 
-// Does what one of the stream's timers or events stands for. `value` holds the flags or the mode that it was started with.
+// Handles scheduled pauses, stops, packet returns and voice cleanup using the saved flags or pause mode.
 // @retail 0x380102
 void c_hardware_stream::handle(dword index, dword value)
 {

@@ -88,9 +88,8 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 
 // Transforms 1 << log_count real samples into the lower half of their spectrum: pairs of a real and an imaginary part, from frequency 0 to
 // half the sample rate. That is two floats more than there are samples, so `data` must have room for them. Returns k_wmav_bad_argument for
-// more than 1024 samples or a single one. As in the original two other counts pass, though they do not work: for 2 samples the frequency in
-// the middle comes out wrong, and a log_count of 16 to 31, which is cut to 16 bits, counts as 0 samples and leads to a division by 0. All
-// callers have 7.
+// more than 1024 samples or a single one after conversion to a 16-bit count. Use log_count from 2 through 10.
+// For two samples the middle step overwrites floats 1 and 2. All callers use log_count 7.
 // @retail 0x33ddd6
 HRESULT fourier_transform_real(float *data, word log_count)
 {
@@ -181,7 +180,7 @@ HRESULT fourier_inverse_half_spectrum(float *data, word log_count, word inverse)
 	return k_wmav_ok;
 }
 
-// Turns the lower half of a spectrum back into 128 samples, as fourier_inverse_half_spectrum.
+// Reconstructs 128 real samples in place from 65 complex frequency bins, returning k_wmav_bad_argument for other sizes.
 // @retail 0x33e0d8
 HRESULT fourier_inverse_real(float *data, word log_count)
 {

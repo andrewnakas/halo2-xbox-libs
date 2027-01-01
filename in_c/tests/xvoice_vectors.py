@@ -56,7 +56,7 @@ def copies(o, c):
             fill(value, size, ctypes.addressof(ours) + 96, count)
             same(address, 'fill_elements', o.read(dest, 256), bytes(ours), f'{count} elements')
 
-    # copies of vectors
+
     copy_16sc = c.function('ippsCopy_16sc', c_int, c_void_p, c_void_p, c_int)
     for case, count in enumerate([-1, 0, 1, 2, 63, 2047, 2048, 4095, 4096, 5119, 5120, 5121, 6000, 9001]):
         for at in (0, 4, 8, 12):
@@ -208,7 +208,7 @@ def searches(o, c):
                 same(address, 'find_extreme_double', struct.pack('<d', theirs), struct.pack('<d', ours), what)
             same(address, 'find_extreme_double', o.read(index, 4), bytes(mine), what)
 
-        # The search in blocks: the addresses count. Quiet NaNs only, since with a signaling one the original may search without end.
+        # Match alignment for the block search and keep any NaNs quiet.
         if kind == 'edge':
             values = (3.4028235e38, -1.0, math.inf, -math.inf, -3.4028235e38, *(math.nan,) * r.randrange(2))
             data = struct.pack(f'<{count}f', *(r.choice(values) for _ in range(count)))
@@ -250,8 +250,8 @@ def searches(o, c):
 
 
 def sums_of_floats(o, c):
-    """The vectors lie at the same places for both, since the order of the additions depends on that. `large`: products that are too large together, or
-    not, by the order."""
+    """Match the alignment of the vectors because it can change the order of addition. With `large`, the order can decide
+    whether a sum overflows."""
     r = generator('sums')
     functions = ((0x365ee0, 'sum_products_float', 1, 1), (0x366020, 'sum_products_complex', 2, 2), (0x366120, 'sum_products_real_complex', 1, 2))
     for address, name, a_parts, b_parts in functions:
@@ -310,7 +310,7 @@ def sums_of_shorts(o, c):
             f(a, b, count, ours, scale)
             same(address, name, o.read(result, size), bytes(ours)[:size], f'{count} near the ends, scale {scale}')
 
-    # `lowest` has pairs of products that are too large together. Which elements are a pair depends on the address of the first vector.
+    # With `lowest`, a pair of products can overflow. Only sum_products_short pairs elements by the alignment of the first vector.
     exact = ((0x366590, 'sum_products_short', 1, 1), (0x366680, 'sum_products_real_complex_short', 1, 2),
              (0x366780, 'sum_products_complex_short', 2, 2))
     for address, name, a_parts, b_parts in exact:

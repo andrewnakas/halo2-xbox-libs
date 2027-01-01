@@ -8,7 +8,7 @@
 #define k_check_runs      0
 #define k_check_over      1
 
-#define k_task_head_size  0x168   // bytes of an s_text_check in front of data
+#define k_task_head_size  offsetof(s_text_check, data)   // bytes of an s_text_check in front of data
 #define k_request_head    8       // bytes of an s_text_check_request in front of the texts
 
 #pragma pack(push, 4)

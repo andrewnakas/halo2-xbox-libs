@@ -1,7 +1,7 @@
 // The streams of the title. They play packets of samples, one after the other. Begin with c_stream::open and
-// c_stream::add_packet. Each method takes the library's lock, but for a caller at a raised interrupt level (see c_library_lock),
-// and leaves the work to c_voice or to the hardware side; `open` is called with the lock held. After the console has begun to
-// shut down they return E_FAIL.
+// c_stream::add_packet. The caller of `open` checks for shutdown and takes the library's lock. The other methods do both
+// themselves. Shutdown gives E_FAIL. At a raised interrupt level c_library_lock skips the lock.
+// Most methods leave the work to c_voice or to the hardware side.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -19,7 +19,7 @@ c_stream::~c_stream()
 	RELEASE(stream_settings);
 }
 
-// Makes the settings and the hardware side from a description. The caller has the lock. Fails if there is no memory, or if too
+// Makes the settings and the hardware side from a description. The caller handles locking. Fails if there is no memory, or if too
 // few processor voices are free. What was made so far then stays until the stream is given back.
 // @retail 0x37d097
 HRESULT __stdcall c_stream::open(const s_stream_description *description)
@@ -75,7 +75,7 @@ HRESULT __stdcall c_stream::get_info(s_media_info *info)
 	return 0;
 }
 
-// Gets what the stream does at the moment, as k_stream_ bits.
+// Reports whether the stream accepts packets, plays, pauses, lacks samples or has finished its release.
 // @retail 0x37acd4
 HRESULT __stdcall c_stream::get_status(dword *status)
 {
@@ -115,8 +115,8 @@ HRESULT __stdcall c_stream::end_after_packets()
 }
 
 // Stops the stream at once and gives its packets back, those that were not played yet with the status E_ABORT. For a caller at a
-// raised interrupt level DirectSoundDoWork gives them back; with k_voice_takes_late that happens only when the stream has played again,
-// see c_hardware_stream::flush.
+// raised interrupt level an event defers packet returns to DirectSoundDoWork. With k_voice_takes_late cleanup can cancel this
+// event and delay the returns until another playback. See c_hardware_stream::flush.
 // @retail 0x37ac89
 HRESULT __stdcall c_stream::flush()
 {
@@ -179,7 +179,7 @@ HRESULT __stdcall c_stream::set_volume(long volume)
 	return c_voice::set_volume(volume);
 }
 
-// Sets one of the two oscillators.
+// Sets the stream's voice oscillator. Returns E_FAIL after shutdown.
 // @retail 0x37b3c2
 HRESULT __stdcall c_stream::set_oscillator(const s_oscillator *oscillator)
 {
@@ -189,7 +189,7 @@ HRESULT __stdcall c_stream::set_oscillator(const s_oscillator *oscillator)
 	return c_voice::set_oscillator(oscillator);
 }
 
-// Sets one of the two envelopes.
+// Sets the stream's voice envelope. Returns E_FAIL after shutdown.
 // @retail 0x37b414
 HRESULT __stdcall c_stream::set_envelope(const s_envelope *envelope)
 {

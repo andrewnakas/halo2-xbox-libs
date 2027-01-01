@@ -102,7 +102,8 @@ void harmonics_synthesize(s_harmonic_phases *state, int keep_phase, float *outpu
 	float spacing = (float)k_spectrum_circle / pitch;
 	float limit, edge, step, factor, phase, offset;
 	int count = (int)(pitch * 0.5f);
-	int regenerated, parts, total, voiced, voiced_total, i;
+	int regenerated;                 // so many harmonics, from the first on, also get a phase of their own from `work`
+	int parts, total, voiced, voiced_total, i;
 
 	if (round_to_int(count * spacing) >= k_spectrum_size)
 		count--;

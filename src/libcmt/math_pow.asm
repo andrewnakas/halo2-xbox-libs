@@ -32,7 +32,7 @@ _pow	proc near
 	align 4
 _pow	endp
 
-; Does the work of pow for calls from compiled code: x is in st(1) and y in st, and the result comes back in st.
+; Returns st(1) raised to st. For finite operands a negative base requires an integer exponent.
 ; @asm 0x372d48
 	public __CIpow
 __CIpow	proc near

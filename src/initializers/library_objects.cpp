@@ -1,6 +1,7 @@
 // Registers the destructor of one object of the heap library (src/other), an area source. The other objects of the libraries are defined
 // where they are used, and the compiler makes their functions there: the lock and the guard of the page table that heaps share in
 // src/other/heap_front_end.cpp, the exception of operator new in src/libcmt/exception_objects.cpp.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "other_lib.h"

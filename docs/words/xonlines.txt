@@ -1,5 +1,5 @@
 # src/xonlines: the state of the network cable, and writing signature files
-36c47d XNetGetEthernetLinkStatus | Returns the state of the network cable in XNET_ETHERNET_LINK_ flags (speed and duplex), or 0 if there is no connection. It is the state that the kernel has read last. If there is neither the network library nor another driver to set up the part of the Ethernet chip that serves the cable (the PHY), this function does it first; it does not check whether that succeeds.
+36c47d XNetGetEthernetLinkStatus | Returns the last link speed and duplex flags the kernel read, or 0 if the link is down.
 36c4c5 signature_file_clean_table | Empties a table, which keeps its array of pointers. `clean` is called for each entry and returns whether the entry is to be freed; if `clean` is 0, all are.
 36c50a signature_file_clean_file | Frees the parts of a file and their table: the `clean` for the table of files. Always returns 1, so the file itself is freed as well.
 36c528 signature_file_clean_signature | Takes one reference off the count of a signature: the `clean` for the two tables of signatures. Returns 1 if it was the last one, so a signature that is in both tables is freed with the second.

@@ -80,7 +80,7 @@ struct s_output_packet            // 0x18 bytes
 };
 CHECK_SIZE(s_output_packet, 0x18);
 
-struct s_wave_format
+struct s_wave_format              // the public wave format (WAVEFORMATEX)
 {
 	word tag;                     // WAVE_FORMAT_PCM
 	word channels;
@@ -114,17 +114,17 @@ struct c_memory_reader
 {
 	void *vtable;
 	dword type;                   // 0x4: not k_reader_is_audio_file
-	byte unknown_08[0x34 - 8];
+	byte unused_08[0x34 - 8];     // read skips the five unused ranges
 	byte *buffer;                 // 0x34: a ring
 	dword position;               // 0x38: in the stream, where was read last
-	byte unknown_3c[0x40 - 0x3c];
+	byte unused_3c[0x40 - 0x3c];
 	dword flags;                  // 0x40: k_stream_size_known; other bits are not known
-	byte unknown_44[0x4c - 0x44];
+	byte unused_44[0x4c - 0x44];
 	dword stream_begin;           // this and stream_end: only their difference is used, the size of the stream; what they count from does not show
 	dword buffer_size;            // 0x50: bytes of the ring
-	byte unknown_54[0x5c - 0x54];
+	byte unused_54[0x5c - 0x54];
 	dword stream_end;
-	byte unknown_60[0x88 - 0x60];
+	byte unused_60[0x88 - 0x60];
 	dword has_no_spare;           // 0x88: 0 = the first k_spare_bytes of the ring are once more after its end
 
 	dword read(dword position, dword size, byte **out);
@@ -148,7 +148,7 @@ struct c_audio_file               // 0xcc bytes
 	s_stream_info info;           // 0xc
 	s_stream *stream;             // 0x34
 	byte *buffer;                 // 0x38: a part of the file
-	void *field_3c;               // memory that is freed at the end, but nothing allocates it
+	void *unused_allocation;      // 0x3c: null at construction. The destructor frees it if set.
 	dword buffer_position;        // 0x40: where the buffer begins in the file
 	dword wanted_position;        // 0x44: where the parser read last; stays 0 with a callback
 	read_callback callback;       // 0x48: null = there is a file
@@ -159,23 +159,23 @@ struct c_audio_file               // 0xcc bytes
 	void *stop_event;             // 0x5c: the thread is to end
 	void *file;                   // 0x60: INVALID_HANDLE_VALUE with a callback
 	s_overlapped overlapped;      // 0x64
-	dword field_78;               // set to 0; nothing reads it
+	dword unused_78;              // set to 0
 	RTL_CRITICAL_SECTION lock;    // 0x7c
 	void *thread;                 // 0x98: works on the queue; nothing here makes it
 	long references;              // 0x9c
 	long total_queued;            // 0xa0: all packets that were ever queued; nothing reads it
 	dword buffer_size;            // 0xa4: bytes; 0 with a callback
-	dword field_a8;               // set to 0; nothing reads it
+	dword unused_a8;              // set to 0
 	LIST_ENTRY free_packets;      // 0xac: records that are not in use
 	LIST_ENTRY queued_packets;    // 0xb4
 	dword keep_file;              // 0xbc: the file is not closed at the end
-	dword needs_block;            // 0xc0: all samples of the last block have been taken, so the next one must be decoded
+	dword needs_block;            // 0xc0: request a block on the next pass, also after a short read
 	dword is_asynchronous;        // 0xc4: add_packet only queues, and a thread decodes
 	dword yield_period;           // 0xc8: audio_file_decode lets other threads run in front of every yield_period-th try to decode a block
 
 	c_audio_file();
 	~c_audio_file();
-	void *operator new(unsigned int size) { return XMemAlloc(size, k_object_memory); }
+	void *operator new(size_t size) throw() { return XMemAlloc(size, k_object_memory); }      // null if there is no memory: throw() says so
 	void operator delete(void *memory) { XMemFree(memory, k_object_memory_freed); }
 
 	virtual long __stdcall add_reference();
@@ -291,9 +291,9 @@ HRESULT __stdcall c_audio_file::restart()
 // Fills the caller's buffer with samples, block by block. The number of bytes and the result go where the packet says, and its event is
 // signaled; the function itself always returns 0. At the end of the stream there are fewer bytes, and the result is still 0. After an
 // error the result is E_FAIL, and the bytes before it count. As in the original the event is signaled before the result is written, so
-// that a thread which waits for the event can still find the old result; the game asks neither for the event nor for the result. If
-// asf_decode_block returns 0 but brings no samples, because data is not there yet, the loop tries again at once: other threads only get a
-// chance in front of every yield_period-th try. If it returns k_asf_wait, for a packet that is not there, that is an error like others.
+// that a thread which waits for the event can still find the old result. The game asks neither
+// for the event nor for the result. If a block gives no samples, the loop tries again. It calls
+// SwitchToThread before every yield_period-th attempt. A return of k_asf_wait counts as an error.
 // @retail 0x387503
 HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_output_packet *packet)
 {
@@ -461,7 +461,7 @@ HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
 	return E_FAIL;
 }
 
-// Does nothing. What the number would be for is not known.
+// Ignores the 32-bit argument and leaves playback and queued packets unchanged.
 // @retail 0x3877fc
 void __stdcall c_audio_file::ignore_number(dword)
 {
@@ -478,7 +478,7 @@ HRESULT __stdcall c_audio_file::get_size(dword *size)
 	return result;
 }
 
-// Does nothing.
+
 // @retail 0x387845
 void __stdcall c_audio_file::do_nothing()
 {
@@ -514,8 +514,8 @@ c_audio_file::~c_audio_file()
 		asf_close(&stream);
 	if (buffer)
 		XMemFree(buffer, k_buffer_memory);
-	if (field_3c)
-		XMemFree(field_3c, k_other_memory);
+	if (unused_allocation)
+		XMemFree(unused_allocation, k_other_memory);
 	if (file != INVALID_HANDLE_VALUE && !keep_file)
 		CloseHandle(file);
 	if (stop_event)
@@ -692,8 +692,8 @@ c_audio_file::c_audio_file()
 {
 	file = INVALID_HANDLE_VALUE;
 	buffer = 0;
-	field_a8 = 0;
-	field_3c = 0;
+	unused_a8 = 0;
+	unused_allocation = 0;
 	is_asynchronous = 0;
 	keep_file = 0;
 	references = 0;
@@ -704,7 +704,7 @@ c_audio_file::c_audio_file()
 	callback_context = 0;
 	thread = 0;
 	stop_event = 0;
-	field_78 = 0;
+	unused_78 = 0;
 	is_discontinuous = 0;
 	pause_event = 0;
 	paused_event = 0;

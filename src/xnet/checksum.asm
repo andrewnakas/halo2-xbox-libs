@@ -23,7 +23,7 @@ _TEXT	segment para public 'CODE'
 	public _checksum_exits_3dfe80
 	public _checksum_add_3dfe90@12
 
-; Exits that a short conditional jump of the function below cannot reach.
+; Routes short checksum branches to the remaining word, final carry or 16-bit sum.
 _checksum_exits_3dfe80	proc near
 to_rest::
 	jmp near ptr rest

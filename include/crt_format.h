@@ -1,11 +1,15 @@
 // The C library: what the interpreters of format strings share: _output and _woutput (printf), _input (scanf).
 //
-// A conversion is a piece of a format string from % to a letter, the type: %-08.3lf. Between the two are for printf, in this order,
+// A conversion usually goes from % to a type letter, as in %-08.3lf. Between the two are for printf, in this order,
 // flags, the width, the precision after a point, and the size of the argument; for scanf a * if the value is not wanted, the width, and
-// the size of the argument, and in place of the letter there can be a set of characters in [].
+// the size of the argument, and in place of the letter there can be a set of characters in []. %% stands for %.
 #pragma once
 #include "crt_lib.h"
 #include "layout_checks.h"
+
+#ifndef va_copy                   // stdarg.h of the old compiler does not have it
+#define va_copy(to, from) ((to) = (from))
+#endif
 
 enum                              // flags of a conversion
 {
@@ -37,9 +41,9 @@ enum
 	k_pointer_digits = 8            // of %p
 };
 
-struct s_counted_string { short length; short capacity; char *text; };      // what the argument of %Z points to; both numbers are in bytes
+struct s_counted_string { short length; short capacity; char *text; };      // %Z points here. Both sizes are in bytes. Printing ignores capacity
 CHECK_SIZE(s_counted_string, 0x8);
-struct s_double_bits { unsigned long low, high; };                          // a double as two whole numbers
+struct s_double_bits { unsigned long low, high; };                          // low holds fraction bits. The exponent and sign are in high
 CHECK_SIZE(s_double_bits, 0x8);
 
 // The conversions of floating point numbers, through which printf and scanf reach them. install_float_conversions sets these pointers; before

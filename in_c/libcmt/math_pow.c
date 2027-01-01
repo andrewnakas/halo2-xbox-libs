@@ -4,7 +4,7 @@
 #include <math.h>
 #include "math_parts.h"
 
-// Tells whether a number is a whole one, and whether it is odd or even.
+// Classifies a finite exponent. An integer is even exactly when halving it leaves another integer.
 // Stands for pow_integer_kind (0x372f31).
 int integer_kind_of(double x)
 {
@@ -37,8 +37,8 @@ static double power_with_infinity(double x, double y)
 	return x < 0.0 && integer_kind_of(y) == _integer_kind_odd ? -magnitude : magnitude;
 }
 
-// Returns 0 to the power of y, or -0 to it. 0 to the power of 0 is 1; to a negative power it is infinite, which is an error like a division by
-// zero. An odd whole power keeps the sign of the 0.
+// Raises signed zero to a finite power. A zero exponent gives 1. A negative exponent reports division by zero
+// and defaults to infinity. Odd integer exponents preserve the sign of the base.
 static double power_of_zero(double x, double y)
 {
 	int is_negative = signbit(x) && integer_kind_of(y) == _integer_kind_odd;
@@ -54,8 +54,7 @@ static double power_of_zero(double x, double y)
 	return is_negative ? -0.0 : 0.0;
 }
 
-// Returns y * log2(x) for an x above 0. The original has an instruction of the coprocessor for that, which rounds once. To come near to it the
-// exponent of x is taken off first: y times that is exact, and only the logarithm of what is left is rounded.
+// Computes y * log2(x) for positive x. Split off the binary exponent to approximate the single rounding of the x87 instruction.
 static long double times_logarithm(double x, double y)
 {
 	int exponent;
@@ -70,10 +69,9 @@ static long double times_logarithm(double x, double y)
 	return (long double)y * exponent + y * log2l(fraction);
 }
 
-// Returns x to the power of y: 2^(y * log2(x)). For x below 0, y has to be a whole number, else it is a domain error; the result is that of -x,
-// negative if y is odd. If x or y is infinite, power_with_infinity says what comes out; there any power of a number below 0 will do. As in the
-// original a quiet NaN is reported as a domain error and a signaling one as _error_kind_not_a_number; all other functions here do it the other way
-// round. If both are NaNs, one quiet one is enough for the domain error.
+// Raises x to the power y. For finite inputs, a negative base requires an integer exponent. Odd exponents keep the minus sign.
+// See power_with_infinity for infinite inputs. As in the original, any quiet NaN gives a domain error.
+// If the only NaNs are signaling, report _error_kind_not_a_number. Other functions here reverse these error codes for a single NaN.
 // Stands for pow (0x372d44), __CIpow (0x372d48) and __pow_default (0x372d63). The last place differs by one in about 1 of 200 results.
 double crt_pow(double x, double y)
 {

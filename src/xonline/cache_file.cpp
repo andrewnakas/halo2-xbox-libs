@@ -182,7 +182,7 @@ void c_cache::sign_blocks(byte *data, dword first, dword last)
 	}
 }
 
-// Works out where the table and the data begin.
+// Locates the cache index after the latest records and aligns the start of record data to a block boundary.
 // @retail 0x3bf12b
 void c_cache::lay_out()
 {
@@ -342,7 +342,7 @@ void c_cache::put_first_mark(byte *data, c_range *place)
 	place->skip_front(1);
 }
 
-// Puts the same mark after the record.
+// Writes the record's closing marker and removes that byte from the remaining data range.
 // @retail 0x3bf57d
 void c_cache::put_last_mark(byte *data, c_range *place)
 {
@@ -449,8 +449,8 @@ dword c_cache::count_all_blocks()
 }
 
 // Looks for a key in the entry that is kept as the latest. Its data is at hand at once: if query->data is not 0 it is copied there.
-// With `copy_key` the whole key goes to query->key. If the key fits, but the two marks are not the same, the entry is damaged and becomes empty;
-// query->key and query->data have got what was in it by then. Returns query->found.
+// With `copy_key` the whole key goes to query->key. If the key matches but the marks differ, the entry becomes empty.
+// The query keeps any key or data already copied. Returns query->found.
 // @retail 0x3bfcdd
 long c_cache::find_latest(long copy_key, s_query *query)
 {
@@ -552,7 +552,7 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 					best = range;
 					oldest = age;
 				}
-				else if (age >= head->next_age)      // the entry reached the disk before the head with the next age;
+				else if (age >= head->next_age)      // treat this entry as a candidate for reuse
 				{                                    // with 0 as the oldest no smaller age can replace it
 					best = range;
 					oldest = 0;
@@ -708,7 +708,7 @@ void c_cache::remove_entry()
 	entry = g_online_cache_kinds[kind].entries;
 }
 
-// Gives the file its full size. Results as file_set_size.
+// Resizes the cache file to the byte length of its full block layout and returns the system error on failure.
 // @retail 0x3c0848
 HRESULT c_cache::set_file_size()
 {

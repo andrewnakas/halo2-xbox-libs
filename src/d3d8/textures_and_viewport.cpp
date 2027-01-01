@@ -13,7 +13,7 @@ struct s_report              // written by the graphics chip at the end of a vis
 {
 	dword time_low, time_high;    // nanoseconds
 	dword pixels;            // that were visible
-	dword status;            // k_report_open until then
+	dword status;            // set to k_report_open unless commands are being recorded
 };
 CHECK_SIZE(s_report, 0x10);
 
@@ -155,6 +155,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 				one_point[i].y = rectangle->top;
 			}
 		}
+		// A whole copy replaces the source rectangle only after its origin has served as the default destination.
 		if (whole)
 		{
 			for (dword i = 0; i < part; i++)
@@ -201,6 +202,8 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 	g_changes |= g_changes_of_matrices[index];
 	if (index == k_matrix_projection)
 	{
+		// For a point at z the matrix gives the depth z * matrix[10] + matrix[14] and w = z * matrix[11] + matrix[15]. The depth is 0 at the near
+		// plane, and as large as w at the far one: that gives z for both, and with it w
 		if (matrix[10] != matrix[11] && matrix[10] != 0.0f)
 		{
 			device->near_w = matrix[15] - matrix[14] / matrix[10] * matrix[11];
@@ -220,9 +223,9 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 	}
 }
 
-// Sets the part of the target that is drawn to, with its right and lower edge cut to the target. With null the old viewport stays. In both cases the
-// scissors are taken away and projection and viewport are sent again. As in the original a viewport that begins to the right of the target or below
-// it is not noticed: its width or height, which has no sign, becomes huge.
+// Sets the viewport and clips its right and bottom edges to the target.
+// Its origin must be inside the target. Null keeps the old viewport.
+// Both paths clear the scissors, update the projection and send the viewport.
 // @retail 0x3f8100
 void __stdcall D3DDevice_SetViewport(const s_viewport *viewport)
 {
@@ -283,7 +286,6 @@ void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 		release_internal_reference(old);
 	}
 	device->textures[stage] = texture;
-	// no texture
 	if (texture == 0)
 	{
 		push_dword *push = begin_push(device);
@@ -350,7 +352,7 @@ void __stdcall D3DDevice_SetPalette(dword stage, s_resource *palette)
 	}
 }
 
-// Returns the place for the result of a visibility test and marks it as open, but not while commands are recorded. Memory is taken for
+// Returns the place for the result of a visibility test. Marks it as open unless commands are being recorded. Memory is taken for
 // k_reports_in_block results at a time. Returns null if there is no memory.
 // @retail 0x3f8570
 s_report *__stdcall d3d_find_report(dword index)
@@ -369,10 +371,10 @@ s_report *__stdcall d3d_find_report(dword index)
 	return report;
 }
 
-// Ends counting the visible pixels; the chip writes the number to result `index`. Returns E_OUTOFMEMORY if there is no memory
-// for it. As in the original the number of the next fence is noted before begin_push, which may have to make room and then
-// sets that very fence in front of the command. D3DDevice_GetVisibilityTestResult does not send the command on in this case,
-// and a title that does nothing but ask for the result waits forever.
+// Ends the pixel count and queues a report at the given index, returning
+// E_OUTOFMEMORY if no slot is available. The fence number is saved before
+// begin_push. If the command buffer needs more room, that fence can
+// precede the report and polling alone may leave the report pending.
 // @retail 0x3f85d0
 HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 {
@@ -380,16 +382,16 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 	if (report == 0)
 		return E_OUTOFMEMORY;
 	s_device *device = g_current_device;
-	report->time_low = device->time;       // until the chip writes the time there: the number of the next fence, which is to come after the command
+	report->time_low = device->time;       // the next fence number until the chip writes the time here
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, (dword)report & k_physical_bits | k_get_report_pixel_count);
+	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, SHORT_ADDRESS(report) & k_physical_bits | k_get_report_pixel_count);
 	device->put = push + 3;
 	return 0;
 }
 
-// Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far, k_error_test_not_finished is
-// returned; if no fence was set since the end of the test, one is set, and the chip may read up to it. The test must have been ended before: if
-// no memory was taken for this number, the function reads at an address near 0. `time` gets two dwords, the low one first; it may be null.
+// Returns the visible pixel count and optional chip time in nanoseconds, low
+// word first, for a test that has ended. A pending test returns k_error_test_not_finished
+// and sets a fence if the saved fence number still matches the next one.
 // @retail 0x3f8630
 HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, dword *time)
 {
@@ -410,7 +412,7 @@ HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, 
 	return 0;
 }
 
-// Declares a piece of memory as a tile, which the chip reads and writes faster; null frees the tile.
+// Declares a piece of memory as a tile, which the chip reads and writes faster. A null tile or null memory frees the tile.
 // @retail 0x3f8690
 void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 {
@@ -434,8 +436,8 @@ void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 	}
 }
 
-// Limits drawing to up to eight rectangles, or with `exclusive` to what is outside of them. Without rectangles the viewport is
-// the limit. More than eight are not refused; they would be written past the end of the device's list.
+// Limits drawing to the inside or outside of up to eight
+// rectangles, using the viewport when none are supplied.
 // @retail 0x3f8760
 void __stdcall D3DDevice_SetScissors(dword count, dword exclusive, const s_rectangle *rectangles)
 {
@@ -503,7 +505,7 @@ s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 		PAGE_READWRITE | PAGE_WRITECOMBINE);
 	if (surface == 0)
 		return 0;
-	surface->data = (dword)((byte *)surface + k_picture_header) & k_physical_bits;
+	surface->data = SHORT_ADDRESS((byte *)surface + k_picture_header) & k_physical_bits;
 	surface->common = k_resource_own_picture | k_resource_allocated | k_type_surface | 1;
 	surface->format = header_format;
 	surface->size = header_size;
@@ -526,7 +528,7 @@ HRESULT __stdcall D3DDevice_PersistDisplay()
 	}
 	if (device->reference_count == 0)
 		return E_FAIL;
-	// the copy, when the last picture is on the screen
+	// wait for the next flip slot to clear before copying the front buffer
 	s_miniport *miniport = &device->miniport;
 	wait_for_flip(miniport);
 	s_surface *surface = device->front_buffer;
@@ -572,9 +574,9 @@ void __stdcall D3DDevice_SetSoftDisplayFilter(dword enable)
 struct s_gamma { byte values[k_gamma_bytes]; };
 CHECK_SIZE(s_gamma, 0x300);
 
-// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile
-// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none. Returns
-// E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
+// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword or the address,
+// of a tile an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none.
+// Returns E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
 // @retail 0x3f8d20
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 {
@@ -608,7 +610,7 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 			return E_INVALIDARG;
 		dword count = 1 << (k_most_colors_log - size);
 		answer[0] = count;       // then the colors
-		memcpy(answer + 1, (const void *)(palette->data | k_cached_address), count * 4);
+		memcpy(answer + 1, FROM_SHORT_ADDRESS(const void, palette->data | k_cached_address), count * 4);
 		return 0;
 	}
 	// all others
@@ -618,22 +620,22 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 		d3d_kick_and_wait(device);
 		return 0;
 	case k_question_front_buffer:
-		*answer = (dword)device->front_buffer;
+		*(s_surface **)answer = device->front_buffer;
 		return 0;
 	case k_question_back_buffer:
-		*answer = (dword)device->back_buffer;
+		*(s_surface **)answer = device->back_buffer;
 		return 0;
 	case k_question_third_buffer:
-		*answer = (dword)device->third_buffer;
+		*(s_surface **)answer = device->third_buffer;
 		return 0;
 	case k_question_depth_buffer:
-		*answer = (dword)device->depth_buffer;
+		*(s_surface **)answer = device->depth_buffer;
 		return 0;
 	case k_question_texture:
 	case k_question_texture + 1:
 	case k_question_texture + 2:
 	case k_question_texture + 3:
-		*answer = (dword)device->textures[question - k_question_texture];
+		*(s_resource **)answer = device->textures[question - k_question_texture];
 		return 0;
 	case k_question_tile:
 	case k_question_tile + 1:
@@ -649,10 +651,10 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 		*(s_gamma *)answer = *(const s_gamma *)device->miniport.gamma[device->miniport.gamma_index];
 		return 0;
 	case k_question_put:
-		*answer = (dword)device->put;
+		*(push_dword **)answer = device->put;
 		return 0;
 	case k_question_render_target:
-		*answer = (dword)device->render_target;
+		*(s_surface **)answer = device->render_target;
 		return 0;
 	case k_question_field_1c1c:
 		*answer = device->field_1c1c;

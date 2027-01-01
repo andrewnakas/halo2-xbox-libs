@@ -10,19 +10,19 @@
 // All settings of the owner at once, as the kernel gives them for XC_MAX_OS. They are not in the order of the XC_ numbers.
 struct s_user_settings                       // 0x100 bytes
 {
-	DWORD unknown_0;                         // nothing here looks at it, nor at the other members with numbers
+	DWORD unused_0;                          // the kernel supplies the full record for XC_MAX_OS
 	LONG bias;                               // 0x4: minutes, as in s_time_zone
 	BYTE standard_name[4];                   // 0x8
 	BYTE daylight_name[4];                   // 0xc
-	DWORD unknown_10[2];
+	DWORD unused_10[2];
 	BYTE standard_date[4];                   // 0x18: month, day, day of the week, hour
 	BYTE daylight_date[4];                   // 0x1c
-	DWORD unknown_20[2];
+	DWORD unused_20[2];
 	LONG standard_bias;                      // 0x28
 	LONG daylight_bias;                      // 0x2c
 	DWORD other_settings[10];                // 0x30: XC_LANGUAGE to XC_ONLINE_SUBNET_ADDRESS
 	DWORD flags;                             // 0x58: XC_MISC
-	DWORD unknown_5c[41];
+	DWORD unused_5c[41];
 };
 CHECK_SIZE(s_user_settings, 0x100);
 
@@ -88,9 +88,9 @@ extern "C" DWORD WINAPI GetTickCount(void)
 	return KeTickCount;
 }
 
-// Turns a time into a date. Always returns TRUE.
+// Converts a file time in 100 ns units since 1601 to calendar fields including the weekday and milliseconds.
 // @retail 0x3314b8
-BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time)
+BOOL WINAPI FileTimeToSystemTime(const s_time *file_time, s_system_time *system_time)
 {
 	LARGE_INTEGER time;
 	TIME_FIELDS fields;
@@ -110,7 +110,7 @@ BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *sy
 
 // Turns a date into a time. Returns FALSE if there is no such date. The day of the week is not looked at.
 // @retail 0x331523
-BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time)
+BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_time *file_time)
 {
 	LARGE_INTEGER time;
 	TIME_FIELDS fields;
@@ -133,7 +133,7 @@ BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *
 
 // Compares two times. Returns -1 if the first is earlier, 1 if it is later, 0 if both are equal.
 // @retail 0x331598
-extern "C" LONG WINAPI CompareFileTime(const s_file_time *a, const s_file_time *b)
+extern "C" LONG WINAPI CompareFileTime(const s_time *a, const s_time *b)
 {
 	ULARGE_INTEGER first, second;
 	first.LowPart = a->low;
@@ -181,7 +181,7 @@ __forceinline void choose_year(WORD &year, BOOLEAN &same_month, const s_system_t
 }
 
 // Finds the `wanted_week`-th `weekday` of a month, or the last one if there are not so many, and returns its day in the month. Before
-// the call `wanted` is the first day of the month and `time` the same as a time; both are changed on the way.
+// the call `wanted` is the first day of the month and `time` the same as a time. Only the loop over weeks updates `time`.
 __forceinline SHORT find_day(TIME_FIELDS &wanted, LARGE_INTEGER &time, WORD weekday, SHORT wanted_week)
 {
 	TIME_FIELDS actual;
@@ -226,17 +226,15 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	SHORT wanted_week;                       // counted from 1
 	WORD weekday, month, year;
 	BOOLEAN same_month;
-	BOOLEAN ok;
 
-	FileTimeToSystemTime((const s_file_time *)now, &today);
+	FileTimeToSystemTime((const s_time *)now, &today);
 	if (cutover->year != 0)
 	{
-		if (!SystemTimeToFileTime(cutover, (s_file_time *)result))
+		if (!SystemTimeToFileTime(cutover, (s_time *)result))
 			return FALSE;
 		if (result->QuadPart < now->QuadPart)
 			return FALSE;
-		ok = TRUE;                           // this and the jump are there only for the compiler
-		goto done;
+		goto done;                           // the jump is there only for the compiler
 	}
 	wanted_week = cutover->day;
 	if (wanted_week > k_last_week || wanted_week == 0)
@@ -264,7 +262,7 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	}
 	return FALSE;
 done:
-	return ok;
+	return TRUE;
 }
 
 // Reads the time zone and says whether it is summer time now. Returns TIME_ZONE_ID_DAYLIGHT if so and TIME_ZONE_ID_STANDARD if
@@ -369,14 +367,14 @@ extern "C" void WINAPI GetLocalTime(s_system_time *local)
 
 // Turns a time into local time. It takes the difference that holds now, not the one at that time. Always returns TRUE.
 // @retail 0x331a0a
-extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_file_time *file_time, s_file_time *local)
+extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_time *file_time, s_time *local)
 {
 	LARGE_INTEGER bias, time;
 	XapipGetTimeZoneBias(&bias);
 	time.LowPart = file_time->low;
 	time.HighPart = file_time->high;
 	time.QuadPart = time.QuadPart - bias.QuadPart;
-	*local = *(s_file_time *)&time;
+	*local = *(s_time *)&time;
 	return TRUE;
 }
 
@@ -405,7 +403,7 @@ extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 
 // Gives the time now, by the console's clock. It is the world's time (UTC), not the local one.
 // @retail 0x3303f3
-extern "C" void WINAPI GetSystemTimeAsFileTime(s_file_time *file_time)
+extern "C" void WINAPI GetSystemTimeAsFileTime(s_time *file_time)
 {
 	KeQuerySystemTime((LARGE_INTEGER *)file_time);
 }

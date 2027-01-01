@@ -93,7 +93,7 @@ void __stdcall lzx_reset_translation(s_unpacker *unpacker)
 }
 
 // Turns the addresses of x86 calls, which are packed as absolute ones, back into distances. An address from 0 to below translated_size becomes
-// the distance from the call; one from minus the present position to -1 gets translated_size added. All others were left alone by the packer.
+// the distance from the call. One from minus the present position to -1 gets translated_size added. The decoder leaves the others alone.
 // @retail 0x3cc057
 void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 {
@@ -123,7 +123,7 @@ void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 		unpacker->translated_position += 5;
 	}
 	unpacker->translated_position = stop + k_call_tail;
-	memcpy((byte *)((dword)end - k_call_tail), saved, k_call_tail);
+	memcpy((byte *)((size_t)end - k_call_tail), saved, k_call_tail);      // the casts are only for the compiler: docs/STEERED.md
 }
 
 // Unpacks the next `size` bytes of the output, with the heads of the LZX blocks that begin there, and hands them out; it goes on in the middle
@@ -233,7 +233,7 @@ void __stdcall lzx_start_bits(s_unpacker *unpacker)
 	}
 }
 
-// Fills the bit buffer before each block of the cabinet, with lzx_start_bits.
+// Tries to fill the bit buffer at the start of a cabinet block. lzx_start_bits skips this if the block type is still plain.
 // @retail 0x3cc36a
 void __stdcall lzx_start_frame(s_unpacker *unpacker)
 {
@@ -311,6 +311,122 @@ bool __stdcall lzx_read_distances(s_unpacker *unpacker)
 	return true;
 }
 
+// Reads the distance of a match whose slot is above 2: the first distance of the slot, plus as many bits as the slot has. In an aligned block the
+// last three bits, if there are so many, have a code of their own.
+__forceinline void new_distance(const s_unpacker *unpacker, dword slot, long aligned, dword &bits, char &count, const byte *&in, dword &offset)
+{
+	if (aligned)
+	{
+		// of three bits or more the last three have their own code
+		if (g_lzx_distance_bits[slot] >= 3)
+		{
+			if (g_lzx_distance_bits[slot] - 3 != 0)
+			{
+				offset = bits >> (32 - (g_lzx_distance_bits[slot] - 3));
+				DROP_BITS(g_lzx_distance_bits[slot] - 3);
+			}
+			else
+				offset = 0;
+			offset = g_lzx_first_distances[slot] + offset * 8;
+			long low = (char)unpacker->low_table[TABLE_INDEX(bits, k_low_table_bits)];
+			DROP_BITS(unpacker->low_lengths[low]);
+			offset += low;
+		}
+		else if (g_lzx_distance_bits[slot] != 0)
+		{
+			offset = bits >> (32 - g_lzx_distance_bits[slot]);
+			DROP_BITS(g_lzx_distance_bits[slot]);
+			offset += g_lzx_first_distances[slot];
+		}
+		else
+			offset = g_lzx_first_distances[slot];
+	}
+	else if (slot > 3)
+	{
+		offset = bits >> (32 - g_lzx_distance_bits[slot]);
+		DROP_BITS(g_lzx_distance_bits[slot]);
+		FILL_BITS();
+		offset += g_lzx_first_distances[slot];
+	}
+	else
+		offset = 1;          // slot 3
+}
+
+// Puts a new distance in front of the last three.
+__forceinline void put_in_front(s_unpacker *unpacker, dword offset)
+{
+	unpacker->last_offsets[2] = unpacker->last_offsets[1];
+	unpacker->last_offsets[1] = unpacker->last_offsets[0];
+	unpacker->last_offsets[0] = offset;
+}
+
+// Takes one of the last three distances again; it changes places with the first.
+__forceinline void take_again(s_unpacker *unpacker, dword slot, dword &offset)
+{
+	offset = unpacker->last_offsets[slot];
+	if (slot != 0)
+	{
+		unpacker->last_offsets[slot] = unpacker->last_offsets[0];
+		unpacker->last_offsets[0] = offset;
+	}
+}
+
+// Reads the length of a match of 257 bytes or more. How many it has more than 257 stands in the next bits: 8 after a 0, 10 after 10 (from 0x100
+// on), 12 after 110 (from 0x500 on), 15 after 111.
+__forceinline void read_rest_of_length(dword &bits, char &count, const byte *&in, long &length)
+{
+	dword value = bits >> 23;
+	DROP_BITS(9);
+	if (value & 0x100)
+	{
+		if (value & 0x80)
+		{
+			if (value & 0x40)
+			{
+				value = (value & 0x3f) << 9;
+				dword more = bits >> 23;
+				DROP_BITS(9);
+				value |= more;
+			}
+			else
+			{
+				value = (value & 0x3f) << 6;
+				dword more = bits >> 26;
+				DROP_BITS(6);
+				value = (more | value) + 0x500;
+			}
+		}
+		else
+		{
+			value = (value & 0x7f) << 3;
+			dword more = bits >> 29;
+			DROP_BITS(3);
+			value = (more | value) + 0x100;
+		}
+	}
+	length = value + k_long_match;
+}
+
+// Copies the bytes of a match to `position` in the window, from `offset` bytes before it. If the source goes over the end of the window, first those
+// up to there. `length` is used up.
+__forceinline void copy_match(byte *window, dword window_size, dword window_mask, dword offset, long &length, long &position)
+{
+	dword from = (position - offset) & window_mask;
+	if (from + length > window_size)
+	{
+		long part = window_size - from;
+		length -= part;
+		do
+			window[position++] = window[from++];
+		while (--part);
+		from &= window_mask;
+	}
+	const byte *copy = window + from;
+	do
+		window[position++] = *copy++;
+	while (--length);
+}
+
 // Unpacks the bytes and matches of a packed block, the inner loop: with or without (`aligned`) a code of its own for the low three bits of the
 // distance. Returns 0, -1 if the input ends too early, or how many bytes the last match goes too far; the caller takes both as bad data.
 //
@@ -359,107 +475,18 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 			dword offset;
 			if (slot > 2)
 			{
-				if (aligned)
-				{
-					// of three bits or more the last three have their own code
-					if (g_lzx_distance_bits[slot] >= 3)
-					{
-						if (g_lzx_distance_bits[slot] - 3 != 0)
-						{
-							offset = bits >> (32 - (g_lzx_distance_bits[slot] - 3));
-							DROP_BITS(g_lzx_distance_bits[slot] - 3);
-						}
-						else
-							offset = 0;
-						offset = g_lzx_first_distances[slot] + offset * 8;
-						long low = (char)unpacker->low_table[TABLE_INDEX(bits, k_low_table_bits)];
-						DROP_BITS(unpacker->low_lengths[low]);
-						offset += low;
-					}
-					else if (g_lzx_distance_bits[slot] != 0)
-					{
-						offset = bits >> (32 - g_lzx_distance_bits[slot]);
-						DROP_BITS(g_lzx_distance_bits[slot]);
-						offset += g_lzx_first_distances[slot];
-					}
-					else
-						offset = g_lzx_first_distances[slot];
-				}
-				else if (slot > 3)
-				{
-					offset = bits >> (32 - g_lzx_distance_bits[slot]);
-					DROP_BITS(g_lzx_distance_bits[slot]);
-					FILL_BITS();
-					offset += g_lzx_first_distances[slot];
-				}
-				else
-					offset = 1;          // slot 3
-				unpacker->last_offsets[2] = unpacker->last_offsets[1];
-				unpacker->last_offsets[1] = unpacker->last_offsets[0];
-				unpacker->last_offsets[0] = offset;
+				new_distance(unpacker, slot, aligned, bits, count, in, offset);
+				put_in_front(unpacker, offset);
 			}
 			else
-			{
-				// one of the last three again
-				offset = unpacker->last_offsets[slot];
-				if (slot != 0)
-				{
-					unpacker->last_offsets[slot] = unpacker->last_offsets[0];
-					unpacker->last_offsets[0] = offset;
-				}
-			}
+				take_again(unpacker, slot, offset);
 			length += k_shortest_match;
 			if (unpacker->long_matches && length == k_long_match)
 			{
-				// Never here: lzx_init sets long_matches to false, and nothing else changes it.
-				// The rest of the length: 8 bits after a 0, 10 after 10 (from 0x100 on), 12 after 110 (from 0x500 on), 15 after 111.
-				dword value = bits >> 23;
-				DROP_BITS(9);
-				if (value & 0x100)
-				{
-					if (value & 0x80)
-					{
-						if (value & 0x40)
-						{
-							value = (value & 0x3f) << 9;
-							dword more = bits >> 23;
-							DROP_BITS(9);
-							value |= more;
-						}
-						else
-						{
-							value = (value & 0x3f) << 6;
-							dword more = bits >> 26;
-							DROP_BITS(6);
-							value = (more | value) + 0x500;
-						}
-					}
-					else
-					{
-						value = (value & 0x7f) << 3;
-						dword more = bits >> 29;
-						DROP_BITS(3);
-						value = (more | value) + 0x100;
-					}
-				}
-				length = value + k_long_match;
+				// never here: lzx_init sets long_matches to false, and nothing else changes it
+				read_rest_of_length(bits, count, in, length);
 			}
-
-			// the copy
-			dword from = (position - offset) & window_mask;
-			if (from + length > window_size)      // the source goes over the end of the window: up to there first
-			{
-				long part = window_size - from;
-				length -= part;
-				do
-					window[position++] = window[from++];
-				while (--part);
-				from &= window_mask;
-			}
-			const byte *copy = window + from;
-			do
-				window[position++] = *copy++;
-			while (--length);
+			copy_match(window, window_size, window_mask, offset, length, position);
 		}
 	}
 	unpacker->bit_count = count;
@@ -469,7 +496,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 	return position - end;
 }
 
-// Copies what is unpacked to the output and turns the call addresses back.
+// Copies the bytes if there is an output buffer. Translates calls only with a nonzero translated_size before the frame limit.
 // @retail 0x3cc983
 void __stdcall lzx_write_output(s_unpacker *unpacker, dword size, const byte *data)
 {
@@ -561,7 +588,7 @@ bool __stdcall lzx_read_codes(s_unpacker *unpacker)
 	return true;
 }
 
-// Reads the code for the low three bits of the distances: 8 lengths of 3 bits each. False as in lzx_read_codes.
+// Reads eight lengths for the low distance bits and returns false if input runs short or the table cannot be built.
 // @retail 0x3ccc84
 bool __stdcall lzx_read_low_code(s_unpacker *unpacker)
 {
@@ -615,6 +642,7 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 		counts[i] = 1 << (k_most_code_bits - i);
 		i++;
 	}
+	// behind the places of the short codes come those of the long ones: 0, no node yet
 	i = starts[bits + 1] >> unused_bits;
 	if (i != k_all_codes)         // as in the original: always true, because i is at most 1 << bits, the size of the table
 		memset(table + i, 0, ((1 << bits) - i) * 2);
@@ -640,7 +668,8 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 			starts[length] = next;
 			short *place = &table[code >> unused_bits];
 			byte left = length - bits;
-			code <<= bits;
+			code <<= bits;                // its next bit is the highest one of 16 now
+			// Follow one branch per remaining bit, sharing nodes with earlier codes that have the same prefix.
 			do
 			{
 				if (*place == 0)

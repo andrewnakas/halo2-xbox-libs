@@ -6,7 +6,7 @@
 
 extern "C"
 {
-	void WINAPI do_nothing_22d82c(PIDE_CHANNEL_OBJECT, PIRP);   // an empty function of the title
+	void WINAPI do_nothing_22d82c(PIDE_CHANNEL_OBJECT, PIRP); // an empty function of the title
 
 	extern KEVENT g_disk_idle_event;                          // set when the disk channel has come to rest
 	extern KDPC g_power_down_dpc;                             // runs XapiAutoPowerDownTimeout
@@ -17,8 +17,8 @@ extern "C"
 
 #define k_power_down_time 216000000000         // six hours, in units of 100 ns
 
-// Starts the six hours again after which the console switches itself off. The input library calls this for a report of a gamepad with
-// a button pressed (input_new_gamepad_data; the sticks do not count, moved or pressed), and for each report of any other device.
+// Restarts the six-hour timer. The console switches off only if g_power_down_wanted is set. A gamepad report counts if a button in
+// k_gamepad_digital_buttons is down or an analog button reaches k_gamepad_button_least. Each remote control report counts.
 // @retail 0x2d6004
 extern "C" void WINAPI XAutoPowerDownResetTimer(void)
 {

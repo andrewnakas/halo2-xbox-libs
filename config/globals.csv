@@ -12,6 +12,14 @@ address,name,what it holds
 385850,g_default_voice_3d,
 38589c,g_space_voice_mixbins,the four speakers of voices in space; and the reverb
 3858a4,g_space_mixbins,the mix bins of the speakers in space
+3858ac,g_six_channel_mixbins,the mix bins of a sound with six channels
+3858b4,g_four_channel_mixbins,of one with four
+3858bc,g_two_channel_mixbins,of one with one or two
+3858c4,g_space_voice_mixbin_volumes,the entries of g_space_voice_mixbins
+3858ec,g_space_mixbin_volumes,the entries of g_space_mixbins
+38590c,g_six_channel_volumes,the entries of g_six_channel_mixbins
+38593c,g_four_channel_volumes,the entries of g_four_channel_mixbins
+38595c,g_two_channel_volumes,the entries of g_two_channel_mixbins
 385a48,g_to_the_right,the direction to the right
 385a58,g_head_filters,two head filters for each three degrees; from straight behind (180) to straight ahead (0)
 38699c,g_list_registers,the registers of the processor's three lists of voices
@@ -92,6 +100,12 @@ address,name,what it holds
 39a9c8,g_window_256,the same for 256 samples
 39adc8,g_window_128,the same for 128 samples
 39afc8,g_window_64,the same for 64 samples
+39b0c8,g_sines_64,the values of g_sines_by_size for 64 samples
+39b0fc,g_sines_128,the values of g_sines_by_size for 128 samples
+39b130,g_sines_256,the values of g_sines_by_size for 256 samples
+39b164,g_sines_512,the values of g_sines_by_size for 512 samples
+39b198,g_sines_1024,the values of g_sines_by_size for 1024 samples
+39b1cc,g_sines_2048,the values of g_sines_by_size for 2048 samples
 39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
 39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction) for n from 0 to 71
 39b368,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction) for n from 1 to 50
@@ -176,7 +190,11 @@ address,name,what it holds
 4086d4,g_drivers_begin,the drivers of all classes; collected by the linker from the object files; an entry may be 0
 4086ec,g_drivers_end,the end of g_drivers_begin
 4086f0,g_more_hubs,set = room for 14 external hubs instead of 6; and a hub may sit behind a hub
+4086f8,XDEVICE_TYPE_GAMEPAD_TABLE,the device type of the gamepads
+40872c,g_gamepad_polling,how a gamepad is asked for reports
+408730,g_gamepad_input_type,what the library knows of gamepads
 4087a8,XDEVICE_TYPE_MEMORY_UNIT_TABLE,the device type of the memory units
+4087b8,g_memory_unit_usb_driver,the driver of the memory units for USB
 4087d0,g_memory_unit_need,what the memory units need of USB
 4087e0,g_memory_unit_driver,the kernel's driver object of the memory units
 408824,g_input_driver,the driver of the input devices of the class that the console has for its own
@@ -184,6 +202,7 @@ address,name,what it holds
 408854,g_input_need,what the input devices need of USB
 408860,g_input_started,set once input_start has run
 408864,g_start_page_left,bytes that are left of the first page of memory for usb_allocate_at_start
+40886c,g_hub_driver,the driver of the external hubs
 408884,g_headphones_left,how many headphones may still be opened
 408888,g_microphones_left,how many microphones may still be opened
 40888c,g_free_voice_streams,the first free voice stream
@@ -191,9 +210,12 @@ address,name,what it holds
 4088b0,XDEVICE_TYPE_VOICE_MICROPHONE_TABLE,the device type of the ordinary microphones
 4088bc,XDEVICE_TYPE_VOICE_HEADPHONE_TABLE,the device type of the headphones
 4088c8,g_wide_microphone_type,the device type of the microphones with other rates
+4088e0,g_headset_driver_2,a driver of headsets
+4088f8,g_headset_driver,a driver of headsets
 408910,g_communicator_need,what a direction of a headset needs of USB
 40891c,g_communicators_started,set once headset_start has run
 408920,g_mount_lock,held while a memory unit is mounted or unmounted
+4114dc,g_memory_unit_device_name,"\\Device\\MU_0"; memory_unit_start writes the digit
 411a30,g_tls_directory,the first values of the variables that each thread has for itself
 411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
@@ -259,6 +281,8 @@ address,name,what it holds
 4150b0,g_havok_constraint_members,the settings that hkConstraint declares
 415404,g_havok_shared_deactivator_callback_table,Lists the type callbacks for the shared deactivator that rejects both sleep tests
 415718,g_format_table,for format strings; two tables in one: low half of a byte: the class of each character from ' ' on; high half: the state that follows from class and state
+415996,g_character_class_table,the classes of EOF and of the characters 0..255; bits of ctype.h
+415b98,g_wide_character_class_table,the same for wide characters
 416204,g_exit_one,1.0
 416218,g_exit_largest,the largest double
 416220,g_exit_smallest,the smallest normal double
@@ -282,6 +306,14 @@ address,name,what it holds
 418874,g_first_noise,how pauses sound before one was heard; 12 spectrum parameters
 4188a8,g_frame_steps,distances between the ends of frames; bytes; 0 = end
 4188b8,g_gains,64 gains; binary logarithms
+4189b8,g_layout_8k,how a superframe is divided
+4189c8,g_layout_11k,how a superframe is divided
+4189d8,g_layout_16k,how a superframe is divided
+4189e8,g_layout_22k,how a superframe is divided
+4189f8,g_analysis_8k,the linear prediction
+418a08,g_analysis_11k,the linear prediction
+418a18,g_analysis_16k,the linear prediction
+418a28,g_analysis_22k,the linear prediction
 418b18,g_speech_post_filters_8k,the post filter's settings; by bit rate
 418b88,g_speech_post_filters_11k,
 418bc0,g_speech_post_filters_16k,
@@ -301,6 +333,13 @@ address,name,what it holds
 41b6b4,g_high_pass_poles_11k,
 41b6c8,g_high_pass_zeros_8k,
 41b95c,g_high_pass_poles_8k,
+41b970,g_lsf_16_high_float_vectors,g_lsf_16_high_vectors as floats; for the encoder
+41c570,g_lsf_16_middle_float_vectors,g_lsf_16_middle_vectors as floats; for the encoder
+41d470,g_lsf_16_low_float_vectors,g_lsf_16_low_vectors as floats; for the encoder
+41ed70,g_lsf_10_float_vectors,g_lsf_10_vectors as floats; for the encoder
+422970,g_pair_16_high_float_vectors,g_pair_16_high_vectors as floats; for the encoder
+424170,g_pair_16_low_float_vectors,g_pair_16_low_vectors as floats; for the encoder
+425570,g_pair_10_float_vectors,g_pair_10_vectors as floats; for the encoder
 42a570,g_unvoiced_gain_limits,borders between g_unvoiced_gains; 64
 42a670,g_silence_level_limits,borders between g_silence_levels; 256
 42aa70,g_silence_levels,logarithms of g_silence_gains
@@ -309,11 +348,50 @@ address,name,what it holds
 42aea8,g_encoder_modes,how the encoder's modes code the excitation
 42b4c0,g_voiced_mean,mean of the 12 spectrum parameters of voiced frames
 42b4f0,g_unvoiced_mean,mean of the 12 spectrum parameters of unvoiced frames
+42b520,g_voiced_predictor_1,predicts pair 2 of the spectrum of a voiced frame
+42b530,g_voiced_predictor_2,predicts pair 3 of the spectrum of a voiced frame
+42b550,g_voiced_predictor_3,predicts pair 4 of the spectrum of a voiced frame
+42b580,g_voiced_predictor_4,predicts pair 5 of the spectrum of a voiced frame
+42b5c0,g_voiced_predictor_5,predicts pair 6 of the spectrum of a voiced frame
+42b610,g_unvoiced_predictor_1,predicts pair 2 of the spectrum of the other frames
+42b620,g_unvoiced_predictor_2,predicts pair 3 of the spectrum of the other frames
+42b640,g_unvoiced_predictor_3,predicts pair 4 of the spectrum of the other frames
+42b670,g_unvoiced_predictor_4,predicts pair 5 of the spectrum of the other frames
+42b6b0,g_unvoiced_predictor_5,predicts pair 6 of the spectrum of the other frames
+42b700,g_voiced_code_book_pairs,pairs of the first stage
+42b800,g_voiced_code_book_turns,a complex number for each pair
+42b900,g_voiced_code_book_second,pairs of the second stage
+42ba00,g_voiced_code_book_second_special,other ones for some pairs of the first
+42bb00,g_voiced_code_book_special,their numbers
 42bb2c,g_voiced_code_book,for the first pair of voiced frames
+42bb50,g_unvoiced_code_book_pairs,pairs of the first stage
+42bc50,g_unvoiced_code_book_turns,a complex number for each pair
+42bd50,g_unvoiced_code_book_second,pairs of the second stage
+42be50,g_unvoiced_code_book_second_special,other ones for some pairs of the first
+42bf50,g_unvoiced_code_book_special,their numbers
 42bf7c,g_unvoiced_code_book,for the first pair of unvoiced frames
+42bfa0,g_code_book_2_pairs,pairs of the first stage
+42c0a0,g_code_book_2_turns,a complex number for each pair
+42c1a0,g_code_book_2_second,pairs of the second stage
+42c220,g_code_book_2_second_special,other ones for some pairs of the first
+42c2a0,g_code_book_2_special,their numbers
 42c2d8,g_code_book_2,for the second pair
+42c2f8,g_code_book_3_pairs,pairs of the first stage
+42c3f8,g_code_book_3_turns,a complex number for each pair
+42c4f8,g_code_book_3_second,pairs of the second stage
+42c538,g_code_book_3_second_special,other ones for some pairs of the first
+42c578,g_code_book_3_special,their numbers
 42c5ac,g_code_book_3,for the third pair
+42c5d0,g_code_book_4_pairs,pairs of the first stage
+42c6d0,g_code_book_4_turns,a complex number for each pair
+42c7d0,g_code_book_4_second,pairs of the second stage
+42c7f0,g_code_book_4_second_special,other ones for some pairs of the first
+42c810,g_code_book_4_special,their numbers
 42c840,g_code_book_4,for the fourth pair
+42c860,g_code_book_5_pairs,
+42c960,g_code_book_6_pairs,
+42ca60,g_code_book_5,for pair 5 of the spectrum
+42ca68,g_code_book_6,for pair 6 of the spectrum
 42ca88,g_voicings,the 8 values that voicing can have
 42cab0,g_cepstrum_weights,weights of 12 values when two cepstra are compared: 1 + 6 sin(pi n / 12)
 42cae8,g_pitches,the 89 pitches that are tried; 8 to 159.4 samples
@@ -477,16 +555,24 @@ address,name,what it holds
 4536c4,g_text_new_line,
 453760,g_havok_abstract_allocator_methods,virtual functions of the abstract allocator: all of them end the program
 461180,g_runtime_initializers,functions that _rtinit calls; first of all
+461184,g_thread_data_link,an entry in the list of functions that run first of all
+461188,g_file_handles_link,an entry in that list
 46118c,g_runtime_initializers_end,the end of g_runtime_initializers
 461190,g_cpp_initializers,constructors of global objects; which _cinit calls
 461810,g_cpp_initializers_end,the end of g_cpp_initializers
 461814,g_c_initializers,functions that start parts of the C library; which _cinit calls
+461818,g_online_signature_link,an entry in the list of functions that start parts of the C library
+46181c,g_exit_functions_link,an entry in the list of functions that start parts of the C library
+461820,g_streams_link,an entry in that list
+461824,g_code_pages_link,an entry in that list
 46182c,g_c_initializers_end,the end of g_c_initializers
 461830,g_c_terminators,functions that end parts of the C library (__endstdio); a quick exit leaves them out
+461834,g_streams_end_link,an entry in the list of functions that end parts of the C library
 461838,g_c_terminators_end,the end of g_c_terminators
 46183c,g_last_terminators,functions that exit_program always calls (remove_exception_filter)
 461844,g_last_terminators_end,the end of g_last_terminators
 461848,g_launch_hooks,functions that do the work of XLaunchNewImageA in its place
+46184c,g_online_launch_link,an entry in the list of hooks for starting another title
 461850,g_launch_hooks_end,the end of g_launch_hooks
 461860,g_physical_protections,by k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
 461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
@@ -535,6 +621,7 @@ address,name,what it holds
 4620e0,g_too_large_for_double,an 80-bit number that is too large for the other formats
 4620ec,g_too_small_for_double,an 80-bit number that is too small for them
 4620f8,g_fatal_exit,ends the program after a fatal error; exit_program_at_once
+462100,_iob,the first 20 streams; in front are stdin and stdout and stderr
 462380,g_character_classes,the classes of the characters 0..255; bits of ctype.h
 462384,g_wide_character_classes,the same for wide characters below 256
 462388,g_longest_character,bytes of the longest character of the locale
@@ -570,10 +657,15 @@ address,name,what it holds
 462df4,g_utf16_half_mask,0x3ff: the bits of one half
 462df8,g_utf16_first_half,0xd800: the marks of the first half of a pair
 462dfc,g_utf16_second_half,0xdc00: the marks of the second half of a pair
+462e00,g_inactive_mode_object,the mode of the voice engine to which g_inactive_mode points: nobody is heard
+462e10,g_loopback_mode_object,the mode of the voice engine to which g_loopback_mode points: players hear themselves
+462e28,g_chat_mode_object,the mode of the voice engine to which g_chat_mode points: the talk of the players
+462f30,g_mail_mode_object,the mode of the voice engine to which g_mail_mode points: voice messages
 462fd0,g_low_pass_8k,low-pass filters in front of the pitch search
 462fe4,g_low_pass_11k,
 462ff8,g_low_pass_16k,
 46300c,g_low_pass_22k,
+463020,g_pair_16_middle_float_vectors,g_pair_16_middle_vectors as floats; for the encoder
 464454,g_voiced_predictors,for each pair the matrix that predicts it from those before
 46446c,g_unvoiced_predictors,the same for unvoiced frames
 464484,g_small_code_books,for the last two pairs; one number for each
@@ -645,6 +737,11 @@ address,name,what it holds
 4653d4,g_online_ticket_timeouts,milliseconds; for each try
 4653ec,g_online_account_timeouts,milliseconds; for each try
 465404,g_online_text_check_path,
+465410,g_online_message_keys_common,keys for g_online_message_keys
+46541c,g_online_message_keys_invite,keys for g_online_message_keys
+465420,g_online_message_keys_recruit,keys for g_online_message_keys
+465424,g_online_message_keys_reminder,keys for g_online_message_keys
+465444,g_online_message_keys_type_7,keys for g_online_message_keys
 465448,g_online_message_keys,for each type of message the ids with a fixed meaning and their types; the first entry holds for all types
 465478,g_online_message_extra_time,five hours in units of 100 ns
 465480,g_online_arbitration_register_path,the path on the server for a registration
@@ -656,6 +753,25 @@ address,name,what it holds
 465500,g_online_match_paths,Pages of the matchmaking servers: session; search; delete.
 46550c,g_online_presence_paths,Pages of the presence server and of the notification server.
 465514,g_online_stats_page_indices,which page each kind of statistics task uses: for 0 to 6 the page of the same number
+465530,g_online_presence_methods,their limits
+465758,g_online_texts_methods,their limits
+465838,g_online_service_3_methods,their limits
+4658b0,g_online_content_methods,their limits
+465990,g_online_service_5_methods,their limits
+465a08,g_online_matches_methods,their limits
+465b58,g_online_stats_methods,their limits
+465ec0,g_online_feedback_methods,their limits
+465f38,g_online_service_9_methods,their limits
+465fb0,g_online_service_10_methods,their limits
+466028,g_online_service_11_methods,their limits
+4660a0,g_online_signatures_methods,their limits
+466180,g_online_service_13_methods,their limits
+4664e8,g_online_file_names_methods,their limits
+4665c8,g_online_storage_methods,their limits
+466640,g_online_arbitration_methods,their limits
+4667f8,g_online_service_17_methods,their limits
+466870,g_online_messages_methods,their limits
+4669c0,g_online_teams_methods,their limits
 466c50,g_online_service_methods,for each service from 1 on the table of its methods with their limits
 466ca0,g_online_known_encryptions,list of the kinds of encryption for a request; the only one is 23
 466ca8,g_online_end_of_time,a request asks for tickets that hold until then
@@ -888,6 +1004,7 @@ address,name,what it holds
 47fc90,g_camera_axis_defaults_table,Stores default input indices; scale; bounds and enable flags for four camera control axes
 48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
+480100,_tls_index,where compiled code finds the variables of a thread
 480108,g_mounted_units,one bit for each memory unit that is mounted
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
@@ -1037,6 +1154,7 @@ address,name,what it holds
 484820,g_online_messages_of_other_titles,not 0: messages of other titles are shown; nothing in the library sets it
 484824,g_online_messages_of_unknown_types,not 0: those of types that are not known too; nothing in the library sets it
 48482c,g_online_no_session,eight zeros: the id of no session
+484834,g_online_probe_table,service 20; it has no methods
 484840,g_online_last_time,what the clock said at the last call of kerberos_get_new_time
 484848,g_online_time_step,what is added while the clock stands still
 484850,g_chip_interrupt,the interrupt of the network chip
@@ -1392,7 +1510,7 @@ address,name,what it holds
 56bab0,g_online_cache_kinds,for each cache file: number of entries; whether the latest is kept apart; sizes of key and data
 56bb98,g_online_month_names,from 1 on
 56bbcc,g_online_day_names,from Sunday on
-56bd68,g_online_service_versions,version of each service for the line User-Agent
+56bd64,g_online_versions_from_one_before,version of each service for the line User-Agent, from the second entry on
 56bde0,g_online_library_version,1.0.5849.12
 56c570,g_online_storage_folders,folders on the disk by kind of storage: none; $y; messages; team; title; user
 56c6fc,g_online_storage_lookup_headers,more lines for the head of the request for a server; none

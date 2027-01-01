@@ -7,8 +7,8 @@
 // Words that all comments use:
 //   the title         the game
 //   the owner         whoever has set up the console: the settings that can be chosen in the dashboard are the owner's
-//   a status          a result of the kernel (NTSTATUS), negative if something failed. XapiSetLastNTError turns it into an error code
-//   an error code     a number of Win32, 0 if all is well
+//   a status          a kernel result (NTSTATUS). Warnings and errors are negative. XapiSetLastNTError turns it into an error code
+//   an error code     a Win32 number. Even a successful call can set one, for instance ERROR_ALREADY_EXISTS
 //   the last error    the error code that the thread has set last; GetLastError returns it
 //   the dashboard     the console's own program, which runs when no title does
 //   a debug monitor   a program that watches the title. On an ordinary console there is none
@@ -27,6 +27,7 @@
 #include "kernel_functions.h"
 #include "title_memory.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 #pragma warning(disable: 4035)   // inline functions that leave their result in eax
 #include "console_records.h"
 #include "signatures.h"
@@ -38,11 +39,11 @@ extern "C"
 	int __cdecl memcmp(const void *, const void *, unsigned int);
 	unsigned int __cdecl strlen(const char *);
 	char *__cdecl strcpy(char *, const char *);
-	char *__cdecl strncpy(char *, const char *, unsigned int);
-	int __cdecl _strnicmp(const char *, const char *, unsigned int);
+	char *__cdecl strncpy(char *, const char *, size_t);
+	int __cdecl _strnicmp(const char *, const char *, size_t);
 	int __cdecl sprintf(char *, const char *, ...);
-	int __cdecl _snprintf(char *, unsigned int, const char *, ...);
-	int __cdecl _snwprintf(WCHAR *, unsigned int, const WCHAR *, ...);
+	int __cdecl _snprintf(char *, size_t, const char *, ...);
+	int __cdecl _snwprintf(WCHAR *, size_t, const WCHAR *, ...);
 }
 
 // @symbol __tls_array 0x4
@@ -58,7 +59,6 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define WINAPI __stdcall
 #define INVALID_FILE_SIZE 0xffffffff
 #define k_any_address 0xffffffff               // for XPhysicalAlloc: the memory may be anywhere
-#define k_path_size 260                        // characters of a path, with the 0 at the end
 #define k_unicode_mark 0xfeff                  // is in front of a text in UTF-16
 
 #define ERROR_CANNOT_MAKE 82
@@ -100,9 +100,9 @@ typedef DWORD (WINAPI *thread_start)(void *);
 
 struct s_saved_d_drive                       // is after the header of the launch data, where the page has room (Pad)
 {
-	WORD valid;                              // 1 if the record is there
+	WORD valid;                              // bit 0 marks a saved mapping
 	WORD length;                             // bytes of the first of the two texts, with its 0
-	DWORD type;                              // of the launch data
+	DWORD type;                              // original launch type, even when the page says LDT_TITLE in place of LDT_NONE
 	char text[1];                            // 0x8: the target of drive D:, then the path of the program
 };
 CHECK_SIZE(s_saved_d_drive, 0xc);
@@ -123,7 +123,7 @@ CHECK_SIZE(s_content_section, 0x1c);
 
 struct s_content_header                      // 0x88 bytes
 {
-	BYTE signature[k_digest_size];             // of all that follows, up to header_size
+	BYTE signature[k_digest_size];           // of all that follows, up to header_size
 	DWORD magic;                             // 0x14: k_content_file_magic
 	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
 	DWORD content_type;                      // 0x1c: 1 in the files that the libraries write; none of them reads it
@@ -165,7 +165,7 @@ struct s_loaded_content                      // the block that holds the signatu
 	BYTE *tree_again;                        // 0x8: the same address; no library reads either of the two
 	s_content_files *files;                  // 0xc: files_data
 	s_content_options *options;              // 0x10: options_data, also if the file has no options; `size` in them is 0 then
-	BYTE digest[k_digest_size];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options.
+	BYTE digest[k_digest_size];              // 0x14: of the file's head from the title id on, and the first 12 bytes of the options.
 	                                         // Without options only its first four bytes have a value, 0
 	s_content_options options_data;          // 0x28
 	BYTE files_data[1];                      // 0x98
@@ -196,7 +196,7 @@ CHECK_SIZE(s_segment_descriptor, 0x8);
 struct s_thread_notify                       // whoever wants to know when a thread begins or ends brings this record
 {
 	LIST_ENTRY entry;
-	void (WINAPI *routine)(BOOL create);
+	void (WINAPI *routine)(BOOL create);     // called under the list lock with TRUE at thread start and FALSE at exit
 };
 CHECK_SIZE(s_thread_notify, 0xc);
 
@@ -362,25 +362,25 @@ CHECK_SIZE(s_cache_partition, 0xc);
 
 struct s_cache_table                         // 0x200 bytes
 {
-	DWORD magic;
+	DWORD magic;                             // k_cache_table_magic
 	DWORD version;                           // k_cache_table_version
 	s_cache_partition entries[k_most_cache_partitions];   // 0x8, one for each partition
-	DWORD unknown_1f4;                       // nothing here uses it
-	DWORD end;                               // 0x1f8
-	DWORD unknown_1fc;                       // nothing here uses it
+	DWORD unused_1f4;
+	DWORD end;                               // 0x1f8: k_cache_table_end
+	DWORD unused_1fc;
 };
 CHECK_SIZE(s_cache_table, 0x200);
 
-struct s_file_time { DWORD low, high; };     // a time as two halves, 4-byte aligned
-CHECK_SIZE(s_file_time, 0x8);
+struct s_time { DWORD low, high; };          // FILETIME in 100 ns units since 1601. Two halves allow 4-byte alignment
+CHECK_SIZE(s_time, 0x8);
 
-struct s_file_attribute_data                 // 0x24 bytes
+struct s_file_attributes                     // 0x24 bytes: what GetFileAttributesEx tells of a file (WIN32_FILE_ATTRIBUTE_DATA)
 {
 	DWORD attributes;
-	s_file_time creation, access, write;     // 0x4
-	DWORD size_high, size_low;               // 0x1c
+	s_time created, accessed, written;       // 0x4
+	DWORD size_high, size;                   // 0x1c: file length in bytes, high half first
 };
-CHECK_SIZE(s_file_attribute_data, 0x24);
+CHECK_SIZE(s_file_attributes, 0x24);
 
 extern "C"
 {
@@ -403,9 +403,9 @@ extern "C"
 #define k_name_key L"Name"                     // the files with names are texts with lines "Name=value"
 #define k_line_end L"\r\n"
 
-struct s_system_time
+struct s_system_time                         // the parts of a time (SYSTEMTIME)
 {
-	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;
+	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;   // if year is 0, day picks the nth weekday (1 to 4, 5 for last)
 };
 CHECK_SIZE(s_system_time, 0x10);
 
@@ -416,19 +416,19 @@ struct s_time_zone                           // 0xac bytes
 	s_system_time standard_date;             // 0x44: when winter time begins, see RtlpCutoverTimeToSystemTime
 	LONG standard_bias;                      // 0x54: is added to `bias` in winter
 	WCHAR daylight_name[32];                 // 0x58
-	s_system_time daylight_date;             // 0x98: when summer time begins
+	s_system_time daylight_date;             // 0x98: when summer time begins, in local standard time. A zero month in either date disables both changes
 	LONG daylight_bias;                      // 0xa8: is added to `bias` in summer
 };
 CHECK_SIZE(s_time_zone, 0xac);
 
-struct s_find_data                           // 0x140 bytes
+struct s_find_data                           // 0x140 bytes: a file that was found in a folder (WIN32_FIND_DATA)
 {
 	DWORD attributes;
-	s_file_time creation, access, write;     // 0x4
-	DWORD size_high, size_low;               // 0x1c
+	s_time created, accessed, written;       // 0x4
+	DWORD size_high, size;                   // 0x1c: file length in bytes, high half first
 	DWORD reserved[2];
-	char name[k_path_size];                    // 0x2c
-	char short_name[14];                     // 0x130
+	char name[MAX_PATH];                     // 0x2c
+	char short_name[14];                     // 0x130: the search returns an empty string
 };
 CHECK_SIZE(s_find_data, 0x140);
 
@@ -438,8 +438,8 @@ struct s_find_content_data
 {
 	s_find_data file;
 	DWORD offering_low, offering_high;       // 0x140
-	DWORD kind_bits;                         // 0x148
-	char directory[k_path_size];               // 0x14c: its path, without a backslash at the end
+	DWORD kind_bits;                         // 0x148: all kinds from the file. One bit in common with the search mask suffices
+	char directory[MAX_PATH];               // 0x14c: its path, without a backslash at the end
 	WCHAR display_name[k_display_name_size];   // 0x250
 };
 CHECK_SIZE(s_find_content_data, 0x350);
@@ -447,7 +447,7 @@ CHECK_SIZE(s_find_content_data, 0x350);
 struct s_find_save_data
 {
 	s_find_data file;
-	char directory[k_path_size];               // 0x140: its path, with a backslash at the end
+	char directory[MAX_PATH];               // 0x140: its path, with a backslash at the end
 	WCHAR display_name[k_display_name_size];   // 0x244
 };
 CHECK_SIZE(s_find_save_data, 0x344);
@@ -461,13 +461,13 @@ extern "C"
 	HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data);
 	BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data);
 	DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight);
-	BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time);
-	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time);
+	BOOL WINAPI FileTimeToSystemTime(const s_time *file_time, s_system_time *system_time);
+	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_time *file_time);
 	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
 	DWORD WINAPI video_cable_kind(void);     // src/dsound/video_cable.cpp
 
 	extern HANDLE g_process_heap;                             // the heap that LocalAlloc uses; start-up makes it
-	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, with 4 for the pointer in front
+	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, and for the pointer in front
 	extern qword g_original_code_descriptor;                  // that of the kernel's code segment before its limit was lowered; 0 if it was not
 	extern const s_tls_directory g_tls_directory;             // the variables that each thread has for itself
 	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard

@@ -90,6 +90,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 	{
 		if (range->address > address)
 		{
+			// the new one belongs in front of this range, or becomes its beginning
 			if (address + size == range->address)
 			{
 				range->address = address;
@@ -102,6 +103,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 		}
 		else if (range->address + range->size == address)
 		{
+			// this range ends where the new one begins: its record goes, and the search goes on with both as one
 			address = range->address;
 			size += range->size;
 			*link = range->next;
@@ -126,18 +128,73 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 	}
 }
 
+// Commits memory with the function that the caller of RtlCreateHeap has given, or with the kernel's. Returns the status.
+__forceinline NTSTATUS commit_pages(s_heap *heap, void **address, SIZE_T *size)
+{
+	if (heap->commit != 0)
+		return heap->commit(heap, address, size);
+	else
+		return NtAllocateVirtualMemory(address, 0, size, MEM_COMMIT, PAGE_READWRITE);
+}
+
+// Finds the block in front of `range`, which is the one with k_block_last. If segment->last is not that block, goes from block to block: from the
+// first one after `previous`, the range before, or from the beginning of the segment. False if the chain ends without such a block. If it ends at
+// `next`, where the range begins, the one before that counts.
+__forceinline bool find_last_block(s_heap_segment *segment, s_heap_range *range, s_heap_range *&previous, s_heap_block *next, s_heap_block *&last)
+{
+	s_heap_block *before, *entry;
+
+	last = segment->last;
+	if (!(last->flags & k_block_last) || (ULONG_PTR)(last + last->size) != range->address)
+	{
+		if (previous == 0)
+			entry = segment->first;
+		else
+		{
+			entry = (s_heap_block *)previous->size;
+			entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address);   // volatile only for the compiler
+		}
+		while (!(entry->flags & k_block_last))
+		{
+			before = entry;
+			entry += entry->size;
+			if (entry >= segment->end || entry->size == 0)
+			{
+				if (entry != next)
+					return false;
+				entry = before;
+				break;
+			}
+		}
+		last = entry;
+	}
+	return true;
+}
+
+__forceinline void find_largest_range(s_heap_segment *segment)
+{
+	s_heap_range *range;
+
+	range = segment->ranges;
+	while (range != 0)
+	{
+		if (range->size >= segment->largest_range)
+			segment->largest_range = range->size;
+		range = range->next;
+	}
+}
+
 // Commits memory from the first range of a segment that is large enough and makes one block of it, which is in no list yet. If
 // `wanted` is not 0, the range must begin there. `size` is in bytes: the callers give whole pages, and it comes back as what was
-// committed. Returns 0 if there is no such range or no memory. The block in front of the range is the one that is marked as the last;
-// where that ends is not checked. As in the original this also returns 0 if the chain of blocks has no such block and ends elsewhere, as in
-// a damaged heap: the memory then stays committed though no block has it.
+// committed. Returns 0 if there is no such range or no memory. Only the quick check of segment->last tests where the block
+// ends. The walk can accept the first block marked k_block_last. As in the original, if the walk fails after the commit,
+// the function returns 0 and the memory stays committed though no block has it.
 // @retail 0x2d32e9
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {
 	s_heap_range *range, *previous, **link;
-	s_heap_block *last, *block, *before, *entry;
+	s_heap_block *last, *block;
 	void *address;
-	NTSTATUS status;
 
 	previous = 0;
 	link = &segment->ranges;
@@ -145,46 +202,18 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 	{
 		if (range->size >= *size && (wanted == 0 || range->address == (ULONG_PTR)wanted))
 		{
-			// commits the memory
 			address = (void *)range->address;
-			if (heap->commit != 0)
-				status = heap->commit(heap, &address, size);
-			else
-				status = NtAllocateVirtualMemory(&address, 0, size, MEM_COMMIT, PAGE_READWRITE);
-			if (!NT_SUCCESS(status))
+			if (!NT_SUCCESS(commit_pages(heap, &address, size)))
 				return 0;
 			segment->uncommitted_pages -= *size / PAGE_SIZE;
 			if (segment->largest_range == range->size)
 				segment->largest_range = 0;
-			// The block in front of the range loses k_block_last. If segment->last is not that block, looks for it: from the first block
-			// after the range before, or from the beginning of the segment.
-			last = segment->last;
 			block = (s_heap_block *)address;
-			if (!(last->flags & k_block_last) || (ULONG_PTR)(last + last->size) != range->address)
-			{
-				if (previous == 0)
-					entry = segment->first;
-				else
-				{
-					entry = (s_heap_block *)previous->size;
-					entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address);   // volatile only for the compiler
-				}
-				while (!(entry->flags & k_block_last))
-				{
-					before = entry;
-					entry += entry->size;
-					if (entry >= segment->end || entry->size == 0)
-					{
-						if (entry != (s_heap_block *)address)
-							return 0;
-						entry = before;
-						break;
-					}
-				}
-				last = entry;
-			}
+			if (!find_last_block(segment, range, previous, block, last))
+				return 0;
 			last->flags &= ~k_block_last;
-			// takes the memory out of the range, which may be used up
+			// Takes the memory out of the range. If nothing is left of it, the new block reaches the end of the segment or the blocks behind the range, of
+			// which the last one is marked already
 			range->address += *size;
 			range->size -= *size;
 			if (range->size == 0)
@@ -214,17 +243,9 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 			block->previous_size = last->size;
 			if (!(block->flags & k_block_last))
 				(block + block->size)->previous_size = block->size;
-			// the range was the largest one: looks which is now
+			// the range was the largest one
 			if (segment->largest_range == 0)
-			{
-				range = segment->ranges;
-				while (range != 0)
-				{
-					if (range->size >= segment->largest_range)
-						segment->largest_range = range->size;
-					range = range->next;
-				}
-			}
+				find_largest_range(segment);
 			return block;
 		}
 		previous = range;
@@ -268,7 +289,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 		previous_size = heap->entry.size;
 	else
 		previous_size = 0;
-	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> k_unit_shift);
+	size = (WORD)(first - &segment->entry);
 	// the header of the first block must be committed as well
 	if ((void *)(first + 1) >= uncommitted)
 	{

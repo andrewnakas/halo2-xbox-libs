@@ -24,7 +24,7 @@ struct s_accepted_record          // 0x120 bytes: an accepted invitation, kept f
 	word pad_66;
 	int64 time;                   // 0x68: when it was accepted, as a time of the kernel
 	s_user_id users[k_most_users];   // 0x70: everybody on this console
-	byte unknown_a0[0x120 - 0xa0];   // 0xa0: stays 0; nothing uses it
+	byte reserved_a0[0x120 - 0xa0];  // 0xa0: zero when saved
 };
 CHECK_SIZE(s_accepted_record, 0x120);
 
@@ -33,7 +33,7 @@ struct s_accepted                 // 0x9c bytes: the same for the title
 	s_friend sender;
 	word pad_56;
 	qword user_id;                // 0x58
-	dword unknown_60;             // 0x60: stays 0; nothing here sets it
+	dword reserved_60;            // 0x60: the output starts cleared
 	int64 time;                   // 0x64
 	s_user_id users[k_most_users];   // 0x6c
 };

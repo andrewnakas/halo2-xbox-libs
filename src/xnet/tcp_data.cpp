@@ -99,7 +99,7 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 	dword room = MAX(socket->send_size - socket->sending_size, most);
 	if (left > room)
 		request->size = left = most;
-	char *data = buffer->data;
+	byte *data = buffer->data;
 	dword data_left = buffer->size;
 	while (left > 0)
 	{
@@ -269,7 +269,7 @@ void c_stack::tcp_send_packet(s_socket *socket, s_stream_packet *packet, long ag
 			send_ip_packet(packet, socket->remote_address, k_protocol_tcp, &socket->route);
 		}
 	}
-	// the time doubles with each try
+	// for the first packet, double the base delay for each retry before applying the lower and upper limits
 	if (packet == first_packet(socket))
 	{
 		dword least = SECONDS((socket->flags & k_socket_window_closed) ? parameters.min_wait_seconds : parameters.min_repeat_seconds);
@@ -364,8 +364,8 @@ long c_stack::tcp_window_is_closed(s_socket *socket)
 }
 
 // Takes a confirmation of the other side: frees the packets that have arrived whole, adapts how much may be under way, and sends the
-// next ones. `confirmed` is the number of the next byte that the other side expects. If it lies inside of a packet, that packet stays. Only a
-// confirmation that frees a packet counts as progress.
+// next ones. `confirmed` is the number of the next byte that the other side expects. An acknowledgment inside a packet can
+// advance that number and finish a round trip measurement. The packet stays until its last byte is acknowledged.
 // @retail 0x3de6a1
 void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 {
@@ -377,6 +377,7 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 		if (socket->measured_time != 0 && is_after(confirmed, socket->measured_sequence))
 			tcp_measure_round_trip(socket);
 		s_stream_packet *packet = first_packet(socket);
+		// Stop at the first unsent packet or one whose last byte is still unconfirmed.
 		while (packet != 0)
 		{
 			if (packet->tries == 0 || is_before(confirmed, packet->end_sequence))
@@ -389,7 +390,7 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 			packet = packet_or_none(next, &socket->sending);
 		}
 	}
-	// how much may be under way: more with each confirmation, quickly at first, then slowly
+	// the window grows quickly at first, then slowly. In recovery, freeing a packet brings it back to the slow start limit.
 	long recovering = HAS_FLAG(socket->flags, k_socket_recovering);
 	if (recovering)
 	{
@@ -440,7 +441,7 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 	}
 	else if (socket->flags & k_socket_window_closed)
 	{
-		// the other side is there, it only has no room: that must not count as a failed try
+		// for a closed window, take one try off near the limit if the acknowledgment reaches the packet's start
 		s_stream_packet *packet = first_packet(socket);
 		if (!is_before(confirmed, packet->sequence) && packet->tries >= parameters.repeat_tries - 1)
 			packet->tries--;
@@ -448,7 +449,8 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 	else if (socket->confirmed != socket->send_next && !recovering)
 	{
 		// data is under way, but the confirmation frees no packet: perhaps a later packet has come before an earlier one. If this happens
-		// several times in a row, the earlier one counts as lost
+		// several times in a row, the earlier one counts as lost. As in the original a packet with data counts here, too, which only repeats the last
+		// confirmation: so in a stream with data both ways packets go out twice that were not lost
 		if (++socket->same_confirmations >= k_same_confirmations_limit)
 			tcp_repeat_early(socket);
 	}
@@ -536,7 +538,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 			size -= part;
 			sequence += part;
 		}
-		// the rest goes into the list; without memory it is lost, and the other side will repeat it
+		// the rest goes into the list. Without memory it is lost and has to be sent again.
 		s_segment *segment = (s_segment *)heap_allocate(size + k_received_header_size, k_received_segment_tag);
 		if (segment == 0)
 			return socket;

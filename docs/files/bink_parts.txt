@@ -1,0 +1,8 @@
+convert_body.h: | Defines the row converters shared by the pixel formats.
+convert_end.h: | Clears the macros for one pixel format before the next.
+convert_mmx.inc: | Shares row pointers and color calculations among the MMX converters.
+convert_mmx16.inc: | Builds rows of 16-bit pixels with MMX.
+convert_mmx32.inc: | Builds rows of 32-bit pixels with MMX.
+orig/fft_readme.txt: | Describes Takuya Ooura's Fourier, cosine and sine transforms.
+orig/fft_static.h: | Keeps the transform helpers local to fft.c.
+orig/fftsg.c: 36d450 36d5a0 36d620 36da60 36df20 36e000 36e130 36e180 36e200 36ea60 36f2e0 36f6b0 36fc20 3701b0 370800 3709f0 370c10 370cb0 370d50 370e10 370ed0 3710b0 371120 371520 3719c0 371a60 371b00 371c30 371d60 371ea0 | Computes the transforms used by the audio decoder. Begin with rdft and ddct.

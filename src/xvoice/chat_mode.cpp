@@ -1,6 +1,6 @@
 // The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame,
-// which fills the queue every 20 ms, and run_work, which empties it. Local talkers are encoded for the title, which sends the
-// packets; remote talkers are decoded for the headphones.
+// which schedules work every 20 ms, and run_work, which takes the last entry first. Local talkers are encoded for the title
+// to send over the network. Remote talkers are decoded for headphones or speakers.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -19,7 +19,7 @@ void c_chat_mode::schedule_encoding(c_local_talker *talker)
 	work_time += k_encode_time;
 }
 
-// Queues the packet of a remote talker for decoding.
+// Queues a remote talker for decoding and adds one decode interval to the pending work time.
 // @retail 0x333515
 void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 {
@@ -147,8 +147,8 @@ c_remote_talker *c_chat_mode::take_free_remote()
 	return result;
 }
 
-// Adds a remote talker and starts its stream. Nobody hears it before the title sets a priority or mix bins for it. Returns E_FAIL if it is
-// there already or if no place is free.
+// Adds a remote talker and starts its stream. On reuse, unmute_port can restore the last talker's volumes before
+// the title sets a priority or mix bins. Returns E_FAIL if the talker is there already or if no place is free.
 // @retail 0x33370e
 HRESULT c_chat_mode::register_remote(_XUID xuid)
 {
@@ -342,7 +342,7 @@ HRESULT c_chat_mode::fetch_packets()
 	return result;
 }
 
-// Gives packets to the queue of a remote talker, see c_remote_talker::submit_packets. Returns E_FAIL if it is not registered.
+// Queues the complete 10-byte packets for a remote talker, ignoring trailing bytes and returning E_FAIL for an unknown ID.
 // @retail 0x333a70
 HRESULT c_chat_mode::submit_packets(_XUID xuid, void *data, DWORD size)
 {
@@ -357,14 +357,15 @@ HRESULT c_chat_mode::submit_packets(_XUID xuid, void *data, DWORD size)
 // @retail 0x333aa6
 HRESULT c_chat_mode::set_headphone_gain(DWORD port, float gain)
 {
-	LONG value = (LONG)(gain * k_effect_one);
+	double exact = gain * k_effect_one;       // the original does not round the product to a float, which would make it 1 more at times
+	LONG value = (LONG)exact;
 	s_device *device = this->device;
 	DWORD first = g_voice_engine->params.first_effect;
 	return IDirectSound_SetEffectData(device, first + port, k_effect_gain, &value, sizeof(value), 0);
 }
 
-// Returns true if the last frame of a remote talker was decoded, false if it was silence or if the talker is not registered. The
-// frame is played after this one, and an error of the decoder is not noticed.
+// Returns true after a packet goes to the decoder, even on an error. The flag stays
+// set until prepare_silence or reset. Returns false for an unregistered talker.
 // @retail 0x333ae3
 BOOL c_chat_mode::is_talking(_XUID xuid)
 {
@@ -506,7 +507,7 @@ void c_chat_mode::unmute_port(c_local_talker *talker)
 		remotes[i]->unmute_port(talker->port);
 }
 
-// Changes the voice of a local talker, see c_microphone_input::set_voice_mask.
+// Sets the local chat encoder's voice mask for the next frame, returning E_FAIL if the encoder is missing or rejects it.
 // @retail 0x333d7f
 HRESULT c_chat_mode::set_voice_mask(c_local_talker *talker, const _XHV_VOICE_MASK *mask)
 {
@@ -521,7 +522,7 @@ void c_chat_mode::add_talker(c_local_talker *talker)
 	unmute_port(talker);
 }
 
-// Takes a local talker out of the mode, who does not hear the others anymore.
+// Takes a local talker out of the mode and mutes the others at that port. See c_remote_talker::mute_port for how long.
 // @retail 0x333daa
 void c_chat_mode::remove_talker(c_local_talker *talker)
 {
@@ -563,7 +564,7 @@ void c_chat_mode::do_work()
 		set_headphone_gain(talkers[i]->port, 0.125f - talkers[i]->voice_time * ((0.125f - 0.03125f) / (float)k_max_voice_time));
 }
 
-// Removes a remote talker and ends its stream; all its outputs become silent. Returns E_FAIL if it is not registered.
+// Removes the remote talker and flushes its stream for reuse, returning E_FAIL for an unknown ID.
 // @retail 0x333eae
 HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 {
@@ -600,7 +601,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 	return E_FAIL;
 }
 
-// Does a part of the work, see run_work (deferred procedure of the timer).
+// Runs up to two queued chat jobs on a timer tick, leaving a lone job for a call that drains the queue.
 // @retail 0x333f93
 void __stdcall c_chat_mode::timer_expired(_KDPC *, void *mode, void *, void *)
 {

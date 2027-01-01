@@ -394,7 +394,7 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 		if (old != 0)
 		{
 			// there is a buffer: is the room enough, or can it grow?
-			if (encoder->size - (encoder->bit != 0) - (dword)encoder->at + (dword)old >= bytes)
+			if (encoder->size - (encoder->bit != 0) - (dword)(encoder->at - old) >= bytes)
 				return 1;
 			if (encoder->flags & k_coder_set_buffer)
 			{

@@ -10,7 +10,7 @@
 
 #define k_register_silent 0xfff      // the registers take a volume in 12 bits: how many 1/64 of a decibel it lies below full strength
 
-// The filter for a sound from straight ahead, the same as the last two of g_head_filters.
+// The filter for both ears when there is no 3-D result or 3-D sound is disabled.
 extern const s_head_filter g_plain_head_filter;
 
 // Packs the numbers of the eight mix bins into two register values, five bits each. The voice's own come first, as they are in
@@ -71,7 +71,7 @@ void c_hardware_voice::compute_volumes(dword *volumes)
 		has_result = 1;
 	}
 
-	// `v` is the processor voice, `i` the mix bin
+	// `v` is the processor voice and `i` indexes its mix bin slots. The bin number is settings->mixbins[i].
 	dword bins_per_voice = settings->mixbin_count / voice_count;
 	for (dword v = 0; v < voice_count; v++)
 	{
@@ -149,8 +149,8 @@ void c_hardware_voice::compute_pitch(dword *pitch)
 	APU(VOICE_FORMAT) = voice_format(i); \
 	WRITE_VOLUMES(volumes, i);
 
-// Sends mix bins and volumes to the processor. This function and the next five always return 0. A voice without processor voices
-// only keeps its settings, and take_voices sends them later.
+// Sends routing and volumes to assigned processor
+// voices, otherwise leaving the settings for allocation.
 // @retail 0x381c23
 HRESULT c_hardware_voice::update_mixbins()
 {
@@ -170,7 +170,7 @@ HRESULT c_hardware_voice::update_mixbins()
 	return 0;
 }
 
-// Sends the volumes to the processor.
+// Sends each assigned processor voice its mix bin levels and does nothing when no voices are assigned.
 // @retail 0x381ce4
 HRESULT c_hardware_voice::update_volumes()
 {
@@ -285,7 +285,7 @@ HRESULT c_hardware_voice::set_envelope(const s_envelope *values)
 	}
 	if (flags & k_state_has_voices)
 	{
-		wait_for_room(voice_count * 9);
+		wait_for_room(voice_count * 9);      // as many writes for each voice
 		for (dword i = 0; i < voice_count; i++)
 		{
 			APU(VOICE) = voices[i];
@@ -355,7 +355,7 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 }
 
 // Sends the head filters for the voice's direction to the processor. A voice without a result of the 3-D sound, or with
-// DS3DMODE_DISABLE, gets that of a sound from straight ahead. For each of the two parameters null stands for what the voice itself
+// DS3DMODE_DISABLE, gets g_plain_head_filter for both ears. For each of the two parameters null stands for what the voice itself
 // has. The voice has two places for the filters and uses these in turn, so that the one in use never changes.
 // @retail 0x3812e0
 void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice_3d_result *result)
@@ -458,7 +458,7 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 }
 
 // Calculates the 3-D sound of the voice again and sends what has changed to the processor. Does nothing before the voice is started;
-// its own changes stay marked until then. A voice that pauses is started.
+// its own changes stay marked until then. A voice that is paused counts as started.
 // @retail 0x382032
 void c_hardware_voice::update_3d()
 {

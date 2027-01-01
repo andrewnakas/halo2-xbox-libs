@@ -8,8 +8,8 @@
 #define k_float_exponent 0x7f800000
 #define k_float_fraction 0x7fffff
 
-// For spectrum_compress, one for each range of values. The scales take a range to 0.1 .. 1; the last one is not used. A polynomial has the
-// factor of the fifth power first; each is 10^(-1/8), about 3/4, of the one before.
+// For spectrum_compress, one scale and one polynomial for each range of values. The
+// last scale is not used. A polynomial has the factor of the fifth power first.
 extern const float g_compress_scales[7];
 extern const float g_compress_polynomials[6][6];
 
@@ -23,7 +23,7 @@ float vector_dot_product(const float *a, const float *b, int count)
 	return sum;
 }
 
-// Multiplies a vector by a factor.
+
 // @retail 0x349bd0
 void vector_scale(const float *in, int count, float factor, float *out)
 {
@@ -39,7 +39,7 @@ float spectrum_compress(float value)
 	union { float number; int bits; } x;
 	const float *p;
 	float result, scaled;
-	int range;                  // 0 above 0.1, then a power of ten less each; compared as integers, which is quicker
+	int range;                  // 0 above 0.1, then a power of ten less each. The comparisons use the bits as integers.
 
 	x.number = value;
 	if (x.bits <= 0x358637bd)                 // 1e-6
@@ -102,9 +102,9 @@ float log2_fast(float value)
 	}
 }
 
-// Returns about 2 to the power of `value`: for 0 and more the reverse of log2_fast, with the same straight lines. As in the original the
-// result is 1.4 to 4 times too large for a negative number that is not whole: -0.25 gives 1.5, and -0.75 gives 1. The number is cut off
-// toward 0 for the exponent, and of 1 plus the rest only the fraction bits are used, which is right only if the rest is not negative.
+// Returns about 2 to the power of `value`: for 0 and more the reverse of log2_fast, with the same straight lines.
+// As in the original a negative fraction can give too large a result, for example 1.5 for -0.25 and 1 for -0.75.
+// The number is cut off toward 0 for the exponent, and of 1 plus the rest only the fraction bits are used.
 // @retail 0x357a60
 float exp2_fast(float value)
 {
@@ -145,7 +145,7 @@ float root4_fast(float value)
 	while (value < 0.1f)
 	{
 		value *= 10.0f;
-		factor *= 0.562341332f;
+		factor *= 0.562341332f;      // the fourth root of 0.1
 	}
 	return ((1.000097156f - value * 0.480156243f) * value + 0.464491546f) * factor;
 }

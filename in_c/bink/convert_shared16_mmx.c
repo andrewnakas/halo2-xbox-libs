@@ -4,16 +4,15 @@
 // The C version of src/bink/convert_shared16_mmx.asm.
 #include "convert_16.h"
 
-// What the converters without colors calculate with; convert_set_surface sets it for the format of the surface. MMX wants each number four times,
-// so that each entry has it in both halves.
+// convert_set_surface repeats each MMX parameter in four 16-bit words. The masks below select the first copy.
 extern u32 g_mmx_gray_to_16[2];    // puts a level into red, green and blue: for 5 bits each it has the bits 0, 5 and 10
 extern u32 g_mmx_scale_16[2];      // 65536 times what a brightness counts, so that 235 becomes 31, or 15 for formats with 4 bits
-extern u32 g_mmx_top_16[2];        // 7fffh less the highest level
+extern u32 g_mmx_top_16[2];        // 0x7fff (largest signed word) minus the highest level
 extern u32 g_gray_16[256];         // the pixel of each brightness, for gray_16_table
 
 static const s_color_format k_wide_format = { make_pixel_16, 2, 2, 0 };
 
-// Gives the gray pixel of a brightness: its level times gray_to_16.
+// Scale with 16 fractional bits, clamp to the format's maximum, then copy the level into all three colors.
 static u32 gray_pixel(u8 brightness)
 {
 	u32 level = level_of(brightness, g_mmx_scale_16[0] & 0xffff, 16), highest = 0x7fff - (g_mmx_top_16[0] & 0xffff);
@@ -33,7 +32,7 @@ void gray_16_mmx(u32 fours)
 	convert_gray_rows(gray_pixel, 2, 1, fours);
 }
 
-// Does the same, doubled in width.
+// Doubles each gray pixel in two rows. The original needs an even number of groups of four.
 // Stands for 0x3f40e0.
 void wide_gray_16_mmx(u32 fours)
 {
@@ -47,14 +46,14 @@ void wide_16_mmx(u32 fours)
 	convert_color_rows(&k_wide_format, fours, 0);
 }
 
-// Does the same for rows that begin with an odd column.
+// Doubles each color pixel in two rows starting at an odd column.
 // Stands for 0x3f4480.
 void wide_odd_16_mmx(u32 fours)
 {
 	convert_color_rows(&k_wide_format, fours, 1);
 }
 
-// Converts two rows without colors, by the table g_gray_16. Nothing calls it.
+// Converts two rows without colors, by the table g_gray_16. Only the tests call it.
 // Stands for 0x3f4890.
 void gray_16_table(u32 fours)
 {

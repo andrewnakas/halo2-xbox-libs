@@ -37,7 +37,7 @@ void __stdcall d3d_send_points(s_device *device)
 	}
 	else
 	{
-		// the eight parameters: the three factors, the difference of the limits three times, minus the lower limit divided by it, the lower limit
+		// three scaled factors, the difference of the limits three times, minus the lower limit divided by it, the lower limit
 		float a = as_float(g_render_states[_rs_point_scale_a]);
 		float b = as_float(g_render_states[_rs_point_scale_b]);
 		float c = as_float(g_render_states[_rs_point_scale_c]);
@@ -175,9 +175,9 @@ void __stdcall d3d_send_texture_states(s_device *device, dword changed)
 			dword control = states[_ts_first_level] << 26 | states[_ts_alpha_kill] | states[_ts_color_key_mode] | k_texture_last_level;
 			if (device->textures[i] != 0)
 				control |= k_texture_enabled;
-			// the filters: point and linear go to the chip as they are. If one of the two is anisotropic and none beyond that, both become linear,
-			// with the anisotropy - 1 in the control word, or point if the anisotropy is 0. If one is beyond that, it is a convolution with one of
-			// two kernels
+			// The chip gets minification combined with the mip filter. Anisotropic filtering in either direction makes both filters linear,
+			// with the anisotropy - 1 in the control word, or point if the anisotropy is 0. A higher filter in either direction takes
+			// precedence and uses convolution in both.
 			dword minify = states[_ts_minify];
 			dword magnify = states[_ts_magnify];
 			dword kernel = k_kernel_quincunx;
@@ -247,7 +247,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		dword source = (g_render_states[_rs_fog_by_range] == 0) + 1;      // 0 = the alpha of the specular color, 1 = distance, 2 = depth
 		dword formula;
 		float bias, scale;
-		if (mode == k_fog_from_vertex)
+		if (mode == k_fog_from_vertex)      // Vertex fog takes its factor directly from the specular alpha.
 		{
 			bias = 1.0f;
 			scale = 1.0f;
@@ -263,7 +263,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		}
 		else
 		{
-			if (mode == k_fog_exp)
+			if (mode == k_fog_exp)      // Exponential fog uses density in place of the start and end distances.
 			{
 				bias = 1.5f;
 				formula = NV097_SET_FOG_MODE_V_EXP;
@@ -276,14 +276,14 @@ void __stdcall d3d_send_fog(s_device *device)
 				scale = density * -0.212330028f;      // - 1 / (2 * sqrt(ln 256))
 			}
 		}
-		push_dword *push = begin_push(device);
+		push_dword *push = begin_push(device);      // Send the formula and its parameters together.
 		push_2(push, METHOD(2, NV097_SET_FOG_GEN_MODE), source, 1);
 		push_1(push + 3, METHOD(1, NV097_SET_FOG_MODE), formula);
 		push[5] = METHOD(3, NV097_SET_FOG_PARAMS);
 		((float *)push)[6] = bias;
 		((float *)push)[7] = scale;
 		push[8] = 0;
-		if (device->pixel_shader != 0 && device->final_combiner != 0)
+		if (device->pixel_shader != 0 && device->final_combiner != 0)      // Keep the shader's own blend if it supplies one.
 			device->put = push + 9;
 		else
 		{
@@ -294,7 +294,7 @@ void __stdcall d3d_send_fog(s_device *device)
 	}
 	else
 	{
-		push_dword *push = begin_push(device);
+		push_dword *push = begin_push(device);      // Restore the ordinary blend unless the shader supplies it.
 		push_1(push, METHOD(1, NV097_SET_FOG_ENABLE), 0);
 		if (device->pixel_shader != 0 && device->final_combiner != 0)
 			device->put = push + 2;
@@ -335,7 +335,7 @@ dword __stdcall d3d_color_sources()
 	return sources;
 }
 
-struct s_light                // the first part is the public D3DLIGHT8 ..
+struct s_light                // the fields through phi are the public D3DLIGHT8
 {
 	dword kind;               // k_light_
 	float diffuse[4], specular[4], ambient[4];
@@ -343,7 +343,7 @@ struct s_light                // the first part is the public D3DLIGHT8 ..
 	float range, falloff;
 	float attenuation[3];
 	float theta, phi;
-	dword unknown_68;         // .. the rest is calculated when the title sets the light; but nothing uses this one
+	dword unused_68;
 	float back_direction[3];  // against the direction of the light
 	float spot_falloff[3];
 	float cone_scale, cone_offset;
@@ -425,6 +425,7 @@ push_dword *__stdcall d3d_push_specular(push_dword *push)
 	dword sides = g_render_states[_rs_two_sided];
 	float offset, slope, half_offset, half_slope;
 	float power = device->materials[0].power;
+	// three numbers for the power, then for half of it: the third is the constant below the line in the fraction of d3d_specular_factors
 	push[0] = METHOD(6, NV097_SET_SPECULAR_PARAMS);
 	d3d_specular_factors(power, &offset, &slope);
 	d3d_specular_factors(power * 0.5f, &half_offset, &half_slope);
@@ -453,8 +454,8 @@ push_dword *__stdcall d3d_push_specular(push_dword *push)
 	return push;
 }
 
-// Writes the light that comes from everywhere, the glow of the material and its alpha, for each side. Returns the next free
-// place.
+// Writes the ambient light, the glow of the material and its diffuse alpha for the front. With two-sided lighting it does the same
+// for the back. Returns the next free place.
 // @retail 0x400750
 push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 {
@@ -472,8 +473,8 @@ push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 		green *= 0.003921569f;
 		blue *= 0.003921569f;
 		float factor_red, factor_green, factor_blue;
-		// The chip adds a color that is the same for all vertices to the one that comes from the vertex times a factor. The ambient color comes from
-		// the vertex: the light is the factor. The glow comes from it: the factor is 1. Neither does: the factor is 0
+		// The chip adds a constant color to the vertex color times a factor. If the vertex supplies ambient color the factor is the light.
+		// Otherwise the factor is 1 if the vertex supplies the glow, 0 if neither.
 		if (sources & k_sources_ambient)
 		{
 			factor_red = red;
@@ -539,7 +540,6 @@ __forceinline push_dword *next_push(s_device *device, push_dword *push)
 	return begin_push(device);
 }
 
-// Writes a command with one float.
 __forceinline void push_float(push_dword *push, dword header, float a) { push[0] = header; ((float *)push)[1] = a; }
 
 // Writes three floats. `volatile` here and below is only for the compiler: it keeps the order of loads and stores.
@@ -618,9 +618,9 @@ __forceinline void push_position(push_dword *&push, s_device *device, const s_li
 	push += 9;
 }
 
-// Sends lighting: the switches and the material, then each light that is marked, or only its colors if just the material has changed. A directional
-// light has a direction and the direction halfway to the viewer, every other one a position, a range and how it falls with the distance, and a
-// spotlight also its cone.
+// Sends the lighting switches and material if marked, then each marked light. With k_changed_light_colors it also sends the colors
+// of the other lights. A directional light has a direction and the direction halfway to the viewer, every other one a position,
+// a range and how it falls with the distance, and a spotlight also its cone.
 // @retail 0x400a20
 void __stdcall d3d_send_lights(s_device *device, dword changed)
 {
@@ -710,7 +710,7 @@ void __stdcall d3d_send_matrices(dword changed, s_device *device)
 	struct { s_matrix_values model_eye, inverse, blend_eye, model_screen; } m;
 	if ((changed & k_changed_own_matrices) || !uses_fixed_pipeline(device))
 		return;
-	// the first matrix, with its inverse
+	// the first matrix, with its inverse if normals are needed
 	push_dword *push = begin_push(device);
 	d3d_multiply_matrices(m.model_eye.m, device->matrices[k_matrix_world], device->matrices[k_matrix_view]);
 	push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX), m.model_eye.m);

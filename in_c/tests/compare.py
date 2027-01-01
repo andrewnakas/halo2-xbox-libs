@@ -56,7 +56,7 @@ def parts(seen, wanted):
 
 
 def same(address, name, original, ported, what=''):
-    """The two results must be equal in every bit."""
+    """Compare by Python equality. For byte strings show bytes around the first difference."""
     if original != ported:
         a, b = original, ported
         if isinstance(a, (bytes, bytearray)):
@@ -102,7 +102,7 @@ SPECIAL = [0.0, -0.0, 1.0, -1.0, 1.1754944e-38, -1.1754944e-38, 1e-45, -1e-45, 3
 
 
 def floats(r, n, kind='sound'):
-    """n floats as bytes. sound: samples of 16 bits; wide: of either sign, from 2^-60 up to 2^61; small: from -1 to 1; zeros: only 0, -0, 1 and -1;
+    """n floats as bytes. sound: floats in the signed 16-bit range; wide: of either sign, from 2^-60 up to 2^61; small: from -1 to 1; zeros: only 0, -0, 1 and -1;
     edge: many of the smallest and largest numbers, infinities and NaN."""
     if kind == 'sound':
         values = [r.uniform(-32768.0, 32767.0) for _ in range(n)]
@@ -118,7 +118,7 @@ def floats(r, n, kind='sound'):
 
 
 def cancelling(r, n, stride=1):
-    """Two vectors of n floats from -1 to 1 but for two pairs of places, `stride` or a multiple of it apart, whose products are 2^70 and -2^70: what
+    """Two vectors of n floats from -1 to 1 but for up to two pairs of places, `stride` or a multiple of it apart, whose products are 2^70 and -2^70: what
     is added to one of them before the other one comes is lost, so the order of the additions shows in the sum."""
     a, b = ([r.uniform(-1.0, 1.0) for _ in range(n)] for _ in range(2))
     places = list(range(r.randrange(stride), n, stride))

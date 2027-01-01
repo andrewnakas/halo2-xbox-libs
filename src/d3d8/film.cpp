@@ -1,7 +1,7 @@
 // Makes pictures and films of the game for a tool on another computer. Begin with d3d_film_after_swap. The tool is not known; what it does shows only
 // here. It writes a command into `tool_command` of the device and an address into `tool_data`; the library looks there whenever a swap finishes and
 // answers in `tool_command`. A frame is the front buffer, whole or made smaller, after a header of 64 bytes. It goes to the tool, which fetches it
-// from memory, or into a file on the hard disk (k_film_file_name), which can be played back to the tool afterward.
+// from memory, or into a file on the hard disk (g_film_file_name), which can be played back to the tool afterward.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -49,27 +49,27 @@ extern "C" int __cdecl sprintf(char *text, const char *format, ...);            
 
 #define ROUND_TO_SECTORS(bytes) ((bytes) + 0x1ff & ~0x1ff)      // to a multiple of 512 bytes: files are read and written in such units
 #define k_file_wait_milliseconds 1000           // how long the file may take for a frame
-#define WAIT_TIMEOUT 0x102                    // of WaitForSingleObject
+#define WAIT_TIMEOUT 0x102                      // of WaitForSingleObject
 #define k_no_interval 0xffffffff                // g_film_saved_interval: the title has its own interval
-#define k_largest_file 0x40000000               // bytes that are set aside for a film
+#define k_largest_file 0x40000000               // upper limit in bytes on the space requested for a film
 
 struct s_picture_file        // in front of each picture
 {
 	int64 time;              // clock and rate of QueryPerformanceCounter
 	int64 frequency;
-	dword unknown_10[2];     // nothing here sets or reads them
+	dword unused_10[2];      // part of the frame on disk
 	long frame;              // its number; counts down when the film is played
-	byte unknown_1c[0x40 - 0x1c]; // nor this
+	byte unused_1c[0x40 - 0x1c];  // the rest of the 64-byte header
 };
 CHECK_SIZE(s_picture_file, 0x40);
 
 extern dword g_film_frame_size;          // bytes of a frame, header and picture
 extern dword g_film_question;            // the last one of the tool
 extern IO_STATUS_BLOCK g_film_status;
-extern dword g_film_order_flags;         // `flags` of the last order
+extern dword g_film_order_flags;         // flags of the last order, with bit 0 cleared on playback
 extern dword g_film_saved_interval;      // the title's interval while the film has its own, or k_no_interval
-extern int64 g_film_last_time;           // when a frame was last due, on the clock of QueryPerformanceCounter, taken or not; 0 = none yet
-extern long g_film_frame_count;          // frames that were taken; while the film is played it counts down, and goes on below 0
+extern int64 g_film_last_time;           // capture time before the file wait, even for a skipped write. Zero before the first frame
+extern long g_film_frame_count;          // frames submitted to the file or handed to the tool. Counts down on playback and can go below 0
 extern int64 g_film_interval;            // from one frame to the next, on the same clock
 extern dword g_film_order_last;          // `last` of the last order
 extern LARGE_INTEGER g_film_position;    // where in the file the next frame is written or read
@@ -118,9 +118,9 @@ __forceinline void wait_for_frame(s_device *device)
 
 // Takes a frame, or reads the next one of the film while it is played (k_tool_plays). A new frame is the front buffer, drawn into the tool's memory
 // in the size that the tool wants; it goes into the file, or the tool fetches it. Nothing happens if the time for the next frame has not come. If the
-// file is still busy with the last frame after a second, this one is left out; the next is due one interval after the time at which this one was, so
-// perhaps at once. A frame of the film that the kernel refuses to read has the number 0; one that takes longer than a second is read again at the
-// next swap. As in the original an error that only comes up while the frame is being read is not noticed: the tool gets what is in memory.
+// file is still busy with the last frame after a second, this one is left out. The next interval starts at the clock reading before
+// the wait. A frame that the kernel refuses to read has the number 0. A read that times out is tried again at the next opportunity.
+// As in the original an error that only comes up while the frame is being read is not noticed: the tool gets what is in memory.
 // @retail 0x401230
 void __stdcall d3d_film_frame()
 {
@@ -183,15 +183,17 @@ void __stdcall d3d_film_frame()
 	dword height = front->height();
 	dword width = front->width();
 	s_surface target;
-	make_frame_surface(width, height, shift, true_color, (dword)device->tool_data + sizeof(s_picture_file) & k_physical_bits, &target);
+	make_frame_surface(width, height, shift, true_color, SHORT_ADDRESS(device->tool_data) + sizeof(s_picture_file) & k_physical_bits, &target);
 	d3d_draw_scaled_copy(&target, front, scales[shift]);
 	D3DResource_Release(front);
+	// Wait for the chip to finish the copy before recording its time.
 	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
 	LARGE_INTEGER *times = (LARGE_INTEGER *)device->tool_data;
 	QueryPerformanceCounter(times);
 	times++;
 	QueryPerformanceFrequency(times);
 	((s_picture_file *)(times - 1))->frame = g_film_frame_count;
+	// Round a file write up to whole sectors. Otherwise the tool takes the frame from memory.
 	if (g_film_options & k_film_to_file)
 	{
 		dword bytes = ROUND_TO_SECTORS(g_film_frame_size);
@@ -209,7 +211,7 @@ void __stdcall d3d_film_frame()
 	}
 }
 
-// Exchanges the presentation interval for the tool's while a film is made.
+// Uses the tool's interval during capture if the order specifies one.
 // @retail 0x4015e0
 void __stdcall d3d_film_before_swap()
 {
@@ -255,8 +257,8 @@ struct s_bitmap_header       // the public BITMAPINFOHEADER; only its last membe
 };
 CHECK_SIZE(s_bitmap_header, 0x28);
 
-// Makes the file for a film new, for writing, and sets `space` bytes aside for it at once. Returns false if the kernel does not make the file;
-// whether it got the space is not looked at.
+// Creates a film file for writing and requests `space` bytes. Returns false if the kernel does not make the file.
+// The calls that set the length are unchecked.
 __forceinline bool create_film_file(LARGE_INTEGER &space)
 {
 	OBJECT_ATTRIBUTES attributes;
@@ -385,6 +387,7 @@ void __stdcall d3d_film_after_swap()
 		break;
 	}
 	case k_tool_wait:
+		// Wait for the tool to clear its command, then handle a frame in this same call.
 		while (command != 0)
 		{
 			Sleep(1);
@@ -401,7 +404,7 @@ void __stdcall d3d_film_after_swap()
 		switch (g_film_question)
 		{
 		case 1:      // which version is this
-			sprintf((char *)data[1], "%s:%s", "1.00.5849.1", "Release");
+			sprintf(FROM_SHORT_ADDRESS(char, data[1]), "%s:%s", "1.00.5849.1", "Release");
 			device->tool_command = k_tool_answer;
 			break;
 		default:
@@ -420,7 +423,7 @@ void __stdcall d3d_film_after_swap()
 			if (g_film_frame_count > 0)
 				g_film_frame_count--;
 		}
-		g_film_order_flags &= ~1;      // nothing here reads it
+		g_film_order_flags &= ~1;      // no later test here uses this bit
 		NtClose(g_film_file);
 		g_film_file = INVALID_HANDLE_VALUE;
 		playback_attributes.RootDirectory = 0;

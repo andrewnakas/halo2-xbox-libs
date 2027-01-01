@@ -7,7 +7,7 @@
 struct s_media_packet             // 0x18 bytes: a piece of sound
 {
 	unsigned char *data;
-	unsigned long size;           // 0x4: bytes
+	unsigned long size;           // 0x4: bytes available. A headset advances data and reduces size in its own copy
 	unsigned long *completed;     // 0x8: gets the number of bytes that are done, from a sound stream always the whole size; may be null
 	unsigned long *status;        // 0xc: gets the result when the packet is done, and E_PENDING until then; the audio decoder writes that only
 	                              // for a packet that waits behind another one. May be null
@@ -25,7 +25,7 @@ struct s_media_info               // 0x10 bytes: what an object is and which pac
 	unsigned long kind;           // 0x0: one of the numbers below
 	unsigned long input_size;     // 0x4: bytes that a packet for it should have at least, 0 = it takes none
 	unsigned long output_size;    // 0x8: the same for a packet that it fills, 0 = it fills none
-	unsigned long lookahead;      // 0xc: bytes that a stream reads ahead of what it plays
+	unsigned long lookahead;      // 0xc: bytes a stream reads ahead, two processor frames or two blocks, whichever is larger
 };
 CHECK_SIZE(s_media_info, 0x10);
 

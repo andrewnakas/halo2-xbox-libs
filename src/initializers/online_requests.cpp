@@ -1,6 +1,7 @@
 // Constructs the four requests with which the game loads files from its online service. The constructor only marks a request as
 // initialized; the destructor does nothing, but is registered anyway. All pairs of functions are alike. In the original these were
 // compiled for size.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O1
 #include "initializers_lib.h"
 #include "layout_checks.h"
@@ -17,13 +18,12 @@ CHECK_SIZE(s_pending_request, 0x8);
 extern s_pending_request g_network_configuration_online_file, g_bungienet_user_settings_request,
 	g_online_daily_message_request, g_matchmaking_hopper_request;
 
-// Does nothing.
 // @retail 0x379710
 void destroy_network_configuration_online_file()
 {
 }
 
-// Constructs the request for the configuration of the network.
+// Marks the network configuration request as initialized and registers an empty destructor.
 // @retail 0x376a30
 void construct_network_configuration_online_file()
 {
@@ -45,13 +45,12 @@ void construct_bungienet_user_settings_request()
 	atexit(destroy_bungienet_user_settings_request);
 }
 
-// Does nothing.
 // @retail 0x379740
 void destroy_online_daily_message_request()
 {
 }
 
-// Constructs the request for the message of the day.
+// Marks the daily message request as initialized and registers an empty destructor.
 // @retail 0x376a90
 void construct_online_daily_message_request()
 {
@@ -59,7 +58,6 @@ void construct_online_daily_message_request()
 	atexit(destroy_online_daily_message_request);
 }
 
-// Does nothing.
 // @retail 0x3798b0
 void destroy_matchmaking_hopper_request()
 {

@@ -4,7 +4,7 @@
 //   XOnlinePresenceAdd, then presence_submit   the title names the players and makes them the watched ones
 //   presence_step      the run of the list; the news goes through read_news and update_peer
 //   presence_get_latest   gives the title the peers with an order number
-//   presence_message_changed, presence_invite_details   listen to the messages, for the marks "has invited us" and so on
+//   presence_message_changed   updates marks. presence_invite_details asks for the session before the details task has finished.
 //   presence_close     frees all
 // The pool, the groups and the sort order are in presence_peers.cpp. The file is apart from it only for the compiler: it must not see
 // the bodies of presence_add_names and presence_clear_names.
@@ -14,7 +14,7 @@
 #include "layout_checks.h"
 
 #define k_most_peer_data               0x20       // bytes from the title of a peer
-#define k_news_task_size               0x1a50     // s_peer_task without its reply, then k_news_head and k_news_room, rounded up
+#define k_news_task_size               (offsetof(s_peer_task, reply_data) + k_news_head + k_news_room + 3 & ~3)     // with the whole reply, in whole dwords
 #define k_close_time                   5000       // ms that the server has for the last request
 
 #pragma pack(push, 1)
@@ -379,8 +379,10 @@ HRESULT c_peer_list::read_news()
 		}
 		// the counters, then the entries
 		client->network_store_notices(user, reply->counters, reply->counter_count);
-		byte *end = (byte *)reply + reply->size + k_message_head;
-		byte *next = (byte *)&reply->counters[reply->counter_count];
+		byte *end;
+		byte *next;
+		end = (byte *)reply + reply->size + k_message_head;
+		next = (byte *)&reply->counters[reply->counter_count];
 		if (next > end)
 			goto bad;
 		for (dword i = 0; i < reply->entry_count; i++)
@@ -401,9 +403,11 @@ HRESULT c_peer_list::read_news()
 				update_peer(entry, entry->data);
 		}
 		if (next != end)
-bad:
-			result = k_online_wrong_size;
+			goto bad;
 	}
+	goto done;
+bad:
+	result = k_online_wrong_size;
 done:
 	return result;
 }
@@ -420,10 +424,10 @@ done:
 	else \
 		peer->data.state.mark = 1
 
-// Sets or clears a peer's mark for a type of message, when one from that peer has come or gone. A mark for messages of which there can be
-// several goes with the last one; that of an invitation goes with any that is removed, whatever game it was for. Returns 1 for a new invitation,
-// because its details are needed (presence_invite_details), else 0. As in the original a message that touches no mark clears `changed` even if
-// an earlier one has set it: the list is then not sorted, and presence_step does not report the earlier change with k_online_news.
+// Sets or clears a peer's mark when a message comes or goes. A competition, recruiting or title mark clears only if the list has
+// no other message of that type from this peer. Any removal clears the corresponding friend request or invitation mark. Returns 1 for a new
+// invitation because its details are needed (presence_invite_details), else 0. A message that clears `changed` can hide an earlier
+// change from the sort and from presence_step.
 // @retail 0x3a6dcf
 HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 {
@@ -546,9 +550,9 @@ void c_client::presence_close(c_peer_list *list)
 
 // Continues the requests of the list, and asks for the news when the counters of the user show that there are some.
 //
-// Returns k_online_news if the list has changed since the title last read it, if names of titles have come, or if a reply with news has come,
-// even one without entries. Else it returns 0, or the first error of a request (one of the look-up of title names does not count); the list goes
-// on after an error.
+// Returns k_online_news if `changed` is set, if a title name has come or if a reply with news has come, even one without entries.
+// Otherwise it returns 0. The first request error takes precedence over either result. Errors looking up title names do not count.
+// The list goes on after an error.
 // @retail 0x3a7074
 HRESULT c_client::presence_step(c_peer_list *list)
 {
@@ -593,9 +597,12 @@ HRESULT c_client::presence_step(c_peer_list *list)
 	{
 		status = list->prepare_news_request();
 		if (FAILED(status))
-failed:
-			result = status;
+			goto failed;
 	}
+	goto done;
+failed:
+	result = status;
+done:
 	return result;
 }
 
@@ -675,7 +682,7 @@ done:
 	return result;
 }
 
-// Makes the list of watched users, which is a task too (public entry).
+// Creates the watch list and its requests for a user, attaching a message listener if a slot is available.
 // @retail 0x3a8316
 extern "C" HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
 {

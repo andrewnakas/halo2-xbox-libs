@@ -5,9 +5,8 @@
 // address of the function's tables, which its caller has left in a register, and three times 0.
 #include "frames.h"
 
-// Calls a block of a function, a catch block or the call of a destructor, with the variables of that function. code: _notice_catch or _notice_unwind,
-// for the debugger, which is told before and after the call. Returns what the block returns: a catch block gives the address where the function goes
-// on.
+// Calls a catch block or destructor with the enclosing function's locals. Notify the debugger before and after the call.
+// Return the block's result, which for a catch is the address where execution resumes.
 // Stands for _CallSettingFrame (0x3274c0).
 const void *call_frame_block(frame_block block, void *locals, uint32_t code)
 {

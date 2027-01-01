@@ -122,6 +122,7 @@ static char *__cdecl finish_exponent_form(char *buffer, int precision, int upper
 		*p = *(p + 1);
 		*++p = g_decimal_point;
 	}
+	// the digits of the exponent are added to these zeros
 	p = strcpy(p + precision + (in_place == 0), "e+000");
 	if (upper_case)
 		*p = 'E';
@@ -192,9 +193,10 @@ static char *__cdecl finish_decimal_form(char *buffer, int precision, s_decimal 
 		*p++ = g_decimal_point;
 		if ((exponent = number->exponent) < 0)
 		{
-			exponent = -exponent;
-			if (in_place || precision >= exponent)
-				precision = exponent;
+			// the zeros behind the point, but not more than there are decimals
+			int zeros = -exponent;
+			if (in_place || precision >= zeros)
+				precision = zeros;
 			shift_text(p, precision);
 			memset(p, '0', precision);
 		}
@@ -381,9 +383,10 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		out->sign = '-';
 	else
 		out->sign = ' ';
+	bool is_zero = false;                                   // the text is that of 0
 	if (exponent == 0 && value.high == 0 && value.low == 0)
-		goto zero;
-	if (exponent == k_long_double_special)
+		is_zero = true;
+	else if (exponent == k_long_double_special)
 	{
 		// no number, or an infinite one
 		out->exponent = 1;
@@ -410,6 +413,7 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 			strcpy(out->digits, "1#QNAN");
 			out->length = 6;
 			result = 0;
+			goto done;                                      // the end comes anyway: a jump only for the compiler (docs/STEERED.md)
 		}
 	}
 	else
@@ -432,11 +436,13 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		{
 			digits += power;
 			if (digits <= 0)
-			{
-zero:
-				return write_zero(out);
-			}
+				is_zero = true;
 		}
+	}
+	if (is_zero)
+		return write_zero(out);
+	if (result)
+	{
 		if (digits > k_max_printed_digits)
 			digits = k_max_printed_digits;
 		// The exponent is taken out and its place used for the digits: the fraction moves up until the point is below the highest byte
@@ -480,5 +486,6 @@ zero:
 		out->length = (char)(p - out->digits + 1);
 		out->digits[out->length] = 0;
 	}
+done:               // A quiet NaN already has its spelling and skips the decimal conversion.
 	return result;
 }

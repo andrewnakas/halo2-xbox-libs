@@ -8,11 +8,11 @@
 extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
-	unsigned int __cdecl wcslen(const WCHAR *);
+	size_t __cdecl wcslen(const WCHAR *);
 	WCHAR *__cdecl wcscpy(WCHAR *, const WCHAR *);
-	int __cdecl wcsncmp(const WCHAR *, const WCHAR *, unsigned int);
+	int __cdecl wcsncmp(const WCHAR *, const WCHAR *, size_t);
 	int __cdecl _wcsicmp(const WCHAR *, const WCHAR *);
-	int __cdecl _wcsnicmp(const WCHAR *, const WCHAR *, unsigned int);
+	int __cdecl _wcsnicmp(const WCHAR *, const WCHAR *, size_t);
 
 	extern const char g_found_content_metadata_name[];        // "\\ContentMeta.xbx" once more, for the search
 	extern const char g_find_content_pattern[];               // "$C\\*"
@@ -42,14 +42,14 @@ struct s_find_content                        // 0x114 bytes
 	HANDLE find;                             // 0x4: the folder that is searched
 	DWORD kind_bits;                         // 0x8
 	DWORD directory_length;                  // 0xc
-	char directory[k_path_size];               // 0x10: its path, with a backslash at the end
+	char directory[MAX_PATH];                // 0x10: its path, with a backslash at the end
 };
 CHECK_SIZE(s_find_content, 0x114);
 
 struct s_find_other                          // nothing in this library makes one
 {
 	DWORD magic;                             // k_find_other
-	DWORD unknown_4[2];                      // nothing here looks at them
+	DWORD unused_4[2];
 	HANDLE find;                             // 0xc
 };
 CHECK_SIZE(s_find_other, 0x10);
@@ -115,52 +115,53 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 		*left -= read;
 		fill += read / 2;
 		if (read != 0)
-			next = buffer;
-		else
 		{
-			at_end = TRUE;                   // what is left is the last line
-			next = fill;
+			next = buffer;
+			goto next_line;
+		}
+		at_end = TRUE;                       // what is left is the last line
+		next = fill;
 process:
-			// One line, from `line` to `next`, where its end is. The search below jumps here for each line that has ended, and after the
-			// last read the code comes here with what is left.
-			*next = 0;
-			length = next - line;
-			next += 2;
-			if (cut)
-				cut = FALSE;
-			else if (*line == '[')
+		// One line, from `line` to `next`, where its end is. The search below jumps here for each line that has ended, and after the
+		// last read the code comes here with what is left.
+		*next = 0;
+		length = next - line;
+		next += 2;
+		if (cut)
+			cut = FALSE;
+		else if (*line == '[')
+		{
+			if ((seen & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
+				return FALSE;
+			in_wanted_section = FALSE;
+			if (_wcsicmp(line, L"[Default]") == 0)
 			{
-				if ((seen & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
-					return FALSE;
-				in_wanted_section = FALSE;
-				if (_wcsicmp(line, L"[Default]") == 0)
-				{
-					seen |= k_seen_default;
-					in_wanted_section = TRUE;
-				}
-				else if (_wcsicmp(line, section) == 0 || (other_section != 0 && _wcsicmp(line, other_section) == 0))
-				{
-					seen |= k_seen_language;
-					in_wanted_section = TRUE;
-				}
+				seen |= k_seen_default;
+				in_wanted_section = TRUE;
 			}
-			else if (in_wanted_section && _wcsnicmp(line, name, name_length) == 0)
+			else if (_wcsicmp(line, section) == 0 || (other_section != 0 && _wcsicmp(line, other_section) == 0))
 			{
-				line += name_length;
-				if (*line == '=')
-				{
-					text = line + 1;
-					length += -1 - name_length;
-					if (length > count - 1)
-						length = count - 1;
-					memcpy(value, text, length * 2);
-					value[length] = 0;
-					if (seen & k_seen_language)
-						return TRUE;
-					seen |= k_has_default_value;
-				}
+				seen |= k_seen_language;
+				in_wanted_section = TRUE;
 			}
 		}
+		else if (in_wanted_section && _wcsnicmp(line, name, name_length) == 0)
+		{
+			line += name_length;
+			if (*line == '=')
+			{
+				text = line + 1;
+				length += -1 - name_length;
+				if (length > count - 1)
+					length = count - 1;
+				memcpy(value, text, length * 2);
+				value[length] = 0;
+				if (seen & k_seen_language)
+					return TRUE;
+				seen |= k_has_default_value;
+			}
+		}
+next_line:          // Newly read text and the remainder after a complete line both need a line ending.
 		if (at_end)
 			return (seen & k_has_default_value) != 0;
 		// looks for the end of the next line, from after the one before
@@ -200,12 +201,12 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD ki
 	strcpy(data->directory, directory);
 	strcpy(data->directory + directory_length, data->file.name);
 	length = name_length + directory_length;
-	if ((DWORD)length < k_path_size - 1)
+	if ((DWORD)length < MAX_PATH - 1)
 	{
 		data->directory[name_length + directory_length] = '\\';
 		data->directory[name_length + directory_length + 1] = 0;
 	}
-	if (length < k_path_size - k_content_metadata_name_length)
+	if (length < MAX_PATH - k_content_metadata_name_length)
 	{
 		// the signed file in it
 		strcpy(data->directory + name_length + directory_length, g_found_content_metadata_name);
@@ -263,7 +264,7 @@ __forceinline BOOL find_next_usable(const HANDLE &find, s_find_content_data *dat
 // @retail 0x33080a
 extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_find_content_data *data)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	DWORD length;
 	HANDLE find;
 	s_find_content *content;
@@ -298,7 +299,7 @@ extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_
 				content->find = find;
 				content->kind_bits = kind_bits;
 				content->directory_length = length;
-				lstrcpynA(content->directory, path, k_path_size);
+				lstrcpynA(content->directory, path, MAX_PATH);
 				find = content;
 			}
 			else

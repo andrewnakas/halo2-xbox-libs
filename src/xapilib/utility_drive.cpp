@@ -81,8 +81,8 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 		status = read_cache_table(disk, &io, sector, &offset);
 		if (NT_SUCCESS(status))
 		{
-			// the entry that makes room for the new one: the title's own, or else the last. As in the original that number is not limited to
-			// k_most_cache_partitions, as `count` is below: with more partitions the entries are moved past the end of the table
+			// the entry that makes room for the new one, the title's own or else the last. As in the original the first choice
+			// of `replaced` uses the full partition count. The search below uses a limited count.
 			replaced = HalDiskCachePartitionCount - 1;
 			// if there is no table, begins an empty one
 			if (!is_cache_table(table))
@@ -146,7 +146,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 // @retail 0x2d5b77
 extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	ULONG cluster_size;
 	NTSTATUS status;
 	BOOL result;
@@ -194,7 +194,7 @@ done:
 // @retail 0x2d5c7c
 extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING target;
 	ULONG length;
@@ -249,8 +249,8 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 			if (NT_SUCCESS(status))
 			{
 				count = HalDiskCachePartitionCount;
-				// as in the original this is taken before the count is limited: with more than k_most_cache_partitions the entry for drive N: is
-				// outside of the table
+				// As in the original the last index for drive N: comes from the full partition count, before the limit
+				// of k_most_cache_partitions is applied.
 				last = count - 1;
 				if (count > k_most_cache_partitions)
 					count = k_most_cache_partitions;
@@ -289,7 +289,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 	// formats the partition, checks it, and connects the drive with it
 	if (partition != 0)
 	{
-		char path[k_path_size];
+		char path[MAX_PATH];
 		OBJECT_STRING root, volume;
 		ULONG cluster_size = CLUSTER_SIZE;
 		_snprintf(path, sizeof(path), k_partition_path, partition);

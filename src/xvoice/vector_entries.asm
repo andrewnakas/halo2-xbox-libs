@@ -1,10 +1,10 @@
-; Intel's signal processing library: two entries that work on vectors and check their arguments, both for the chat codec. ippsCopy_16sc copies one, a
-; long one page by page (copy_bytes_by_page); ippsDotProd_32f calculates the sum of the products of two (sum_products_float, vector_sum_products.asm).
+; Intel's signal processing library: two entries that work on vectors and check their arguments, both for the chat codec. ippsCopy_16sc
+; can copy by pages (copy_bytes_by_page). ippsDotProd_32f calls sum_products_float for the dot product (vector_sum_products.asm).
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function begins with `push ebx; mov ebx, esp; and esp, -16` and reads its
 ; arguments at [ebx + 8] on; arguments of calls are stored to the bottom of the frame, not pushed; x/4096 rounded toward zero is
-; `sar 11; shr 20; add; sar 12`; every way out has its own copy of the epilogue. So it is here as assembly with the compiler's own registers and
-; slots.
+; `sar 11; shr 20; add; sar 12`. The two entries have separate epilogues for success and errors. So it is here as assembly with the
+; compiler's own registers and slots.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -110,7 +110,7 @@ rest	textequ <[esp + 24]>
 	test al, 7
 	je aligned
 	fill 12
-loop_align:
+loop_align:                           ; Copy single bytes up to an aligned destination or the end of the input.
 	mov al, [ebp]
 	inc ebp
 	mov [esi], al
@@ -119,7 +119,7 @@ loop_align:
 	je only_head
 	test esi, 7
 	jne loop_align
-aligned:
+aligned:                              ; Short copies can go straight to the streaming routine.
 	cmp edi, 5000h
 	jge by_pages
 	mov [esp], ebp
@@ -159,7 +159,7 @@ at_page:
 	mov pages, eax
 	mov rest, edx
 	fill 3
-loop_page:
+loop_page:                            ; Bring each full page into cache just before copying it.
 	mov [esp], ebp
 	mov dword ptr [esp + 4], 1000h
 	call _prefetch_for_one_use
@@ -174,7 +174,7 @@ loop_page:
 	cmp edi, eax
 	jl loop_page
 	mov edx, rest
-last_part:
+last_part:                            ; The last partial page needs no separate prefetch.
 	test edx, edx
 	je done
 	mov [esp], ebp

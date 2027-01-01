@@ -6,7 +6,7 @@
 
 extern "C"
 {
-	int __cdecl _wcsnicmp(const wchar_t *, const wchar_t *, unsigned int);
+	int __cdecl _wcsnicmp(const wchar_t *, const wchar_t *, size_t);
 	int __stdcall MultiByteToWideChar(unsigned int code_page, dword flags, const char *text, int size, wchar_t *result, int result_size);
 }
 
@@ -175,6 +175,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 {
 	s_irql irql;
 	irql.raise();
+	// Without new settings, turn off echo replies and leave the address search alone.
 	if (settings == 0)
 	{
 		state_flags &= ~k_search_answers_echo;
@@ -188,9 +189,10 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		state_flags |= k_search_is_test;
 		if (start_flags & k_configure_answer_echo)
 			state_flags |= k_search_answers_echo;
+		// A test that collects offers needs space for them before discovery starts.
 		if (start_flags & k_configure_collect_servers)
 		{
-			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + sizeof(ppp_offers->count), k_ppp_offers_tag);
+			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + k_ppp_offers_head_size, k_ppp_offers_tag);
 			if (ppp_offers == 0)
 			{
 				address_set_state(k_search_off, 0);
@@ -205,6 +207,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		port_router_mac = settings->port_mac;
 		forwarded_port = _byteswap_ushort(settings->port);
 	}
+	// A missing link ends the search here. The caller learns why from the link flags.
 	if (!(PhyGetLinkState(0) & XNET_ETHERNET_LINK_ACTIVE))
 	{
 		link_state |= k_link_failed | k_link_no_cable;
@@ -327,6 +330,7 @@ void c_stack::address_set_state(byte state, long again)
 	case k_search_choose_ready:
 		address_settled();
 		break;
+	// Check for another owner before using an address. A local choice also needs an announcement.
 	case k_search_fixed_check:
 	case k_search_saved_check:
 	case k_search_lease_check:
@@ -364,6 +368,7 @@ void c_stack::address_set_state(byte state, long again)
 	case k_search_fixed_router:
 		arp_check(new_address, new_routers[0], 0);
 		break;
+	// Count a new DHCP search once, however many times its first question is repeated.
 	case k_search_discover:
 		if (state_repeats == 0 && search_attempts++ >= parameters.lease_attempts)
 		{
@@ -386,6 +391,7 @@ void c_stack::address_set_state(byte state, long again)
 	case k_search_decline:
 		dhcp_send();
 		break;
+	// Find a PPP server before asking it for a session and negotiating the link.
 	case k_search_ppp_server:
 		if (state_repeats == 0 && search_attempts++ >= parameters.ppp_attempts)
 		{
@@ -442,7 +448,7 @@ void c_stack::address_set_state(byte state, long again)
 	case k_search_rebind:
 		{
 			when = time;
-			// the question is repeated after half of the time that is left, but not before `renew_seconds`, and at the latest at its end
+			// wait for the longer of half the time left and renew_seconds. At the deadline change states instead of repeating
 			dword end = lease_start + SECONDS(search_state == k_search_renew ? rebind_time : lease_time);
 			if (when < end)
 			{
@@ -530,6 +536,7 @@ void c_stack::address_timed_out(s_timer *timer)
 		else
 			goto again;
 		break;
+	// With no offer after all tries, use a saved lease, choose a local address if allowed, or give up.
 	case k_search_discover:
 		if (state_repeats >= parameters.offer_tries)
 		{
@@ -553,10 +560,7 @@ void c_stack::address_timed_out(s_timer *timer)
 		if (state_repeats >= parameters.request_tries)
 			discover_anew(this);
 		else
-		{
-again:
-			address_set_state(search_state, 1);
-		}
+			goto again;
 		break;
 	case k_search_saved_check:
 		if (!(state_flags & k_search_is_test) || state_repeats >= parameters.ask_tries)
@@ -573,6 +577,7 @@ again:
 	case k_search_lease_ready:
 		address_set_state(k_search_renew, 0);
 		break;
+	// Renewal gives way to rebinding when time runs out. Rebinding lasts only until the lease expires.
 	case k_search_renew:
 		if (time >= lease_start + SECONDS(rebind_time))
 			address_set_state(k_search_rebind, 0);
@@ -656,12 +661,15 @@ again:
 		address_set_state(k_search_choose_probe, 0);
 		break;
 	}
+	return;
+again:              // A search step with time or tries left repeats in the same state.
+	address_set_state(search_state, 1);
 }
 
-// Puts to use what the search has found: the address, the mask, the routers and the name servers; if it has ended without an address
-// (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed. This is
-// done once for each search: later calls change nothing, neither after a renewal of the lease nor after a refusal of it, when the state is
-// k_search_off and the address stays in use.
+// Puts the address, mask, routers and name servers to use unless the search ended in k_search_off. With an address it adds
+// the routes and tells the address to everybody, except in k_search_ppp_ready. Later calls do nothing while k_link_settled is set.
+// A renewal or a refusal in k_search_renew leaves the address in use.
+// A refusal during k_search_rebind clears the address in address_reset.
 // @retail 0x3d97a0
 void c_stack::address_settled()
 {
@@ -750,7 +758,7 @@ long c_stack::get_state(s_network_state *state)
 	s_irql irql;
 	irql.raise();
 	state->link_state = link_state;
-	state->address = address;
+	state->address = address.value;
 	state->mask = mask;
 	memcpy(state->routers, routers, sizeof(state->routers));
 	memcpy(state->name_servers, name_servers, sizeof(state->name_servers));

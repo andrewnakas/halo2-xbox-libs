@@ -1,6 +1,7 @@
 // The converters of the movie player for surfaces with 32 bits for each pixel, with transparency in the upper 8. Those "without
 // colors" make a gray picture from the brightness alone. In the slow converters `x` is the place in the row and `count` the
 // number of pixels; the fast ones take the number of groups of four pixels, `fours`. convert_body.h has their common parts.
+// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and transparency was decoded.
 //
 // Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the
 // width are shared with rgb32. They write 0 for the transparency, which is fully transparent, and leave the pointers to it where
@@ -17,91 +18,91 @@
 
 #pragma code_seg("BINK32A")
 
-// Converts one row without colors, doubled in width.
+// Writes one gray row at double width with alpha in the high byte.
 // @retail 0x3ee160
 static void rgba32_gray_row_wide(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows without colors, doubled in width.
+// Writes two gray rows at double width with alpha in the high byte.
 // @retail 0x3ee1d0
 static u32 rgba32_gray_rows_wide(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row without colors, doubled in height.
+// Writes one gray row at double height with alpha in the high byte.
 // @retail 0x3ee290
 static void rgba32_gray_row_high(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows without colors, doubled in height.
+// Writes two gray rows at double height with alpha in the high byte.
 // @retail 0x3ee300
 static u32 rgba32_gray_rows_high(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row without colors, doubled in width and height.
+// Writes one gray row at twice the width and height with alpha in the high byte.
 // @retail 0x3ee3c0
 static void rgba32_gray_row_both(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows without colors, doubled in width and height.
+// Writes two gray rows at twice the width and height with alpha in the high byte.
 // @retail 0x3ee450
 static u32 rgba32_gray_rows_both(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row with colors, doubled in width.
+// Writes one color row at double width with alpha in the high byte.
 // @retail 0x3ee550
 static void rgba32_color_row_wide(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows with colors, doubled in width.
+// Writes two color rows at double width with alpha in the high byte.
 // @retail 0x3ee630
 static u32 rgba32_color_rows_wide(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row with colors, doubled in height.
+// Writes one color row at double height with alpha in the high byte.
 // @retail 0x3ee760
 static void rgba32_color_row_high(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows with colors, doubled in height.
+// Writes two color rows at double height with alpha in the high byte.
 // @retail 0x3ee850
 static u32 rgba32_color_rows_high(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row with colors, doubled in width and height.
+// Writes one color row at twice the width and height with alpha in the high byte.
 // @retail 0x3ee990
 static void rgba32_color_row_both(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows with colors, doubled in width and height.
+// Writes two color rows at twice the width and height with alpha in the high byte.
 // @retail 0x3eea90
 static u32 rgba32_color_rows_both(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+// Converts a grayscale row to 32-bit RGBA with alpha in the high byte. The pointers advance after each store.
 // @retail 0x3eec00
 static void rgba32_gray_row(u32 x, u32 count)
 {
@@ -115,7 +116,7 @@ static void rgba32_gray_row(u32 x, u32 count)
 	}
 }
 
-// Converts two rows without colors.
+// Writes two gray rows with alpha in the high byte.
 // @retail 0x3eec70
 static u32 rgba32_gray_rows(u32 count, u32 x)
 {
@@ -135,14 +136,14 @@ static u32 rgba32_gray_rows(u32 count, u32 x)
 	return x + count;
 }
 
-// Converts one row with colors.
+// Writes one color row with alpha in the high byte.
 // @retail 0x3eed30
 static void rgba32_color_row(u32 x, u32 count)
 {
 	COLOR_ROW_ONCE
 }
 
-// Converts two rows with colors.
+// Writes two color rows with alpha in the high byte.
 // @retail 0x3eee10
 static u32 rgba32_color_rows(u32 count, u32 x)
 {
@@ -178,15 +179,15 @@ static s_converter g_rgba32_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format.
+// Copies a rectangle to 32-bit RGBA, dropping source alpha in grayscale and double-width MMX conversions.
 // @retail 0x3eef40
 void __stdcall movie_copy_picture_rgba32(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgba32_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
-// see convert_blocks.
+// Copies changed blocks and edges to 32-bit RGBA, dropping
+// source alpha in grayscale and double-width MMX conversions.
 // @retail 0x3eef90
 void __stdcall movie_copy_blocks_rgba32(BLOCKS_PARAMETERS)
 {

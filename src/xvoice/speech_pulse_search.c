@@ -366,7 +366,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 		} \
 	}
 
-// Adds one pulse of a track to each combination kept so far and keeps the best ones; see track_search_two_pulses.
+// Keeps the best combinations after adding one pulse per candidate, also trying reversed signs when mirror is set.
 // @retail 0x3693dc
 void track_search_one_pulse(const float *target, const float *matrix, const short *track, short place_count,
 	short count, short keep, s_pulses *candidates, short mirror, short step_kind)
@@ -473,6 +473,21 @@ HRESULT pulse_to_code(const short *positions, const short *signs, short track_si
 	return k_wmav_ok;
 }
 
+// For tracks_search: one product of the response and the target, on the stack of floats. The numbers count values from esi and from edx on.
+#define PRODUCT(of_impulse, of_target) \
+	__asm fld dword ptr [esi + (of_impulse) * 4] \
+	__asm fmul dword ptr [edx + (of_target) * 4]
+
+// Searches the places of a track for its one or two pulses. `old_count` combinations of the tracks before are there, with `mirror` once more with
+// all signs turned, and `keep` go on from here. The function ends if the track shall get another number of pulses.
+#define SEARCH_TRACK(track, old_count, keep, mirror, step_kind) \
+	if (pulse_counts[track] == 2) \
+		track_search_two_pulses(filtered, matrix, tracks[track], place_counts[track], old_count, keep, candidates, mirror, step_kind); \
+	else if (pulse_counts[track] == 1) \
+		track_search_one_pulse(filtered, matrix, tracks[track], place_counts[track], old_count, keep, candidates, mirror, step_kind); \
+	else \
+		return k_wmav_fail;
+
 // Finds the pulses that meet the target best, among the combinations that it tries. `code` receives the code vector of `count` values, at
 // most k_most_part, and `gain` its best gain, which may be negative; the first entry of `candidates` receives the pulses.
 //
@@ -482,8 +497,8 @@ HRESULT pulse_to_code(const short *positions, const short *signs, short track_si
 // k_most_pulses pulses. `candidates` needs room for twice the most combinations that go on, since each comes with all signs turned too: with
 // k_most_pulses entries that is ten.
 //
-// Returns k_wmav_fail for another number of pulses on a track, or with SSE if `count` is not a multiple of 4. As in the original nothing
-// checks that SSE needs 8 samples or more: with 4 it would read and write in front of its arrays; all callers have 20 or more.
+// Returns k_wmav_fail for another number of pulses on a track, or with SSE if `count` is not a multiple of 4.
+// SSE needs at least 8 samples. All callers supply 20 or more.
 // @retail 0x369d4b
 HRESULT tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, const short *const *tracks,
 	const short *place_counts, short track_count, const short *pulse_counts, const short *keep_counts, s_pulses *candidates)
@@ -494,8 +509,17 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 	int i;
 	float energy, value;
 
-	// 1. The target's correlation with the response at each place. With SSE from the end to the start, four places at a time: first the
-	// products that not all four have, with the processor's stack of floats, then four products at once.
+	// 1. The target's correlation with the response at each place, as in correlate_with_response. With SSE from the end to the start, four places
+	// at a time: first the products that not all four have, with the processor's stack of floats, then four products at once. In C:
+	//
+	//	for (place = count - 4; place >= 0; place -= 4)
+	//	{
+	//		for (k = 0; k < 4; k++)                           // PRODUCT, the last place first
+	//			filtered[place + k] = impulse[0] * target[place + k] + .. + impulse[3 - k] * target[place + 3];
+	//		for (n = 4; place + n < count; n++)               // add_four
+	//			for (k = 0; k < 4; k++)
+	//				filtered[place + k] += impulse[n - k] * target[place + n];
+	//	}
 	if (cpu_has_sse())
 	{
 		if (count % 4)
@@ -503,39 +527,29 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		quarter = count / 4;
 		__asm
 		{
-			// the last four places, which have one to four products
+			// The last four places, which have no other products. edx points to the target at the first of the four places, edi to the results
 			mov esi, impulse
 			mov ebx, target
 			movsx eax, count
 			sub eax, 4
 			lea edx, [ebx + eax * 4]
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 0xc]
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 3)
+			PRODUCT(0, 2)
+			PRODUCT(1, 3)
 			lea ebx, filtered
 			movsx eax, count
 			faddp st(1), st
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 4]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 8]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 1)
+			PRODUCT(1, 2)
+			PRODUCT(2, 3)
 			sub eax, 4
 			lea edi, [ebx + eax * 4]
 			faddp st(1), st
 			faddp st(1), st
-			fld dword ptr [esi]
-			fmul dword ptr [edx]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 4]
-			fld dword ptr [esi + 8]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 0xc]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 0)
+			PRODUCT(1, 1)
+			PRODUCT(2, 2)
+			PRODUCT(3, 3)
 			mov ecx, 1
 			sub edx, 0x10
 			faddp st(1), st
@@ -545,31 +559,21 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 			fstp dword ptr [edi + 4]
 			fstp dword ptr [edi + 8]
 			fstp dword ptr [edi + 0xc]
-		next_four:              // the four places in front of them: the products that not all four have
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 0xc]
+		next_four:              // the four places in front of them, ecx times four values from the end
+			PRODUCT(0, 3)
 			sub edi, 0x10
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 2)
+			PRODUCT(1, 3)
 			faddp st(1), st
-			fld dword ptr [esi]
-			fmul dword ptr [edx + 4]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 8]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 1)
+			PRODUCT(1, 2)
+			PRODUCT(2, 3)
 			faddp st(1), st
 			faddp st(1), st
-			fld dword ptr [esi]
-			fmul dword ptr [edx]
-			fld dword ptr [esi + 4]
-			fmul dword ptr [edx + 4]
-			fld dword ptr [esi + 8]
-			fmul dword ptr [edx + 8]
-			fld dword ptr [esi + 0xc]
-			fmul dword ptr [edx + 0xc]
+			PRODUCT(0, 0)
+			PRODUCT(1, 1)
+			PRODUCT(2, 2)
+			PRODUCT(3, 3)
 			add esi, 4
 			mov ebx, edx
 			add ebx, 0x10
@@ -584,7 +588,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 			fstp dword ptr [edi + 8]
 			fstp dword ptr [edi + 0xc]
 			movups xmm7, [edi]
-		add_four:               // and the others: one value of the target with four of the response, in turned order
+		add_four:               // one value of the target times four of the response, in turned order
 			movups xmm0, [esi]
 			shufps xmm0, xmm0, 0x1b
 			movss xmm1, dword ptr [ebx]
@@ -613,9 +617,19 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		energy += value * value;
 		matrix[(count - 1 - i) * k_most_part + (count - 1 - i)] = energy;
 	}
-	// The other diagonals, one after the other, each from its end to its start: a product is the one behind it on the diagonal plus one term.
-	// It is written to both halves of the matrix: ebx is its place in the lower one (lower_offset + i, then a row and a column back each time),
-	// edx in the upper one (upper_row + upper_column).
+	// The other diagonals, each from its end to its start: a product is the one behind it on the diagonal plus one term. It is written to both
+	// halves of the matrix: ebx is its place in the lower one, lower_offset + i at first, and edx in the upper one, upper_row + upper_column at
+	// first. In C, with ecx for `apart`:
+	//
+	//	for (apart = 1; apart < count; apart++)
+	//	{
+	//		sum = 0;
+	//		for (n = 0, p = count - 1; n < count - apart; n++, p--)
+	//		{
+	//			sum += impulse[n] * impulse[n + apart];
+	//			matrix[p - apart][p] = matrix[p][p - apart] = sum;
+	//		}
+	//	}
 	i = count - 1;
 	upper_column = i + k_most_part + 1;
 	upper_row = i * k_most_frame_samples / 2;      // a row of the matrix has half a frame
@@ -654,32 +668,13 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		fstp st(0)
 		jl next_diagonal
 	}
-	// 3. Track by track
-	if (pulse_counts[0] == 2)
-		track_search_two_pulses(filtered, matrix, tracks[0], place_counts[0], 0, keep_counts[0], candidates, 0, k_first_track);
-	else if (pulse_counts[0] == 1)
-		track_search_one_pulse(filtered, matrix, tracks[0], place_counts[0], 0, keep_counts[0], candidates, 0, k_first_track);
-	else
-		return k_wmav_fail;
+	// 3. Track by track. The first one has no combinations to go on from, and of the last one only the best combination is kept
+	SEARCH_TRACK(0, 0, keep_counts[0], 0, k_first_track)
 	for (i = 1; i < track_count - 1; i++)
 	{
-		if (pulse_counts[i] == 2)
-			track_search_two_pulses(filtered, matrix, tracks[i], place_counts[i], keep_counts[i - 1], keep_counts[i],
-				candidates, 1, k_middle_track);
-		else if (pulse_counts[i] == 1)
-			track_search_one_pulse(filtered, matrix, tracks[i], place_counts[i], keep_counts[i - 1], keep_counts[i],
-				candidates, 1, k_middle_track);
-		else
-			return k_wmav_fail;
+		SEARCH_TRACK(i, keep_counts[i - 1], keep_counts[i], 1, k_middle_track)
 	}
-	if (pulse_counts[track_count - 1] == 2)
-		track_search_two_pulses(filtered, matrix, tracks[track_count - 1], place_counts[track_count - 1], keep_counts[track_count - 2], 1,
-			candidates, 1, k_last_track);
-	else if (pulse_counts[track_count - 1] == 1)
-		track_search_one_pulse(filtered, matrix, tracks[track_count - 1], place_counts[track_count - 1], keep_counts[track_count - 2],
-			1, candidates, 1, k_last_track);
-	else
-		return k_wmav_fail;
+	SEARCH_TRACK(track_count - 1, keep_counts[track_count - 2], 1, 1, k_last_track)
 	// 4. The gain, and the code vector from the pulses
 	if (candidates->energy > 0.0f)
 		*gain = candidates->correlation / candidates->energy;

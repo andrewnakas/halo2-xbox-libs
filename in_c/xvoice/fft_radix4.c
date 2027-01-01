@@ -6,13 +6,12 @@
 // With vector_of_arrays they serve fft_radix4_split.c. The original works in a buffer if the vector is at no multiple of 16, and can leave the
 // result in groups of four real and four imaginary parts for the next step of a longer transform; neither is needed here.
 //
-// How it works. The transform of n numbers can be put together from those of its four quarters, if quarter q holds the numbers whose index
-// has the remainder q when it is divided by 4. That is true of each quarter again, down to single numbers; the order of the numbers in which
-// all quarters lie side by side is the one with the bits of the indexes reversed. So the vector starts in that order, and each pass makes
-// blocks of n numbers from blocks of n/4: element k of each quarter is turned by the angle that its place in the original order asks for,
-// then four sums and differences give the elements k, k + n/4, k + n/2 and k + 3n/4 of the block. (Bit-reversed the quarters come as 0, 2, 1,
-// 3, so it is the third that has remainder 1.) A length that is no power of 4 has one pass with halves in between, for blocks of 8.
+// Each radix-4 pass combines four smaller transforms into one. The four inputs collect indices with remainders 0, 1, 2 and 3 modulo 4.
+// Reversing the index bits puts those groups side by side in the order 0, 2, 1, 3. This explains why the second quarter
+// uses turns[1] and the third uses turns[0]. When log2(count) is odd, one pass combines just two groups.
 #include "signal.h"
+
+#define k_odd_bit_positions 0xaaaaaaaaU
 
 // The turns by 0, 1, 2 and 3 eighths of a circle: the cosine, and the sine with a minus. As in the original (g_eighth_turns) the root of 1/2 is one
 // step above the nearest float, 0.70710677, which fft_short_complex.c has.
@@ -21,10 +20,9 @@ static const s_complex k_eighth_turns[4] =
 	{ 1.0f, 0.0f }, { 0.70710683f, -0.70710683f }, { 0.0f, -1.0f }, { -0.70710683f, -0.70710683f }
 };
 
-// Puts four elements together, one from each quarter of a block, which are turned already. With s = first + second, t = third + fourth,
-// u = first - second and v = third - fourth the results are s + t, u - j*v, s - t and u + j*v; the inverse transform exchanges the second and
-// the fourth. They go to `place` and to the same place in the three quarters behind it; `quarter` is the length of one.
-static void put_together(s_vector vector, int place, int quarter, s_complex first, s_complex second, s_complex third, s_complex fourth,
+// Combines one bin from each quarter. The inputs have already been rotated. Store the four outputs `quarter` elements apart.
+// The inverse transform exchanges the two results that involve j.
+static void combine_quarters(s_vector vector, int place, int quarter, s_complex first, s_complex second, s_complex third, s_complex fourth,
 	int direction)
 {
 	s_complex s = complex_sum(first, second), t = complex_sum(third, fourth);
@@ -36,10 +34,9 @@ static void put_together(s_vector vector, int place, int quarter, s_complex firs
 	vector_set(vector, place + 3 * quarter, direction == _forward ? plus_j_times(u, v) : minus_j_times(u, v));
 }
 
-// Transforms `count` numbers in place. They are in bit-reversed order at the beginning, the result is in natural order. count is a power of two;
-// nothing checks it. The original is made for 8 to 1024 numbers, and leaves a longer transform unfinished.
-// factors: from fft_make_pass_factors. For each pass from blocks of 16 (or 32) on, and in it for each k below a quarter of the block's length
-// n, it has the turns by k, 2k and 3k n-ths of a circle, for the third, the second and the fourth quarter.
+// Transforms a bit-reversed vector in place and returns it in natural order. Supply a power of two from 8 through 1024.
+// For each block length n from 16 or 32 onward, fft_make_pass_factors supplies three rotations per bin k.
+// They cover k/n, 2k/n and 3k/n of a turn.
 void fft_radix4(s_vector vector, int count, const s_complex *factors, int direction)
 {
 	int block, length = 4, k;
@@ -47,12 +44,12 @@ void fft_radix4(s_vector vector, int count, const s_complex *factors, int direct
 	// Blocks of 4, where nothing has to be turned.
 	for (block = 0; block < count; block += 4)
 	{
-		put_together(vector, block, 1, vector_get(vector, block), vector_get(vector, block + 1), vector_get(vector, block + 2),
+		combine_quarters(vector, block, 1, vector_get(vector, block), vector_get(vector, block + 1), vector_get(vector, block + 2),
 			vector_get(vector, block + 3), direction);
 	}
 
-	// For 8, 32, 128 or 512 numbers: blocks of 8 from two halves. These lengths have an odd power of two, a bit at an odd place.
-	if (count & 0xaaaaaaaa)
+	// The mask selects odd bit positions. Lengths 8, 32, 128 and 512 need one two-way pass after the first four-way pass.
+	if (count & k_odd_bit_positions)
 	{
 		length = 8;
 		for (block = 0; block < count; block += 8)
@@ -81,7 +78,7 @@ void fft_radix4(s_vector vector, int count, const s_complex *factors, int direct
 				const s_complex *turns = factors + 3 * k;
 				int place = block + k;
 
-				put_together(vector, place, quarter, vector_get(vector, place),
+				combine_quarters(vector, place, quarter, vector_get(vector, place),
 					complex_turned(vector_get(vector, place + quarter), turns[1], direction),
 					complex_turned(vector_get(vector, place + 2 * quarter), turns[0], direction),
 					complex_turned(vector_get(vector, place + 3 * quarter), turns[2], direction), direction);
@@ -91,8 +88,8 @@ void fft_radix4(s_vector vector, int count, const s_complex *factors, int direct
 	}
 }
 
-// Transforms `count` numbers in natural order; the result is in natural order, too. `dest` may be the source.
-// order: from fft_make_order_table, for each index below count/4 twice the index with its bits reversed.
+// Transforms natural-order input to natural-order output, optionally in place. fft_make_order_table stores twice each reversed index
+// within a quarter. In place, swap each pair only when visiting its smaller index.
 void fft_radix4_to(s_vector source, s_vector dest, int count, const s_complex *factors, const int *order, int direction)
 {
 	int quarter = count / 4, i;

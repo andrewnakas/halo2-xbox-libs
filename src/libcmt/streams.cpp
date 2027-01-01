@@ -57,6 +57,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 	int commit_given = 0;
 	int access_given = 0;
 	int go_on, file;
+	// The first letter sets both the file access and the direction of the stream.
 	switch (*mode)
 	{
 	case 'r':                      // read
@@ -75,6 +76,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 		return 0;
 	}
 	go_on = 1;
+	// Take modifiers up to the first unknown, repeated or conflicting choice. Keep the choices so far.
 	while (*++mode && go_on)
 	{
 		switch (*mode)
@@ -155,6 +157,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			break;
 		}
 	}
+	// Open with the caller's sharing rules before changing the stream.
 	if ((file = _sopen(name, open_flags, sharing, k_new_file_permissions)) < 0)
 		return 0;
 	g_stream_changes++;
@@ -354,7 +357,7 @@ extern "C" void __cdecl lock_stream(FILE *stream)
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
 
-// Unlocks a stream.
+// Releases the stream's numbered lock or, for a stream with its own lock, leaves its critical section.
 // @retail 0x324df8
 extern "C" void __cdecl unlock_stream(FILE *stream)
 {
@@ -364,7 +367,7 @@ extern "C" void __cdecl unlock_stream(FILE *stream)
 		RtlLeaveCriticalSection(LOCK_OF(stream));
 }
 
-// Locks the stream that is at place `index` of the table.
+// Locks a stream by index using a numbered lock for the first 20 streams and the stream's own lock thereafter.
 // @retail 0x324dd5
 extern "C" void __cdecl lock_stream_number(int index, void *stream)
 {
@@ -374,7 +377,7 @@ extern "C" void __cdecl lock_stream_number(int index, void *stream)
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
 
-// Unlocks the stream that is at place `index` of the table.
+// Releases the numbered lock for the first 20 streams or the stream's own critical section for later entries.
 // @retail 0x324e27
 extern "C" void __cdecl unlock_stream_number(int index, void *stream)
 {

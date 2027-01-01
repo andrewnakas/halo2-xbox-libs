@@ -1,6 +1,6 @@
-// Chat codec: the pitches of a frame that are worth a closer look. pitch_list_candidates gives all 89 pitches of the table a
-// score, by the peaks of the spectrum, and lists the best; a higher score is better. The two functions that make the scores
-// were hand-written SSE in the original: one block of inline assembly each.
+// Chat codec: pitches worth a closer look. pitch_list_candidates gives all 89 pitches of the table a
+// score from the peaks of the spectrum. It refines the two ends of the list and the preferred pitch. Higher is better.
+// The two functions that make the scores were hand-written SSE in the original: one block of inline assembly each.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -262,7 +262,16 @@ int pitch_list_candidates(const float *levels, int count, const int *peaks, int 
 
 // The middle of the two functions below, with a jump to `done` if there is no harmonic. Before: edi points to the first peak from the first
 // window on, edx has its place times ebx (the pitch * 64), esi the distance of two harmonics, ecx the start of the first window; xmm6 has a
-// tiny number and xmm7 1. After: the two sums of the score in xmm4 and xmm5.
+// tiny number and xmm7 1. After: the two sums of the score in xmm4 and xmm5. In C, with times_64 for ebx and window for ecx:
+//
+//	for (position = distance + 0x800; (index = position >> 12) < count; position += distance)
+//	{
+//		best = tiny;
+//		for (window += 0x8000; *peaks * times_64 < window; peaks++)
+//			best = MAX(best, (cosine[(*peaks * times_64 & 0x7fff) >> 7] + 1) * levels[*peaks]);
+//		products += best * levels[index];              // xmm4
+//		squares += levels[index] * levels[index];      // xmm5
+//	}
 #define ADD_UP_HARMONICS \
 	__asm add esi, 800h \
 	__asm mov position, esi \
@@ -292,7 +301,7 @@ int pitch_list_candidates(const float *levels, int count, const int *peaks, int 
 	__asm maxss xmm1, xmm0 \
 	__asm cmp edx, ecx \
 	__asm jl peak \
-	/* the two sums of the score, and on to the next harmonic */ \
+	/* products and squares, and on to the next harmonic */ \
 	__asm weigh: \
 	__asm mov esi, index \
 	__asm movss xmm0, [eax + esi * 4] \
@@ -359,7 +368,7 @@ float pitch_rate(float pitch, const int *peaks, int peak_count, const float *lev
 		jl skip
 	first:
 		ADD_UP_HARMONICS
-	done:
+	done:                       // (products / 2 - squares * 3 / 8) * scale
 		mulss xmm4, g_float_half
 		mulss xmm5, g_float_3_8
 		subss xmm4, xmm5
@@ -369,7 +378,8 @@ float pitch_rate(float pitch, const int *peaks, int peak_count, const float *lev
 	}
 }
 
-// Gives all 89 pitches of the table a score, from the last to the first, as pitch_rate does.
+// Gives all 89 pitches of the table a score: how well their harmonics meet the peaks of the spectrum. The score is that of pitch_rate; here pitch * 64
+// and the distance of the harmonics come from tables. It goes from the last pitch, the longest period, to the first.
 // @asm 0x3669a0
 // @retail 0x3669a0
 void pitch_rate_all(float *scores, const int *peaks, int peak_count, const float *levels, int count, float scale)
@@ -409,7 +419,7 @@ void pitch_rate_all(float *scores, const int *peaks, int peak_count, const float
 		mov peaks, edi          // the next pitches are higher: these peaks lie below their windows, too
 	first:
 		ADD_UP_HARMONICS
-	done:
+	done:                       // scores[entry] = (products / 2 - squares * 3 / 8) * scale
 		mulss xmm4, xmm2
 		mov eax, entry
 		mulss xmm5, xmm3

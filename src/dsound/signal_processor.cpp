@@ -97,12 +97,12 @@ HRESULT c_signal_processor::allocate_scratch(dword size)
 		goto no_memory;
 	if (scratch.size < size)
 	{
-		s_shared_memory old = scratch;
+		s_shared_memory old;
+		old = scratch;
 		scratch.size = size;
 		scratch.address = sound_pool_allocate(k_data_tag, size, 1);
 		if (!scratch.address)
-		no_memory:
-			return E_OUTOFMEMORY;
+			goto no_memory;
 		MmLockUnlockBufferPages(scratch.address, size, k_lock_pages);
 		for (dword i = 0; i < pages; i++)
 		{
@@ -118,4 +118,6 @@ HRESULT c_signal_processor::allocate_scratch(dword size)
 		}
 	}
 	return 0;
+no_memory:
+	return E_OUTOFMEMORY;
 }

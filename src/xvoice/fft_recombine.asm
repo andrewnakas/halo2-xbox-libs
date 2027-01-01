@@ -179,7 +179,7 @@ factors	textequ <[esp + 24]>
 store_upper:
 	movhps qword ptr [esi], xmm0
 	movhps qword ptr [edi], xmm5
-loop_forward:
+loop_forward:                         ; Work inward from both ends, leaving the middle element for its own rule.
 	load_pair_products
 	subps xmm7, xmm6
 	addps xmm4, xmm0
@@ -205,7 +205,7 @@ loop_forward:
 middle:				; its conjugate
 	xor dword ptr [ecx + 4], 80000000h
 	jmp done
-four:
+four:                                 ; With four elements only one pair needs the scalar formula.
 	product_of_pair faddp, fsubp
 	fld dword ptr [esi + 8]
 	fsub st, st(1)
@@ -221,7 +221,7 @@ four:
 	fstp dword ptr [esi + 28]
 	jmp middle
 
-inverse:
+inverse:                              ; The other direction leaves the middle element alone.
 	mov esi, vector
 	mov edx, factors
 	lea ecx, [esi + eax*4]
@@ -235,7 +235,7 @@ inverse:
 store_upper_inverse:
 	movhps qword ptr [esi], xmm0
 	movhps qword ptr [edi], xmm6
-loop_inverse:
+loop_inverse:                         ; Combine the same pairs with the opposite signs on the products.
 	load_pair_products
 	addps xmm7, xmm6
 	subps xmm4, xmm0
@@ -302,7 +302,7 @@ factors	textequ <[esp + 36]>
 	mov esi, source
 	mov ebx, dest
 	mov edx, factors
-	lea ecx, [esi + eax*4]
+	lea ecx, [esi + eax*4]            ; Double the middle element separately because it pairs with itself.
 	lea ebp, [ebx + eax*4]
 	movlps xmm0, qword ptr [ecx]
 	mulps xmm0, _g_twice
@@ -319,7 +319,7 @@ factors	textequ <[esp + 36]>
 store_upper:
 	movhps qword ptr [ebx], xmm0
 	movhps qword ptr [ebp], xmm7
-loop_forward:
+loop_forward:                         ; Combine four pairs at a time from opposite ends until the two reads meet.
 	load_pair_sum_and_products
 	subps xmm6, xmm7
 	addps xmm0, xmm5
@@ -346,7 +346,7 @@ loop_forward:
 	cmp esi, ecx
 	jne store_upper
 	jmp done
-four:
+four:                                 ; With only one pair outside the middle, use the scalar calculation.
 	product_and_sum_of_pair faddp, fsubrp
 	fld st(2)
 	fsub st, st(1)
@@ -360,7 +360,7 @@ four:
 	fstp dword ptr [ebx + 28]
 	jmp done
 
-inverse:
+inverse:                              ; The inverse direction also conjugates the middle element.
 	mov esi, source
 	mov ebx, dest
 	mov edx, factors
@@ -381,7 +381,7 @@ inverse:
 store_upper_inverse:
 	movhps qword ptr [ebx], xmm0
 	movhps qword ptr [ebp], xmm6
-loop_inverse:
+loop_inverse:                         ; Walk inward as above with the inverse signs on the products.
 	load_pair_sum_and_products
 	addps xmm7, xmm6
 	subps xmm0, xmm5
@@ -408,7 +408,7 @@ loop_inverse:
 	cmp esi, ecx
 	jne store_upper_inverse
 	jmp done
-four_inverse:
+four_inverse:                         ; A single pair needs the same change of sign.
 	product_and_sum_of_pair fsubrp, faddp
 	fld st(2)
 	fadd st, st(1)

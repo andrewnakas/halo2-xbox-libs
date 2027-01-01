@@ -59,7 +59,7 @@ extern const s_voice_rate g_voice_rates[k_rate_count];
 #define k_packet_bytes 0xfff
 
 // In the sound library. The first one notes in a packet that it is under way. The second one ends it: puts the number of bytes and the
-// status where the title wants them, and calls the title's callback or, if there is none, signals the event in packet->context.
+// status where the title wants them, then calls the title's callback or, without one, signals any event in packet->context.
 void __stdcall sound_packet_begin(const s_media_packet *packet);
 void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, packet_function callback, void *context, dword status);
 
@@ -251,7 +251,7 @@ long __stdcall c_communicator::get_info(s_media_info *info)
 	return 0;
 }
 
-// A communicator does not have this method: returns E_NOTIMPL.
+
 // @retail 0x4105f6
 long __stdcall c_communicator::flush()
 {
@@ -526,6 +526,7 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 	if (communicator->input)
 	{
 		byte *data = transfer->split ? stream->block : transfer->data;
+		// Repair short microphone frames before dividing the transfer between packets.
 		for (dword i = 0; i < result->count; i++)
 		{
 			long size = stream->frame_size;        // what the frame should have
@@ -536,17 +537,16 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 			{
 				if (status & k_packet_bytes)
 				{
-					// it came short: the last sample again and again
+					// it came short: the last sample again for each one that is missing. `got` has the bytes that came
 					dword got = result->status[i];
 					got &= k_packet_bytes;
-					size -= got;
-					size = (dword)size >> 1;      // from here on in samples
+					dword missing = (size - got) / k_sample_bytes;
 					data += got - k_sample_bytes;
 					word sample = *(word *)data;
 					data += k_sample_bytes;
-					for (dword j = 0; j != size; j++)
+					for (dword j = 0; j != missing; j++)
 					{
-						*(word *)data = (word)sample;
+						*(word *)data = sample;
 						data += k_sample_bytes;
 					}
 				}
@@ -558,10 +558,10 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 			}
 			else
 				data += size;
-			// More bytes than were asked for: this frame has the extra sample, and not the one that was expected to have it. `phase` is moved so
-			// that the next extra sample is expected stream->period frames after this one. As in the original `phase` can get past the
-			// period by that, if the frame that was expected to have the extra sample is not among those begun so far: then none is expected
-			// until the count has gone round.
+			// For a rate with an extra sample, treat a longer frame as the one with that sample. Shift the count by the
+			// difference between the expected and actual frame numbers. As in the original this can take `phase` past the
+			// period if the expected frame has not yet begun. Then fill_transfers misses the extra sample until the count
+			// has gone around.
 			if (extra_phase && (result->status[i] & k_packet_condition) == k_packet_data_overrun)
 				stream->phase += (signed char)(extra_phase - transfer->phase - i);
 		}
@@ -580,6 +580,7 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 		*stream->next_packet->completed += stream->next_bytes;
 	dword last = transfer->last;
 	stream->idle |= transfer->bit;
+	// Return the packet record to the free list before the callback can ask for another.
 	if (last != 0)
 	{
 		dword done = 0;
@@ -696,6 +697,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 	// the place of the rate in the table
 	if (format != 0)
 	{
+		// Stop at the requested rate even if this device cannot use it.
 		for (rate = 0; rate < k_rate_count; rate++)
 		{
 			if (format->rate == g_voice_rates[rate].hertz)
@@ -755,6 +757,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 			communicator = 0;
 			result = k_headset_not_connected;
 		}
+		// Only a working stream counts against the title's supply of microphones or headphones.
 		if (communicator != 0)
 		{
 			if (communicator->input)

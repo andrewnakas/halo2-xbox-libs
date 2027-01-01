@@ -23,7 +23,7 @@ s_queued_packet::s_queued_packet() : time(0), data(0), previous(0), next(0)
 {
 }
 
-// Frees the memory of the copy.
+// Frees the saved packet data if present and clears its pointer.
 // @retail 0x3361a5
 void s_last_packet::free()
 {
@@ -64,9 +64,9 @@ void c_packet_queue::set_delay(ULONGLONG time)
 }
 
 // Moves a time to a multiple of the first queue's packet time, counted from its start, so that all queues take out their packets
-// at the same moment. As in the original the time itself is compared with half a period, not the rest, so that the result is not
-// the nearest multiple but the next one: each queue starts up to 20 ms late by that, the first one always the whole 20. Only in
-// the first 10 ms after the console was started it is the multiple before.
+// at the same moment. As in the original it rounds down only if the time since startup is less than half a period,
+// otherwise up to the next multiple even at an exact boundary. As in the original the first queue with the usual 20 ms
+// period therefore adds 20 ms unless it starts in the first 10 ms.
 // @retail 0x33626e
 ULONGLONG __stdcall c_packet_queue::round_to_common_start(ULONGLONG time)
 {
@@ -257,7 +257,7 @@ s_queued_packet *c_packet_queue::take_due_packet(BOOL *missing)
 	return result;
 }
 
-// Puts a packet into the list of free ones.
+// Returns a packet record to the head of the free list for reuse without clearing its data.
 // @retail 0x3365a1
 void c_packet_queue::add_free(s_queued_packet *record)
 {
@@ -272,8 +272,8 @@ void c_packet_queue::add_free(s_queued_packet *record)
 // Chooses the delay again between two spurts, so that about the share wanted_loss of the packets comes too late. If fewer were
 // late than that, a delay shorter by one packet may do; if more, one longer by a packet. It is taken only if its share is
 // nearer to the wanted one, and a longer one only if output_time, which goes back then, is not 0. For each delay the queue
-// remembers the share of packets that came too late with it, a mean in which spurts with many packets count more. A delay that
-// was never tried counts as if it had exactly the wanted share, so it is tried.
+// remembers the share of packets that came too late with it, a mean in which spurts
+// with many packets count more. An untried delay starts at the wanted share.
 // @retail 0x3365bb
 void c_packet_queue::adapt_delay()
 {
@@ -329,7 +329,7 @@ void c_packet_queue::adapt_delay()
 		KeRestoreFloatingPointState(&save);
 }
 
-// Frees everything.
+// Frees the loss history, packet records, queue storage and copy of the last packet.
 // @retail 0x336782
 void c_packet_queue::shut_down()
 {
@@ -423,7 +423,7 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 		for (i = 0; i < loss_count; i++)
 			losses[i] = wanted_loss;
 	}
-done:
+done:               // A failed allocation closes the partially built queue.
 	if (FAILED(result))
 		shut_down();
 	return result;
@@ -555,7 +555,7 @@ HRESULT c_packet_queue::add_packet(byte *packet)
 		adapt_delay();
 		spurt = packet_spurt;
 	}
-	// is it still in time?
+
 	e_packet_state state = get_packet_time(index, &time);
 	received++;
 	switch (state)

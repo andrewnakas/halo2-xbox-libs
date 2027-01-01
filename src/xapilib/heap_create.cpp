@@ -145,6 +145,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			if (information.State == MEM_FREE)
 				return 0;
 			committed = information.BaseAddress;
+			// committed memory at the start, and behind it perhaps some that is only reserved; or all of it is only reserved
 			if (information.State == MEM_COMMIT)
 			{
 				memset(committed, 0, PAGE_SIZE);
@@ -175,6 +176,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			commit = PAGE_SIZE;
 		uncommitted = committed = heap;
 	}
+	// nothing is committed yet: the first part
 	if (committed == uncommitted)
 	{
 		if (!NT_SUCCESS(NtAllocateVirtualMemory(&committed, 0, &commit, MEM_COMMIT, PAGE_READWRITE)))
@@ -207,7 +209,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	}
 	// the heap's own record, with empty lists
 	size = size + (k_unit - 1) & ~(k_unit - 1);
-	heap->entry.size = (WORD)(size >> k_unit_shift);
+	heap->entry.size = (WORD)(size / k_unit);
 	heap->entry.flags = k_block_busy;
 	heap->signature = k_heap_signature;
 	heap->flags = flags;
@@ -223,6 +225,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		list++;
 	}
 	InitializeListHead(&heap->direct_blocks);
+	// Set up the lock before handing the remaining space to the first segment.
 	if (lock == k_own_lock)
 	{
 		lock = header_end;
@@ -234,10 +237,11 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->field_38 = 0;
 	heap->segment_reserve = settings.segment_reserve;
 	heap->segment_commit = settings.segment_commit;
-	heap->decommit_block_threshold = settings.decommit_block_threshold >> k_unit_shift;
-	heap->decommit_total_threshold = settings.decommit_total_threshold >> k_unit_shift;
+	// The block lists count heap units. The caller gave the thresholds in bytes.
+	heap->decommit_block_threshold = settings.decommit_block_threshold / k_unit;
+	heap->decommit_total_threshold = settings.decommit_total_threshold / k_unit;
 	heap->maximum_size = settings.maximum_size;
-	heap->direct_threshold = settings.direct_threshold + (k_unit - 1) >> k_unit_shift;
+	heap->direct_threshold = (settings.direct_threshold + (k_unit - 1)) / k_unit;
 	heap->commit = settings.commit;
 	heap->alignment_round = k_unit + (k_unit - 1);
 	heap->alignment_mask = ~(k_unit - 1);

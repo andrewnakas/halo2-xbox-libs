@@ -4,9 +4,8 @@
 #include <math.h>
 #include "math_parts.h"
 
-// Returns the angle whose cosine is x, in radians, from 0 to pi. On a circle with the radius 1 it belongs to the point at the height
-// sqrt(1 - x*x), which lies x to the right. The root is taken of (1 + x) * (1 - x), which keeps more digits near to 1. An x below -1 or above 1
-// is a domain error.
+// Returns the inverse cosine of x in radians, from 0 to pi. Values outside [-1, 1] give a domain error.
+// On the unit circle, x is the horizontal coordinate. Compute the height as sqrt((1 + x) * (1 - x)) for accuracy near either end.
 // Stands for acos (0x322bec) and _CIacos (0x322bd8).
 double crt_acos(double x)
 {
@@ -43,9 +42,8 @@ double math_fmod(double x, double y)
 	return x < 0.0 ? -rest : rest;
 }
 
-// Returns a number as a whole one of 64 bits, rounded toward zero: what (int64_t)x means. The result for one that does not fit is -2^63. As in the
-// original that is also the result for -2^63 + 0.5 and 2^63 - 0.5, which lie just inside of the range: the original rounds to the nearest number
-// first, here to -2^63 and to 2^63, which does not fit, and then corrects the result, but not this one. No double lies there, only numbers of 80 bits.
+// Truncates to a signed 64-bit integer. As in the original, first round in the current mode. Return INT64_MIN if that gives
+// -2^63 or less, +2^63 or more, or NaN. With ties to even this catches -2^63 + 0.5 and 2^63 - 0.5 before the truncation step.
 // Stands for _ftol2 (0x322b0c).
 int64_t crt_ftol2(long double x)
 {

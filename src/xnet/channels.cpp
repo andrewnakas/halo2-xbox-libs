@@ -157,6 +157,7 @@ long c_stack::address_for_console(const s_console_address *console, const s_bloc
 	else
 	{
 		s_channel *channel = channel_find_console(console, key_id);
+		// a new channel takes over the time of the old one's last key message
 		s_block8 time = { 0 };
 		if (channel != 0)
 		{
@@ -193,7 +194,6 @@ done:
 // @retail 0x3d4e14
 long c_stack::address_for_server(s_ip_address address, dword service_id, dword *out)
 {
-	long error;
 	if (!address.is_host() || address.value == this->address.value)
 		return WSAEINVAL;
 	s_irql irql;
@@ -211,14 +211,13 @@ long c_stack::address_for_server(s_ip_address address, dword service_id, dword *
 		}
 		channel->flags |= k_channel_held;
 		*out = channel->address;
-		error = 0;
 		goto done;
 	}
 	irql.lower();
 	return WSAEINVAL;
 done:
 	irql.lower();
-	return error;
+	return 0;
 }
 
 // Gives the made-up address for a server whose key the program knows, and makes the channel if there is none; nothing is sent
@@ -363,23 +362,22 @@ long c_stack::connect_channel(dword address)
 		if (channel->state == k_channel_closed)
 		{
 			if (!channel->is_server)
-			{
-invalid:
-				result = WSAEINVAL;
-				goto done;
-			}
+				goto invalid;
 			channel->state = k_channel_new;
 		}
 		if (channel->state == k_channel_new)
 			channel_connect(channel);
 	}
 	result = 0;
+	goto done;
+invalid:
+	result = WSAEINVAL;
 done:
 	KfLowerIrql(irql);
 	return result;
 }
 
-// Returns the state of the channel behind a made-up address: k_connect_state_...
+// Reports a channel as new, connecting or open, returning k_connect_state_none for a missing or closed channel.
 // @retail 0x3d20b3
 long c_stack::get_channel_state(dword address)
 {

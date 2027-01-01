@@ -10,15 +10,14 @@
 
 extern "C"
 {
-	void *__stdcall VirtualAlloc(void *address, dword size, dword type, dword protect);
-	int __stdcall VirtualFree(void *address, dword size, dword type);
+	void *__stdcall VirtualAlloc(void *address, size_t size, dword type, dword protect);
+	int __stdcall VirtualFree(void *address, size_t size, dword type);
 }
 
 long g_heap_area_page_size;            // 0 before the first call of get_page_size
 
 // @symbol ??_7c_area_source@@6B@ 0x41661c
 
-// Constructs the source. There is nothing to set up.
 // @symbol ??0c_area_source@@QAE@XZ 0x329d20
 c_area_source::c_area_source()
 {
@@ -59,7 +58,7 @@ void *c_area_source::new_area(long alignment_mask, long size, bool)
 		{
 			if (!VirtualFree(reserved, 0, MEM_RELEASE))
 				break;
-			void *aligned = (void *)(((long)reserved + alignment_mask) & ~alignment_mask);
+			void *aligned = (void *)(((size_t)reserved + alignment_mask) & ~alignment_mask);
 			void *result = VirtualAlloc(aligned, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 			if (result != 0)
 				return result;
@@ -70,7 +69,7 @@ void *c_area_source::new_area(long alignment_mask, long size, bool)
 	return VirtualAlloc(0, size, MEM_COMMIT, PAGE_READWRITE);
 }
 
-// Has nothing to do; areas that were not given back stay. The compiler makes the second symbol, which also frees the object.
+// Has nothing to do. Areas that were not given back stay. The second symbol also frees the object if the caller requests it.
 // @symbol ??1c_area_source@@UAE@XZ 0x329e10
 // @symbol ??_Gc_area_source@@UAEPAXI@Z 0x329e20
 c_area_source::~c_area_source()

@@ -59,8 +59,8 @@ static void print_wide_text(const wchar_t *text, int length, FILE *stream, int *
 // (g_format_table). At the letter of the type (_at_type) everything is known: the inner `switch` makes a text of the argument, `text` with
 // `length`, and what comes in front of it, `prefix`; all whole numbers meet at the label `integer`. Behind it the text is printed, with the
 // prefix and what fills up the width. `is_wide` says whether the text is made of wide characters; that of a number is made of bytes, as in
-// _output, and becomes wide only when it is printed. As in the original %B, a letter of g_format_table without a case in that switch, prints
-// the text of the conversion before once more. As `is_wide` is 0 then, a wide text would be read as bytes.
+// _output, and becomes wide only when it is printed. %B has no case in the switch. It reuses `text` and `length` with a fresh
+// prefix and width. As `is_wide` is 0 then, a wide text would be read as bytes.
 // @retail 0x323a25
 extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arguments)
 {
@@ -90,6 +90,7 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 	written = 0;
 	allocated = 0;
 	state = _in_text;
+	// Read through the format until it ends or a write leaves the count negative.
 	while ((c = *format++) != 0 && written >= 0)
 	{
 		// every character belongs to one part of a conversion, or to the text between two of them
@@ -98,12 +99,12 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 		switch (state)
 		{
 		case _in_text:             // is printed as it is
-plain:
+plain:              // An unrecognized I modifier prints as plain text.
 			is_wide = 1;           // without effect: the next conversion sets it again
 			print_wide_character(c, stream, &written);
 			break;
 
-		case _after_percent:       // a new conversion
+		case _after_percent:       // Reset the field settings. text and length survive until a conversion replaces them.
 			prefix_length = width = no_output = upper_case = 0;
 			flags = 0;
 			precision = k_no_precision;
@@ -121,6 +122,7 @@ plain:
 			}
 			break;
 
+		// A negative width from an argument moves the padding to the right.
 		case _in_width:
 			if (c == '*')          // the width is an argument
 			{
@@ -135,6 +137,7 @@ plain:
 				width = width * 10 + (c - '0');
 			break;
 
+		// A dot alone gives zero precision. A negative argument cancels the precision.
 		case _after_dot:
 			precision = 0;
 			break;
@@ -150,6 +153,7 @@ plain:
 				precision = precision * 10 + (c - '0');
 			break;
 
+		// The size letter tells how to read the argument when its type arrives.
 		case _in_size:
 			switch (c)
 			{
@@ -185,7 +189,7 @@ plain:
 			}
 			break;
 
-		case _at_type:             // makes the text of the argument, and prints it
+		case _at_type:             // The type selects the argument. With no matching case, the old text is read as bytes.
 			switch (c)
 			{
 			case 'C':              // %C is %c for a byte, %S is %s for a string of bytes
@@ -238,6 +242,7 @@ plain:
 				// falls through to the next case
 			case 's':
 			{
+				// Count characters up to the precision or the end. A pair of bytes can count as one.
 				int left = precision == k_no_precision ? INT_MAX : precision;
 				text.bytes = va_arg(arguments, char *);
 				if (flags & _format_short)
@@ -338,7 +343,7 @@ plain:
 				goto hexadecimal;
 			case 'x':
 				digit_offset = 'a' - '9' - 1;
-hexadecimal:
+hexadecimal:        // Pointers and both hex letters share the prefix rule.
 				radix = 16;
 				if (flags & _format_alternate)
 				{
@@ -351,7 +356,7 @@ hexadecimal:
 				radix = 8;
 				if (flags & _format_alternate)
 					flags |= _format_octal_zero;
-integer:
+integer:            // All integer bases share the conversion from magnitude to digits.
 			{
 				unsigned __int64 number;
 				int digit;
@@ -412,7 +417,7 @@ integer:
 			}
 			}
 
-			// prints the text: in front of it the sign or 0x, and spaces or zeros up to `width` on one of its sides
+			// %n skips this step after saving the count.
 			if (!no_output)
 			{
 				if (flags & _format_signed)
@@ -433,13 +438,13 @@ integer:
 						prefix_length = 1;
 					}
 				}
-				padding = width - length - prefix_length;
+				padding = width - length - prefix_length;     // Spaces precede the prefix or follow the text. Zeros follow the prefix.
 				if (!(flags & (_format_left | _format_zeros)))
 					print_wide_repeated(' ', padding, stream, &written);
 				print_wide_text(prefix, prefix_length, stream, &written);
 				if ((flags & _format_zeros) && !(flags & _format_left))
 					print_wide_repeated('0', padding, stream, &written);
-				if (!is_wide && length > 0)
+				if (!is_wide && length > 0)     // Convert byte text one character at a time. Wide text goes straight to the stream.
 				{
 					char *p = text.bytes;
 					int left = length;

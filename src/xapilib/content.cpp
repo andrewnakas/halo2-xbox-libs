@@ -97,7 +97,6 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	DWORD size;
-	BOOL result;
 
 	offset.QuadPart = 0;
 	status = NtReadFile(file, 0, 0, 0, &io, header, k_first_read, &offset);
@@ -113,18 +112,11 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	if (!NT_SUCCESS(status))
 		goto failed;
 	if (io.Information != size - k_first_read)
-	{
-bad:
-		status = STATUS_INVALID_DEVICE_REQUEST;
-failed:
-		XapiSetLastNTError(status);
-		return FALSE;
-	}
+		goto bad;
 	if (header->magic != k_content_file_magic)
 	{
 		SetLastError(ERROR_INVALID_DATA);
-		result = FALSE;
-		goto done;
+		return FALSE;
 	}
 	if (size < sizeof(*header))
 		memset((BYTE *)header + size, 0, sizeof(*header) - size);
@@ -138,9 +130,12 @@ failed:
 			return FALSE;
 		}
 	}
-	result = TRUE;
-done:
-	return result;
+	return TRUE;
+bad:
+	status = STATUS_INVALID_DEVICE_REQUEST;
+failed:
+	XapiSetLastNTError(status);
+	return FALSE;
 }
 
 // Reads the options of content, if it has any, and calculates `content->digest`: over the head from the title id on and the first
@@ -183,7 +178,7 @@ failed:
 // @retail 0x2d2bbf
 extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 {
-	char target[k_path_size];
+	char target[MAX_PATH];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING link;
 	ULONG length;
@@ -300,7 +295,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	}
 	// the new head: title, flag and signature
 	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & k_install_unchecked, &header))
-		goto remove;
+		goto close_target;
 	header.title_id = title_id != 0 ? title_id : EXECUTABLE->certificate->title_id;
 	if (flags & k_install_usable)
 		header.flags |= k_content_usable;
@@ -320,7 +315,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		if (!NT_SUCCESS(status))
 		{
 			XapiSetLastNTError(status);
-			goto remove;
+			goto close_target;
 		}
 	}
 	NtClose(target);
@@ -332,7 +327,7 @@ done:
 		CloseHandle(source);
 	if (buffer != 0)
 		MmFreeSystemMemory(buffer, k_copy_at_once);
-remove:
+close_target:
 	if (target != INVALID_HANDLE_VALUE)
 	{
 		if (source_path != 0)                // only a copy is deleted; whether that works is not looked at
@@ -351,7 +346,7 @@ leave:
 // @retail 0x2d2ef9
 extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XInstallContentSignaturesWithFileName(title_id, source_path, path, flags);
 }
@@ -361,7 +356,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *s
 // @retail 0x2d2f2a
 extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	DeleteFileA(path);
 	return win32_result(XapiNukeDirectory(directory, ObDosDevicesDirectory()));
@@ -435,7 +430,7 @@ release:
 // @retail 0x2d30d5
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, const char *directory)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XLoadContentSignaturesWithFileName(title_id, path);
 }

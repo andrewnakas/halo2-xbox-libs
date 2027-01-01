@@ -189,7 +189,7 @@ void c_hardware_voice::return_voices()
 }
 
 // Starts the voice: puts its processor voices into the right list of the processor. If the voice has a reason for a pause they
-// wait there. If it plays into a buffer it also starts that. Does nothing if it has been started already. The processor voices
+// wait there. It also asks an output buffer with k_voice_is_output to play. Does nothing if already started. The processor voices
 // must have been taken before (take_voices).
 // @retail 0x382303
 void c_hardware_voice::start()
@@ -255,7 +255,7 @@ void c_hardware_voice::start()
 }
 
 // Finds out into which of the processor's lists the voice belongs, and after which other voice; 0 = at the head. A voice that
-// plays into a buffer comes directly in front of that buffer, because the processor must play it first.
+// plays into a buffer with k_voice_is_output goes directly before that buffer in the mixing list.
 // @retail 0x380e6d
 void c_hardware_voice::find_place(byte *list, c_hardware_voice **after)
 {
@@ -409,7 +409,7 @@ void c_hardware_voice::unlink(long report)
 	note_stop_or_end(report);
 }
 
-// Stops the voice, and the buffer into which it plays if nothing else plays into that. The processor lets go of the voice a
+// Stops the voice. It also stops its buffer if the buffer has k_voice_is_output and no other input plays. The processor lets go a
 // little later; with `wait` the function returns only then, else check_stop looks after it.
 // @retail 0x381ef8
 void c_hardware_voice::stop_voice(dword wait)
@@ -418,7 +418,7 @@ void c_hardware_voice::stop_voice(dword wait)
 	set_pause(flags & ~k_state_paused_for_group);   // it no longer waits for a group
 	if ((flags & k_state_plays) == k_state_plays)
 	{
-		// tells the processor to stop its voices
+
 		level.raise();
 		processor->busy++;
 		keep_flags(&flags, k_state_kept_by_stop);
@@ -525,8 +525,8 @@ void c_hardware_voice::release_note()
 
 // Sets the reasons for a pause; `reasons` holds bits of k_state_any_pause, all others are ignored. Without any reason the voice
 // goes on. Fails if the voice is to wait for a group and that becomes too large. As in the original the voice then waits all the
-// same, though it is not counted; c_processor::start_group says what becomes of it there. If it stops waiting before that, leave_group
-// takes it off the count.
+// same, though it is not counted. With a nonzero count, start_group can still resume it. If it stops waiting first,
+// leave_group subtracts its voices from the count anyway.
 // @retail 0x3811fa
 HRESULT c_hardware_voice::set_pause(dword reasons)
 {

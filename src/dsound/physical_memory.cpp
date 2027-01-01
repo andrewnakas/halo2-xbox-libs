@@ -9,7 +9,7 @@
 dword __stdcall physical_run(void *address, dword size, dword *offset, dword *contiguous)
 {
 	dword physical = MmGetPhysicalAddress(address);
-	dword in_page = (dword)address & k_page_mask;
+	dword in_page = ADDRESS_BITS(address, k_page_mask);
 	if (offset)
 		*offset = in_page;
 	if (contiguous)

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""check_pages: compares the pages of the libraries (src/*/README.md) and their index (docs/README.md) with the sources.
+"""check_pages: compares the pages of the libraries (src/*/README.md), their index (docs/README.md) and the pages on native/ with the sources.
   python docs/check_pages.py     prints what is wrong, and ends with 1 if anything is
 
 What has to hold:
-  - Each file of a folder stands exactly once in the first column of the table of its page; those of a folder without a page stand in the
-    table of another one.
-  - A row of these tables has one file, or a source with the header of the same name.
-  - What a link leads to exists: the file, and the heading behind a '#'. If the text of a link is the name of a file, the link leads to
-    that file.
-  - What stands between backticks and looks like a name is a word of the sources, and what looks like a source file is one.
+  - Each file under src/ except the library pages has one link in the first column. Use its own library's page if there is one.
+    Links in the same cell must have the same path up to the last extension.
+  - Local links have an existing target and any named heading. A file name shown as link text must match the target's base name.
+    Links beginning with a word and a colon skip the target check.
+  - A name in backticks must be listed or have all its parts among the words collected by main.
+    For a file in backticks, only the base name has to occur.
   - `name` (37d797), `name`, 37d797 and `name` at 37d797: the function with this name has this address in docs/RENAMES.tsv. For a function of
-    the game, which is not in that list, a comment of the sources has to say the same.
-  - `name` ([file](file)) and `name` in [file](file): the function stands in this file. So do all of several names in front of it:
+    the game outside that list, main looks for the name and address together in source text.
+  - `name` ([file](file)) and `name` in [file](file): check the listed path. For unlisted names or files in orig/, look for the last word. This also covers
     `name`, `name` and `name` ([file](file)).
-  - Above the table of a page are at most 60 lines, and each question of the index has a function and its file.
+  - At most 60 lines precede a library's `## The files`. Each question row in the index needs a name and a link.
 Whether a sentence is right this cannot tell."""
 import collections, glob, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,11 +22,15 @@ rd = lambda p: open(p, encoding='utf-8', errors='replace').read().replace('\r', 
 NAME = r'(?:~?[A-Za-z_]\w*::)*~?[A-Za-z_]\w*'
 LINK = r'\[[^\]]*\]\(([^)\s]+)\)'
 SOURCE = r'[\w./]*\w\.(?:cpp|c|h|asm|inc|py|md|tsv|csv)'
-k_most_lines = 60                       # above the table of a page
+k_most_lines = 60                       # before the heading The files
+# pages that skip the form and table checks
+NATIVE = ['docs/NATIVE.md', 'docs/NATIVE_NETWORK.md', 'docs/NATIVE_ONLINE.md', 'docs/NATIVE_SOUND.md', 'docs/NATIVE_GRAPHICS.md', 'docs/NATIVE_SYSTEM.md',
+          'docs/NATIVE_TITLE.md', 'docs/NATIVE_PC.md', 'docs/NATIVE_GAME.md', 'docs/NATIVE_WINDOWS.md', 'docs/NATIVE_64_BITS.md',
+          'docs/NATIVE_TESTS.md', 'docs/NATIVE_FAULTS.md', 'native/instead/README.md']
 
 
 def plain(name):
-    """the name that a page writes: without what the compiler puts around it"""
+    """remove the leading underscore and trailing @byte count from a decorated stdcall name"""
     return re.sub(r'^_(\w+)@\d+$', r'\1', name)
 
 
@@ -41,13 +45,13 @@ def functions():
 
 
 def headings(path):
-    """the anchors of a page, as GitHub makes them"""
+    """estimated anchors for headings that begin with #, without suffixes for duplicates"""
     titles = re.findall(r'^#+ +(.*?) *$', rd(path), re.M)
     return {re.sub(r'[^\w\- ]', '', t.lower()).replace(' ', '-') for t in titles}
 
 
 def check(page, known, words, game, files):
-    """what is wrong in a page. `game` has the pairs of name and address that comments give for the game, `files` the names of all files"""
+    """what is wrong in a page. `game` holds name and address pairs found in source text. `files` holds base names."""
     text, here, wrong = rd(page), os.path.dirname(page), []
     for link in re.findall(LINK, text):
         if re.match(r'\w+:', link):
@@ -77,7 +81,7 @@ def check(page, known, words, game, files):
         for name in re.findall(rf'`({NAME})`', names):
             if name in known and '/orig/' not in target:
                 stands = target in {f for _, f in known[name]}
-            else:                               # a helper, a type or a constant; or public source, which the list has under our file
+            else:                               # an unlisted name or a file in orig/
                 full = os.path.join(ROOT, target)
                 stands = os.path.isfile(full) and name.split('::')[-1] in re.findall(r'\w+', rd(full))
             if not stands:
@@ -86,7 +90,7 @@ def check(page, known, words, game, files):
 
 
 def form(page):
-    """what is wrong in the form of a page: its length above the table, and the rows of the index"""
+    """what is wrong in the form of a page: lines before the heading The files, and the rows of the index"""
     lines, wrong = rd(page).splitlines(), []
     if page == ROOT + '/docs/README.md':
         for l in lines:
@@ -100,8 +104,8 @@ def form(page):
 
 
 def tables(pages):
-    """(page, what is wrong) for the tables: a file of src/ belongs into one row, on the page of its folder; the files of a folder without
-    a page belong onto the page of another library"""
+    """(page, what is wrong) for the tables: each file under src/ except the library pages needs one link on its library's page. Files in folders without
+    a page belong on another library's page"""
     wrong, rows = [], collections.defaultdict(list)
     for page in pages:
         for row in re.findall(r'^\|([^|]*)\|', rd(page), re.M):
@@ -124,12 +128,12 @@ def tables(pages):
 def main():
     known = functions()
     words, game = set(), set()
-    for p in (p for d in ('src', 'include', 'in_c', 'config') for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)):
-        if os.path.isfile(p) and p.endswith(('.c', '.cpp', '.h', '.asm', '.inc', '.csv')):
+    for p in (p for d in ('src', 'include', 'in_c', 'config', 'native') for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)):
+        if os.path.isfile(p) and (p.endswith(('.c', '.cpp', '.h', '.asm', '.inc', '.csv')) or f'{ROOT}/native/' in p):
             source = rd(p)
             words.update(re.findall(r'\w+', source))
             game.update(re.findall(r'(\w+) at (?:0x)?([0-9a-f]{5,6})\b', source))
-    files = {os.path.basename(p) for d in ('src', 'include', 'in_c', 'config', 'docs', 'tools')
+    files = {os.path.basename(p) for d in ('src', 'include', 'in_c', 'config', 'docs', 'tools', 'native')
              for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)}
     pages = sorted(glob.glob(ROOT + '/src/*/README.md'))
     wrong = tables(pages)
@@ -138,6 +142,8 @@ def main():
             wrong.append((page, 'does not exist'))
             continue
         wrong += [(page, w) for w in form(page) + check(page, known, words, game, files)]
+    for page in (os.path.join(ROOT, page) for page in NATIVE):
+        wrong += [(page, w) for w in check(page, known, words, game, files)]
     for place, what in wrong:
         print(f'{os.path.relpath(place, ROOT)}: {what}')
     print(f'{len(pages)} pages of libraries, {len(wrong)} faults')

@@ -34,7 +34,7 @@ depth = 8
 	jne unaligned
 	test esi, 0ch
 	je at_16
-loop_1:
+loop_1:                               ;; Compare single elements until the next aligned group or the end of the vector.
 	take_1 xmm0, [esi]
 	add esi, 4
 	dec eax
@@ -58,7 +58,7 @@ by_16:
 	movaps xmm3, xmm0
 	jmp loop_16
 	align 16
-loop_16:
+loop_16:                              ;; Keep four running sets of extremes, one for each load.
 	take_4 xmm0, [esi]
 	take_4 xmm1, [esi + 16]
 	prefetcht0 byte ptr [esi + 80h]
@@ -71,7 +71,7 @@ loop_16:
 	take_4 xmm0, xmm2
 	take_4 xmm1, xmm3
 	take_4 xmm0, xmm1
-last_15:
+last_15:                              ;; Process any complete groups of four before the final single elements.
 	add eax, 12			; 16 too many were taken off: now it is the number of elements left, less 4
 	jl last_3
 loop_4:
@@ -404,12 +404,12 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; Finds the smallest float.
+; Stores the smallest float in *result. The vector must contain at least one element.
 ; @asm 0x36bcb0
 	extreme_32f _vector_smallest_float, minss, minps
 	align 16
 
-; Finds the smallest double.
+; Stores the smallest of the vector's doubles in *result. An empty vector gives zero.
 ; @asm 0x36bda0
 	extreme_64f _vector_smallest_double, jl, jl, ja
 
@@ -418,7 +418,7 @@ _TEXT	ends
 ; In the original this is another object file.
 _TEXT$2	segment para public 'CODE'
 
-; Finds the smallest short.
+; Stores the smallest short in *result. The vector must contain at least one element.
 ; @asm 0x36bfa0
 	extreme_16s _vector_smallest_short, pminsw
 
@@ -427,17 +427,17 @@ _TEXT$2	ends
 ; In the original this is another object file.
 _TEXT$3	segment para public 'CODE'
 
-; Finds the largest float.
+; Stores the largest float in *result. The vector must contain at least one element.
 ; @asm 0x36c070
 	extreme_32f _vector_largest_float, maxss, maxps
 	align 16
 
-; Finds the largest double.
+; Stores the largest of the vector's doubles in *result. An empty vector gives zero.
 ; @asm 0x36c160
 	extreme_64f _vector_largest_double, jge, jb, jg
 	align 16
 
-; Finds the largest short.
+; Stores the largest short in *result. The vector must contain at least one element.
 ; @asm 0x36c360
 	extreme_16s _vector_largest_short, pmaxsw
 

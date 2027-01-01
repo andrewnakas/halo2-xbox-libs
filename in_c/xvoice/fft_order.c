@@ -9,11 +9,10 @@
 //                          16: copy_order_16 (0x35f480), .._complex_double (0x35fa50)
 // Some of the originals move the elements as numbers, through the coprocessor, which changes the bits of a signaling NaN; these do not.
 //
-// `count` is a power of two, and `table` is that of fft_make_swap_table for it; nothing checks it. The table has pairs (i, j) of indexes that change
-// places, up to a 0, then the indexes that stay where they are, up to another 0. The first that stays is 0 itself, and the 0 that ends the
-// pairs stands for it. An entry is twice an index, and these indexes are even and in the lower half: the other elements follow from
-// them. With m = count/2, i <-> j brings with it i + 1 <-> j + m, i + m <-> j + 1 and i + m + 1 <-> j + m + 1, since the lowest bit of an
-// index is the highest one of its reverse.
+// Use a power-of-two length and the table from fft_make_swap_table. The table stores twice each element index.
+// Read pairs to swap until the first zero. That zero doubles as the first fixed index. A second zero ends the fixed indices.
+// Each entry represents four positions. Reversing the bits exchanges the low bit (next element) with the high bit (other half).
+// For 16 elements, 2 goes to 4 (0010 to 0100). Add the high bit to 4 to see where 3 goes (0011 to 1100).
 #include <string.h>
 #include "signal.h"
 
@@ -28,7 +27,7 @@ static void swap_elements(unsigned char *vector, int i, int j, unsigned int size
 	memcpy(vector + j * size, kept, size);
 }
 
-// Changes the order of `count` elements of `size` bytes, 16 at most, in place. Does nothing for fewer than 4, whose order is right already.
+// Reorders elements in place by reversing their index bits. Each element is at most 16 bytes. Lengths 1 and 2 stay in order.
 void swap_order(void *vector, int count, unsigned int size, const int *table)
 {
 	unsigned char *elements = (unsigned char *)vector;
@@ -48,7 +47,7 @@ void swap_order(void *vector, int count, unsigned int size, const int *table)
 		swap_elements(elements, i + half + 1, j + half + 1, size);
 	}
 
-	// An index that stays: only i + 1 and i + m change places.
+	// For a fixed index only i + 1 and i + half trade places.
 	do
 	{
 		int i = table[0] / 2;
@@ -63,7 +62,7 @@ static void copy_element(const unsigned char *source, int i, unsigned char *dest
 	memcpy(dest + j * size, source + i * size, size);
 }
 
-// Copies i, i + 1, i + m and i + m + 1 to the places j, j + m, j + 1 and j + m + 1.
+// Copies the four positions represented by a single table entry. The middle two exchange halves.
 static void copy_four(const unsigned char *source, int i, unsigned char *dest, int j, int half, unsigned int size)
 {
 	copy_element(source, i, dest, j, size);

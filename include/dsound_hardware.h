@@ -11,10 +11,10 @@ inline void wait_for_room(dword count) { while (APU(QUEUE_ROOM) >> 2 < count) {}
 
 struct s_shared_memory                         // a block of memory that the processor shares
 {
-	void *address;
-	dword physical;
-	dword size;
-	dword owned;                  // the block is freed with the hardware; 0 = the shared heap frees it
+	void *address;                // address for the CPU
+	dword physical;               // physical address for the audio processor
+	dword size;                   // bytes before rounding up to pages
+	dword owned;                  // in g_shared_memory, 1 means the hardware frees the block and 0 leaves it to the shared heap
 };
 CHECK_SIZE(s_shared_memory, 0x10);
 
@@ -41,7 +41,7 @@ enum                                           // the numbers of the 16 blocks
 extern s_shared_memory g_shared_memory[k_shared_count];
 
 // sizes in bytes, if nothing else is said
-#define SCRATCH_SIZE          0x2000          // _shared_scratch
+#define SCRATCH_SIZE          0x2000            // _shared_scratch
 #define k_effects_memory_size   0xc000          // _shared_effects
 #define k_max_scratch_pages     0x200           // pages of c_signal_processor::scratch that the effects of the title can have
 #define k_encoder_input_pages   3               // the last pages of _shared_encoder: the effects write there what the encoder reads
@@ -55,7 +55,7 @@ extern dword g_ring_sizes[k_ring_count];
 
 #define k_signal_processors_start_time 10000    // microseconds that they get before anything else goes on
 
-struct s_page_entry { dword address; dword control; };   // an entry of these page tables; `control` is always 0 here
+struct s_page_entry { dword address; dword control; };   // physical page address and control word, always 0 for the latter
 CHECK_SIZE(s_page_entry, 0x8);
 
 // The memory of one of the two signal processors, which it sees through a page table.
@@ -67,9 +67,9 @@ public:
 	                              // Those that allocate_scratch has filled still count
 	long kind;                    // 0x8, _signal_processor_encoder or _signal_processor_effects
 	s_shared_memory *page_table;  // 0xc
-	s_shared_memory *memory;      // 0x10
+	s_shared_memory *memory;      // 0x10: block mapped at the start of the page table
 	s_shared_memory scratch;      // 0x14, more memory for the effects of the title
-	dword unknown_24;             // nothing uses it
+	dword unused_24;
 
 	c_signal_processor(long kind);
 	dword first_reserved() const { return end - reserved; }   // number of an entry in the page table
@@ -116,9 +116,9 @@ long __stdcall decrypt_image_part(void *vector, byte *in, dword size, byte *out,
 struct s_sample_block             // as the bus master of an AC'97 codec reads it
 {
 	dword address;                // physical
-	dword count : 16;             // samples of all channels
+	dword count : 16;             // 16-bit words across all channels, including encoded data
 	dword reserved : 14;
-	dword underrun_policy : 1;    // what is played when no block follows
+	dword underrun_policy : 1;    // what is played when no block follows. This driver writes 1
 	dword interrupts : 1;         // raises an interrupt when it has been played
 };
 CHECK_SIZE(s_sample_block, 0x8);
@@ -142,18 +142,18 @@ class c_output_channel                         // 0x30 bytes
 {
 public:
 	dword index;                  // 0x0: _output_analog or _output_digital
-	dword position;               // 0x4: how much was played: the counts of all blocks that have ended
+	dword position;               // 0x4: completed 16-bit words including any skipped prefix. clear(0) keeps the count
 	class c_output *output;       // 0x8
-	dword flags;                  // 0xc
+	dword flags;                  // 0xc: k_channel_queue and k_channel_filled_up
 	void (__stdcall *callback)(dword);   // 0x10: called after each block, 0 = none
 	dword callback_value;         // 0x14: is handed to it
-	s_sample_block *blocks;       // 0x18
-	dword blocks_physical;        // 0x1c
-	void *buffer;                 // 0x20: allocated with k_channel_queue, but nothing here reads or writes it
+	s_sample_block *blocks;       // 0x18: list of up to k_blocks_per_channel descriptors
+	dword blocks_physical;        // 0x1c: physical address written to k_channel_blocks
+	void *buffer;                 // 0x20: allocated with k_channel_queue and freed on close. The contents are unused
 	byte count;                   // 0x24, blocks in the list, with the one that is played
 	byte first;                   // 0x25, the one that is played
-	dword digital_format;         // 0x28, a k_digital_ number
-	dword field_2c;               // 0x2c: set to 0 with a new position; nothing reads it
+	dword digital_format;         // 0x28: k_digital_ bits for the digital output
+	dword unused_2c;              // cleared with each new position
 
 	OBJECT_MEMORY
 	c_output_channel(dword in_index, class c_output *in_output) : index(in_index), digital_format(k_digital_48000) { output = in_output; }
@@ -263,10 +263,10 @@ CHECK_SIZE(c_hardware, 0x50);
 struct s_pages                    // a range of entries in the page table of the voices
 {
 	s_list entry;                 // 0x0
-	word first;                   // 0x8
-	word count;                   // 0xa
+	word first;                   // 0x8: index in the voice page table
+	word count;                   // 0xa: consecutive pages, one entry each
 	dword references;             // 0xc: 0 = free
-	dword base;                   // 0x10: the memory that they show
+	byte *base;                   // 0x10: page-aligned address for the CPU while in use
 };
 CHECK_SIZE(s_pages, 0x14);
 
@@ -277,17 +277,17 @@ CHECK_SIZE(s_pages, 0x14);
 #define k_notifications_per_voice 4             // see s_notification
 #define k_first_voice_notification 2            // the ones before it belong to no voice
 #define k_parts_per_voice 2                     // see c_hardware_stream
-#define OTHER_PART(part) ((part) - 1 & 1)     // the number of the other one of the two
+#define OTHER_PART(part) ((part) - 1 & 1)       // the number of the other one of the two
 #define k_pieces_per_part 16
 #define k_head_filters_per_voice 2              // places for them, see c_hardware_voice::update_head_filter
-struct s_piece { dword address; dword format; };        // a piece in _shared_pieces, as APU_PIECE_ADDRESS and APU_PIECE_FORMAT
+struct s_piece { dword address; dword format; };        // physical byte address and APU_PIECE_FORMAT, with samples per channel in the low half
 CHECK_SIZE(s_piece, 0x8);
 
 #define k_voice_page_count 0x7ff                // entries that the pool gives away
 #define k_returns_page k_voice_page_count         // the one after them shows what the effects return
 
-void __stdcall pages_show(dword first, dword base, dword count);
-void __stdcall pages_unlock(dword base, dword count);
+void __stdcall pages_show(dword first, byte *base, dword count);
+void __stdcall pages_unlock(byte *base, dword count);
 
 // The processor's voices read their samples through a page table. The pool knows which entries are free and what the others show.
 // @symbol ??_7c_page_pool@@6B@ 0x417240
@@ -299,16 +299,16 @@ class c_page_pool                              // 0x20 bytes
 public:
 	s_list ranges;                // 0x4: all ranges, in the order of the table
 	s_list unused;                // 0xc: records that stand for no range
-	s_pages *entries;             // 0x14
+	s_pages *entries;             // 0x14: one range record per page plus a spare
 	s_pages *largest;             // 0x18, of the free ranges
-	dword *free_count;            // 0x1c
+	dword *free_count;            // 0x1c: counts free pages across all ranges for get_caps
 
 	c_page_pool();
 	virtual ~c_page_pool();
 	OBJECT_MEMORY
 	s_pages *add_range(s_pages *range, word first, word count, s_list *list);
 	HRESULT open(word count);
-	s_pages *take_range(dword base, word count);
+	s_pages *take_range(byte *base, word count);
 	s_pages *join(s_pages *range, s_pages *next);
 	s_pages *map(void *data, dword size);
 	void free_range(s_pages *range);
@@ -319,7 +319,7 @@ CHECK_SIZE(c_page_pool, 0x20);
 struct s_heap_block                            // 0x10 bytes before the memory
 {
 	s_list entry;                 // 0x0
-	dword size;                   // 0x8, with this header
+	dword size;                   // 0x8: bytes including this header
 	dword mark;                   // 0xc: k_heap_block, 0 = free
 };
 CHECK_SIZE(s_heap_block, 0x10);
@@ -341,7 +341,7 @@ class c_shared_heap : public c_object          // 0x1c bytes
 {
 public:
 	s_list regions;               // 0x8
-	s_list blocks;                // 0x10
+	s_list blocks;                // 0x10: free and allocated blocks in the regions
 	s_heap_block *largest;        // 0x18, of the free blocks
 
 	OBJECT_MEMORY
@@ -360,13 +360,13 @@ struct s_voice_registers                       // 0x80 bytes, a voice as the pro
 {
 	volatile dword mixbins;       // 0x0: these two as the registers APU_VOICE_MIXBINS and APU_VOICE_FORMAT
 	volatile dword format;        // 0x4
-	dword unknown_08[8];          // other registers of the voice
-	volatile dword volumes[3];    // 0x28: the volumes at the moment, as in APU_VOICE_VOLUMES_0
-	dword unknown_34[8];          // other registers
+	dword registers_before_volumes[8];  // 0x08 to 0x27
+	volatile dword volumes[3];    // 0x28: eight 12-bit attenuations in units of 1/64 dB, packed by compute_volumes
+	dword registers_before_state[8];  // 0x34 to 0x53
 	volatile dword state;         // 0x54: k_voice_state_new
-	volatile dword position;      // 0x58: in samples, k_voice_position_bits
-	dword unknown_5c[8];          // other registers
-	volatile dword next_and_pitch;   // 0x7c: the voice after this one, and the pitch in the high half
+	volatile dword position;      // 0x58: samples per channel in the low 24 bits (k_voice_position_bits)
+	dword registers_before_next_and_pitch[8];  // 0x5c to 0x7b
+	volatile dword next_and_pitch;   // 0x7c: next voice in the low half, signed pitch in the high half, 4096 per octave
 };
 CHECK_SIZE(s_voice_registers, 0x80);
 
@@ -427,7 +427,7 @@ public:
 	dword *free_voice_count;      // 0x58, how many are free of the last 192, which cannot be placed in space,
 	dword *free_3d_voice_count;   // 0x5c, and how many of the first 64, which can
 	c_page_pool pages;            // 0x60
-	dword flags;                  // 0x80
+	dword flags;                  // 0x80: k_processor_title_effects
 	volatile dword busy;          // 0x84: how many steps are under way that change the lists below or follow them; voice_ended ignores the
 	                              // end of a voice meanwhile
 	c_hardware_voice *voices[k_voice_count];   // 0x88: to whom each processor voice belongs, 0 = it is free
@@ -435,10 +435,10 @@ public:
 	s_list ended;                 // 0x4a0, voices that came to their end
 	s_list timers;                // 0x4a8, in the order of their time
 	s_list events;                // 0x4b0, timers without a time
-	dword interrupts;             // 0x4b8, not yet seen by the deferred procedure
-	dword unknown_4bc;            // nothing uses it
-	dword taken_interrupts;       // 0x4c0: the same, for the deferred procedure
-	dword unknown_4c4;            // nothing uses it
+	dword interrupts;             // 0x4b8: k_interrupt_ bits accumulated for the deferred procedure
+	dword unused_4bc;
+	dword taken_interrupts;       // 0x4c0: bits taken from interrupts. k_interrupt_voices calls for a poll
+	dword unused_4c4;
 	KDPC dpc;                     // 0x4c8
 	KTIMER timer;                 // 0x4e8
 	KDPC timer_dpc;               // 0x510
@@ -484,13 +484,13 @@ CHECK_SIZE(c_processor, 0x540);
 // the code is used here; the voice library looks at scratch_size too (_DSEFFECTMAP in xhv_lib.h, the same record).
 struct s_effect_entry             // 0x20 bytes
 {
-	dword code;                   // 0x0: in the processor's own program memory
+	dword code;                   // 0x0: start_image adds the program base and built-in image size, less k_effect_code_offset
 	dword code_size;              // 0x4: bytes
-	dword *state;                 // 0x8: in the first of its own data memories; the parameters are in it
+	SHORT_POINTER(dword) state;   // 0x8: relocated by start_image to the parameters in the first data memory
 	dword state_size;             // 0xc: bytes
-	dword data_2;                 // 0x10: in the second of the processor's own data memories
-	dword data_2_size;            // 0x14: bytes
-	dword scratch;                // 0x18: in the memory of allocate_scratch
+	dword second_data_address;    // 0x10: offset in the second data memory until start_image adds its base
+	dword second_data_size;            // 0x14: bytes
+	dword scratch;                // 0x18: relocated to the CPU address in the extra memory from allocate_scratch
 	dword scratch_size;           // 0x1c: bytes
 };
 CHECK_SIZE(s_effect_entry, 0x20);
@@ -506,7 +506,7 @@ CHECK_SIZE(s_effects_layout, 0x28);
 struct s_effect_image
 {
 	void *data;
-	dword size;
+	dword size;                   // bytes
 
 	s_effect_image() : data(0), size(0) {}
 	OBJECT_MEMORY
@@ -523,14 +523,14 @@ CHECK_SIZE(s_effect_header, 0x18);
 class c_effects                                // 0x3c bytes
 {
 public:
-	dword encoder_input;          // where the effects processor sees the encoder's input
-	dword returns;                // and the memory from which voices play what the effects return
+	dword encoder_input;          // byte offset of the encoder input in the effects processor's page table
+	dword returns;                // byte offset of the page for the mix bins that the effects return
 	c_signal_processor *processor;   // 0x8
 	s_effect_image *image;        // 0xc
-	dword field_10;               // set to 0; nothing reads it
-	dword field_14;               // set to 0x1000; nothing reads it
-	dword changed;                // 0x18, start of the parameters that `commit` hands over, k_effect_unchanged = none
-	dword changed_size;           // 0x1c
+	dword unused_10;              // set to 0
+	dword unused_14;              // set to 0x1000
+	dword changed;                // 0x18: first byte in shared memory to copy at commit, k_effect_unchanged for none
+	dword changed_size;           // 0x1c: bytes to copy including gaps. Overlaps count twice and commit drops a partial dword
 	s_effects_layout *description;   // 0x20: where the effects are, for the title, too
 	s_effect_header header;       // 0x24
 
@@ -551,7 +551,7 @@ CHECK_SIZE(c_effects, 0x3c);
 
 struct s_reverb_filter            // out = in * gain + (the last out) * pole
 {
-	dword field_0;                // set to 0; nothing here reads it
+	dword reserved_0;             // set to 0 for each filter
 	dword pole;
 	dword gain;
 };
@@ -584,30 +584,34 @@ enum                                           // s_reverb_program::filters
 // The state of the reverb effect in the memory of its processor. The effect calculates with fractions of 24 bits.
 struct s_reverb_program           // 0x220 bytes
 {
-	byte unknown_00[0x10];        // nothing here uses it
-	dword flags;                  // 0x10
-	byte unknown_14[0xa8 - 0x14]; // nothing here uses it
-	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8: in bytes; c_reverb_converter::prepare turns `end` into samples
+	byte state_before_flags[0x10];  // 0x00 to 0x0f
+	dword flags;                  // 0x10: k_reverb_changed asks the effect to read the parameters
+	byte state_before_lines[0xa8 - 0x14];  // 0x14 to 0xa7
+	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8: end comes in as bytes and leaves convert as the last sample index
 	union
 	{
-		byte parameters[0x108];   // 0x118: all that follows
+		byte parameters[0x108];   // 0x118: byte view of the parameters passed to set_data
 		struct
 		{
 			// where the lines are read: in samples while c_reverb_converter works, in bytes when it hands them over
 			dword taps[k_reverb_reflection_taps];     // 0x118: the first reflection, and the four after it
 			dword reverb_tap;     // 0x12c: the start of the late reverb
-			struct { dword first, second; } echo_taps[k_reverb_echo_lines];   // 0x130, of the lines 0 to 3
+			struct { dword first, second; } echo_taps[k_reverb_echo_lines];   // 0x130: from zero for line 0, then from the prior line's second tap
 			dword line_taps[k_reverb_reflection_lines];   // 0x150, of the lines 4 to 7
 			dword late_tap;  // 0x160, of line 12
 
 			// factors
-			long mix_factors[k_reverb_mix_lines][2];   // 0x164: how much of one line goes into others,
-			dword straight_factor;          // 0x184: and how much stays
-			dword mixed_factor;             // 0x188
+			union
+			{
+				long mix_factors[k_reverb_mix_lines][2];   // 0x164: how much of one line goes into others
+				long all_mix_factors[k_reverb_mix_factors];   // the same in one row
+			};
+			dword straight_factor;          // 0x184: how much of a line stays in it
+			dword mixed_factor;             // 0x188: diffusion scaled by one fifth, as a 24-bit fraction
 			dword reflections_volumes[k_reverb_reflection_lines];   // 0x18c
 			dword reverb_volume;            // 0x19c
 			dword reverb_volume_2;          // 0x1a0: always the same
-			dword field_1a4;                // 0x1a4: set to 4; nothing here reads it
+			dword reserved_1a4;             // 0x1a4: set to 4
 			s_reverb_filter filters[k_reverb_filters];    // 0x1a8
 		};
 	};
@@ -653,7 +657,7 @@ struct s_notification             // 0x10 bytes
 	dword info_32;                // 0x8: this and the next as in NVIDIA's public notification record
 	word info_16;
 	byte envelope_runs;           // 0 once the release of the envelope has ended
-	byte state;                   // 0xf
+	byte state;                   // 0xf: _notification_pending until written. Only _notification_written counts as done
 };
 CHECK_SIZE(s_notification, 0x10);
 
@@ -661,7 +665,7 @@ CHECK_SIZE(s_notification, 0x10);
 class c_notifier
 {
 public:
-	s_notification *entries;
+	s_notification *entries;      // notifications of the first processor voice, indexed by e_notification
 	dword count;
 
 	c_notifier() : entries(0), count(0) {}
@@ -687,11 +691,11 @@ enum e_stream { _stream_check_stop, _stream_free, _stream_return_packets, _strea
 struct s_voice_timer              // 0x20 bytes
 {
 	s_list entry;                 // 0x0
-	dword flags;                  // 0x8
+	dword flags;                  // 0x8: k_timer_ bits
 	class c_hardware_voice *voice;   // 0xc: whose `handle` is called with `index` and `value`
-	dword index;                  // 0x10
-	dword value;                  // 0x14
-	qword time;                   // 0x18: system time in units of 100 ns, a negative one counts from now; not used with k_timer_event
+	dword index;                  // 0x10: e_buffer or e_stream according to the voice
+	dword value;                  // 0x14: k_play_ or k_stop_ flags for a buffer, k_flush_ for a stream stop, e_pause for a pause
+	qword time;                   // 0x18: system time in 100 ns units. Negative delays become absolute in the queue. Events ignore time
 };
 CHECK_SIZE(s_voice_timer, 0x20);
 
@@ -740,22 +744,22 @@ class c_hardware_voice : public c_object       // 0x80 bytes
 {
 public:
 	c_processor *processor;       // 0x8
-	word voices[k_max_processor_voices];   // 0xc, numbers of the processor voices
+	word voices[k_max_processor_voices];   // 0xc: processor voice numbers, k_voice_number_none for an unused slot
 	volatile word flags;          // 0x12, k_state_ bits
 	union
 	{
-		dword format_bits;           // 0x14: from here to 0x40: values of voice registers
+		dword format_bits;           // 0x14: register copies through 0x40. k_format_ bits include the last two mix bins
 		struct { dword : 16; dword channels_minus_one : 5; dword : 4; dword loops : 1; dword : 1; dword stereo : 1; dword sample_size : 4; };
 	};
 	union
 	{
-		dword mode_bits;
+		dword mode_bits;            // k_mode_stream, envelope release, oscillator restarts and filter settings
 		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1;
 			dword filter_mode : 2; dword filter_quality : 3; dword : 11; };
 	};
 	union
 	{
-		dword envelope_2_attack_bits;
+		dword envelope_2_attack_bits; // envelope 1 times share this word with the pitch amount of envelope 0
 		struct { dword envelope_2_attack : 12; dword envelope_2_delay : 12; dword envelope_pitch : 8; };
 	};
 	union
@@ -780,7 +784,7 @@ public:
 	};
 	union
 	{
-		dword lfo_delta_bits;
+		dword lfo_delta_bits;       // envelope 1 release and both oscillator speeds
 		struct { dword envelope_2_release : 12; dword lfo_delta : 10; dword lfo_2_delta : 10; };
 	};
 	union
@@ -800,15 +804,15 @@ public:
 	};
 	union
 	{
-		dword start_bits;
+		dword start_bits;           // both envelope modes. start adds the processor voice number
 		struct { dword : 24; dword envelope_mode : 4; dword envelope_2_mode : 4; };
 	};
 	s_list inputs;                // 0x44: the voices that play into this one
 	s_list active_entry;          // 0x4c: in the processor's list of the voices that run
 	s_list ended_entry;           // 0x54: in the list of those that came to their end
 	s_list input_entry;           // 0x5c: among the inputs of another voice
-	byte voice_count;             // 0x64
-	byte list_index;              // 0x65
+	byte voice_count;             // 0x64: processor voices needed, even before they are taken
+	byte list_index;              // 0x65: e_list, or _list_none while off the active lists
 	byte filter_set;              // 0x66, which of the voice's two places for head filters is used next
 	c_notifier notifier;          // 0x68
 	c_voice_settings *settings;   // 0x70
@@ -881,10 +885,10 @@ public:
 	c_buffer_settings *settings;  // 0x80: the same object as c_hardware_voice::settings
 	struct s_pages *pages;        // 0x84
 	s_voice_timer timers[k_buffer_timer_count];   // 0x88
-	dword position;               // 0x148: where a stopped buffer goes on, in bytes
+	dword position;               // 0x148: resume point in bytes from play_start
 	dword last_position;          // 0x14c, at the last look for the title's positions, in bytes
-	dword next_event;             // 0x150: the first of the title's positions that has not been passed
-	dword address;                // 0x154, of the samples, as the processor sees them
+	dword next_event;             // 0x150: index of the next position to check, position_event_count when none remain
+	dword address;                // 0x154: byte address of the play start in the voice page table. Effect returns use k_returns_page
 
 	c_hardware_buffer(c_processor *processor, c_buffer_settings *settings);
 	HRESULT pause(dword mode);
@@ -926,8 +930,8 @@ struct s_stream_packet            // 0x30 bytes
 	s_list entry;                 // 0x0
 	s_media_packet packet;        // 0x8
 	dword position;               // 0x20: where the next part goes on, in bytes from the start. Only counts while the packet waits
-	dword completion_status;      // 0x24: E_PENDING until the packet is finished; then what goes to the title, where packet.status points
-	dword unknown_28[2];          // nothing uses them
+	dword completion_status;      // 0x24: E_PENDING while waiting, then 0 for played or E_ABORT for flushed
+	dword unused_28[2];
 };
 CHECK_SIZE(s_stream_packet, 0x30);
 // a list of `count` pieces with `bytes` bytes, and the packets that end in them
@@ -952,7 +956,7 @@ public:
 	c_stream_settings *settings;  // 0x80: the same object as c_hardware_voice::settings
 	union
 	{
-		dword piece_bits;            // 0x84: how the processor reads the pieces of a part
+		dword piece_bits;            // 0x84: write_piece puts samples per channel in the low half. piece_size is an e_piece code
 		struct { dword piece_samples : 16; dword piece_size : 2; dword piece_channels_minus_one : 5; dword piece_stereo : 1; dword : 8; };
 	};
 	s_stream_part parts[k_parts_per_voice];   // 0x88, played in turn
@@ -960,9 +964,9 @@ public:
 	s_list free;                  // 0xb0: records without a packet
 	s_list finished;              // 0xb8: packets that the title has not got back yet
 	s_stream_packet *packets;     // 0xc0: all records
-	dword unknown_c4[2];          // nothing uses them
+	dword unused_c4[2];
 	s_voice_timer timers[k_stream_timer_count];   // 0xd0
-	dword part;                   // 0x190, the one that plays
+	dword part;                   // 0x190: index 0 or 1 of the part to check first, even when both are empty
 	dword parts_filled;           // 0x194: 0 to 2
 
 	c_hardware_stream(c_processor *processor, c_stream_settings *settings);

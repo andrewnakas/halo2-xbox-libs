@@ -13,11 +13,11 @@ extern "C"
 {
 	void WINAPI _cinit(void);
 	void WINAPI _rtinit(void);
-	int __cdecl main(int, char **, char **);                 // the title's; nobody looks at what it returns
+	int __cdecl main(int, char **, char **);                  // the title's; nobody looks at what it returns
 
 	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0": the disc drive
 	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\": the data of all titles
-	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration;  // makes the kernel call XapiShutdownNotification
+	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration; // makes the kernel call XapiShutdownNotification
 	extern initializer g_floating_point_initializer;          // optional start of the floating point library
 	extern initializer g_runtime_initializers[];              // functions that _rtinit calls, first of all
 	extern initializer g_runtime_initializers_end[];          // the end of g_runtime_initializers
@@ -61,13 +61,13 @@ void __cdecl mainCRTStartup(void)
 {
 	// the certificate must not claim more bytes than the headers still have after its beginning
 	s_executable *executable = EXECUTABLE;
-	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;
+	DWORD size = executable->headers_size - LOWER_HALF(executable->certificate) + LOWER_HALF(executable);
 	if (size < executable->certificate->size)
 		executable->certificate->size = size;
 	// Compiled code finds a thread's variables by a pointer, which it reads at the address in fs:[4] + index * 4. The thread's storage ends
-	// at the address in fs:[4] and begins with this pointer, so the index is negative. The 4 bytes more are for the pointer.
-	g_thread_storage_size = (g_tls_directory.data_end - g_tls_directory.data_start + g_tls_directory.zero_size + 15 & ~15) + 4;
-	*g_tls_directory.index = (int)g_thread_storage_size / -4;
+	// at the address in fs:[4] and begins with this pointer, so the index is negative.
+	g_thread_storage_size = (g_tls_directory.data_end - g_tls_directory.data_start + g_tls_directory.zero_size + 15 & ~15) + sizeof(void *);
+	*g_tls_directory.index = (int)g_thread_storage_size / -(int)sizeof(void *);
 	HANDLE thread = CreateThread(0, 0, mainXapiStartup, 0, 0, 0);
 	if (thread == 0)
 		XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_general, 0);
@@ -159,9 +159,9 @@ void WINAPI XapiRestrictCodeSelectorLimit(void)
 	}
 }
 
-// Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the first four bytes of the
-// instruction, with that number, are the expected ones. What this repairs does not show. Then lowers the limit of the kernel's code
-// segment, unless a debug monitor runs.
+// Changes the number in one instruction of the kernel from 0x20 to 0x28. It checks five builds (4034 only on retail kernels)
+// and writes only if the first four bytes of the instruction, with that number, are the expected ones. What this repairs does
+// not show. Without a debug monitor it then calls XapiRestrictCodeSelectorLimit.
 // @retail 0x2d1e74
 void WINAPI XapiApplyKernelPatches(void)
 {
@@ -225,7 +225,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 		ready = FALSE;
 		goto done;
 	}
-	// D: is the disc drive, unless the drive is connected already
+	// on a home console D: is the disc drive, unless the drive is connected already
 	if (!(XboxHardwareInfo.Flags & XBOX_HW_FLAG_ARCADE))
 	{
 		status = IoCreateSymbolicLink(&g_drive_d, &g_cdrom_device);
@@ -239,7 +239,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 	// T: and U: are the title's own folders
 	if (!(EXECUTABLE->flags & (k_executable_no_disk | k_executable_no_title_drives)))
 	{
-		const WCHAR *title = EXECUTABLE->certificate->title_name;
+		const WCHAR *title = (const WCHAR *)EXECUTABLE->certificate->title_name;
 		status = XapiSetupPerTitleDriveLetters(EXECUTABLE->certificate->title_id, title);
 		if (!NT_SUCCESS(status))
 		{
@@ -276,8 +276,8 @@ done:
 	return ready;
 }
 
-// Starts the library: makes the process heap, connects the drives, and restarts the console into the title's update if there is a
-// good one and this program is not that update itself (XapipUpdateRebootIfNecessary). If the title cannot run here, the console
+// Starts the library, makes the process heap and connects the drives. The game can restart into its update if its path begins
+// with the current or saved target of drive D: (XapipUpdateRebootIfNecessary). If the title cannot run here, the console
 // restarts into the dashboard, which is told the reason.
 // @retail 0x2d1b4e
 void WINAPI XapiInitProcess(void)

@@ -118,7 +118,7 @@ void s_socket::change_flags(dword mask, dword bits)
 	while (compare_exchange(&flags, (old & mask) | bits, old) != old);
 }
 
-// Gives the socket a port; for port 0 the next free one of 1024 to 1255. Two sockets of the same kind can have the same port if
+// Gives the socket a port. For port 0 it tries ports from 1024 to 1255 in turn. Two sockets of the same kind can share a port if
 // the new one allows it (k_socket_reuse) and neither wants it alone (k_socket_exclusive). Returns 0, or WSAEADDRINUSE as a status
 // if the port, or each one that was tried, is taken.
 // @retail 0x3cdbe1
@@ -221,7 +221,7 @@ __forceinline void finish_at_once(s_overlapped *overlapped, const s_request *req
 
 // Receives from either kind of socket. Returns 0 or a status. If there is no data yet, an overlapped request is kept
 // (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Only one receive can wait
-// at a socket, beside one send: a second one gets WSAEWOULDBLOCK in any case. If the other side of a stream has closed and all is
+// at a socket, beside one send. A second receive that would wait gets WSAEWOULDBLOCK. If the other side has closed and all is
 // read, the result is 0 without any bytes. `*request->bytes` gets how much came; for a request that is kept, its s_overlapped::bytes
 // does at the end.
 // @retail 0x3cebe3
@@ -296,8 +296,8 @@ long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 
 // Sends through either kind of socket. If too much is waiting to be sent already, an overlapped request is kept
 // (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Only one send can wait at
-// a socket, beside one receive: a second one gets WSAEWOULDBLOCK in any case. Returns 0 or a status. If it is 0, `request->size` tells how
-// much was taken; for a request that is kept s_overlapped::bytes does at the end, if that is good.
+// a socket, beside one receive. A second send that would wait gets WSAEWOULDBLOCK. Returns 0 or a status. On success,
+// `request->size` tells how much was taken. For a request that is kept s_overlapped::bytes does at the end.
 // @retail 0x3ced9f
 long c_stack::socket_send(s_socket *socket, s_send_request *request)
 {
@@ -500,11 +500,11 @@ dword __stdcall buffers_size(const s_buffer *buffers, dword count)
 
 // Copies `size` bytes from a list of buffers, beginning `offset` bytes after its start; less if the list ends before.
 // @retail 0x3cd6ae
-void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, char *destination, dword size)
+void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, byte *destination, dword size)
 {
 	while (size > 0 && count-- != 0)
 	{
-		char *data = buffers->data;
+		byte *data = buffers->data;
 		dword length = buffers->size;
 		if (offset > 0)
 		{

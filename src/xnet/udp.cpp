@@ -55,7 +55,9 @@ void c_stack::udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *
 
 // Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody.
 // A plain one is dropped if the socket has not allowed that (k_socket_plain), unless it was sent by this console to itself; a plain one to
-// everybody needs that in any case. `clear`: the clear part of a split datagram.
+// everybody needs that in any case. A protected one to everybody has the sender's address k_address_no_ip (0.0.0.1), to which nobody can
+// answer: whoever wants an answer has to put an address of its own into the data (XNetGetTitleXnAddr). `clear`: the clear part of a split
+// datagram.
 // @retail 0x3df8d3
 void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size,
 	const void *clear, dword clear_size)
@@ -102,22 +104,22 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 	dword count;
 	dword total = size;
 	dword first_size;
-	// the pieces of the data, with the size in front if the socket wants it
+	// the pieces of the data, with the size in front for a split packet
 	if (split)
 	{
 		first_size = size;
-		buffers[0].data = (char *)&first_size;
+		buffers[0].data = (byte *)&first_size;
 		buffers[0].size = sizeof(word);    // of `first_size` only the lower half
-		buffers[1].data = (char *)data;
+		buffers[1].data = (byte *)data;
 		buffers[1].size = size;
-		buffers[2].data = (char *)clear;
+		buffers[2].data = (byte *)clear;
 		buffers[2].size = clear_size;
 		count = 3;
 		total = size + clear_size + sizeof(word);
 	}
 	else
 	{
-		buffers[0].data = (char *)data;
+		buffers[0].data = (byte *)data;
 		buffers[0].size = size;
 		count = 1;
 	}
@@ -149,7 +151,7 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 		s_received *entry = (s_received *)heap_allocate(total + k_received_header_size, k_received_tag);
 		if (entry != 0)
 		{
-			buffers_read(buffers, count, 0, (char *)entry->data, total);
+			buffers_read(buffers, count, 0, entry->data, total);
 			entry->address = address.value;
 			entry->port = port;
 			entry->size = total;
@@ -209,6 +211,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	word port;
 	s_route **route;
 	const s_socket_address *to = request->address;
+	// Use the route saved on the socket only when sending to its usual peer.
 	if (to != 0)
 	{
 		address.value = to->address;
@@ -234,7 +237,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		word secret_size;
 		if (size < sizeof(secret_size))
 			return NET_ERROR(WSAEMSGSIZE);
-		buffers_read(request->buffers, request->buffer_count, 0, (char *)&secret_size, sizeof(secret_size));
+		buffers_read(request->buffers, request->buffer_count, 0, (byte *)&secret_size, sizeof(secret_size));
 		if ((dword)secret_size + sizeof(secret_size) > size)
 			return NET_ERROR(WSAEMSGSIZE);
 		start = sizeof(secret_size);
@@ -263,6 +266,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		if (socket->flags & k_socket_plain)
 			flags |= k_packet_plain;
 	}
+	// Check the combined length against the limit for this destination before allocating the packet.
 	if (address.is_made_up())
 	{
 		if (clear_size + size > k_channel_data_limit)
@@ -285,15 +289,17 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	packet->socket = socket;
 	packet->references = 2;       // the list of the socket, and whoever sends it
 	packet->set_ports(socket->port, port);
+	// Gather the data from the caller's buffers. A broadcast can supply its own title information.
 	if (size > 0)
-		buffers_read(request->buffers, request->buffer_count, start, (char *)packet->payload(), size);
+		buffers_read(request->buffers, request->buffer_count, start, packet->payload(), size);
 	if (clear_size > 0)
 	{
 		if (address.value == k_address_everybody)
 			memcpy(packet->clear_payload(), &title, clear_size);
 		else
-			buffers_read(request->buffers, request->buffer_count, start + size, (char *)packet->clear_payload(), clear_size);
+			buffers_read(request->buffers, request->buffer_count, start + size, packet->clear_payload(), clear_size);
 	}
+	// Account for the packet on the socket before handing it to IP.
 	s_irql irql;
 	irql.raise();
 	socket->sending_size += request->size;
@@ -336,6 +342,7 @@ void c_stack::udp_packet_sent(s_packet *packet)
 // @retail 0x3df61c
 long c_stack::udp_connect(s_socket *socket, dword address, s_port port)
 {
+	// not one of the two without the other, no group, and of the network 127 only the one address
 	if ((address != 0 || port.value != 0) && (address == 0 || port.value == 0))
 		return NET_ERROR(WSAEADDRNOTAVAIL);
 	if (s_ip_address(address).multicast() && address != k_address_everybody)
@@ -383,7 +390,7 @@ done:
 }
 
 // Closes one or both directions of a socket for datagrams (`how`: k_socket_send_closed, k_socket_receive_closed) and ends its
-// waiting requests. Returns 0.
+// waiting requests in the directions being closed. Returns 0.
 // @retail 0x3df28f
 long c_stack::udp_shutdown(s_socket *socket, long how)
 {

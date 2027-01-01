@@ -1,7 +1,7 @@
 // The C library: floating point numbers from and to text (float_to_text.cpp, text_to_float.cpp, float_80_bits.cpp).
 //
 // Words:
-//   the fraction       the digits of a floating point number in binary, 1.xxx..., without the exponent of 2 that belongs to it
+//   the fraction       the digits of a floating point number in binary, 1.xxx... for a normal number, without its exponent
 //   the long form      how a number is kept between text and double (s_long_double): 12 bytes, 80 bits of them the fraction. The
 //                      floating point unit works with numbers of 10 bytes (s_long_double_10), whose fraction has 64 bits; with the 16
 //                      more less is lost by rounding
@@ -27,8 +27,8 @@ CHECK_SIZE(s_long_double, 0xc);
 struct s_long_double_10           // a number as the floating point unit has it
 {
 	unsigned long low;            // 0x0
-	unsigned long high;           // 0x4
-	unsigned short exponent;      // 0x8
+	unsigned long high;           // 0x4: top bit is the digit before the binary point
+	unsigned short exponent;      // 0x8: biased by k_long_double_bias, with the sign in bit 15
 };
 CHECK_SIZE(s_long_double_10, 0xa);
 #pragma pack(pop)
@@ -69,7 +69,7 @@ struct s_decimal                  // a double in decimal digits, from _fltout2
 	int sign;                     // '-' or ' '
 	int exponent;                 // the decimal point is after this many digits; -2: "123" is 0.00123
 	int is_number;                // 0: infinite or a NaN; `digits` is a text such as "1#INF" then
-	char *digits;
+	char *digits;                  // points into the caller's buffer
 };
 CHECK_SIZE(s_decimal, 0x10);
 
@@ -77,8 +77,12 @@ enum
 {
 	k_long_double_bias = 0x3fff,
 	k_long_double_sign = 0x8000,
-	k_long_double_special = 0x7fff, // the exponent of what is infinite or a NaN ("not a number", see crt_math.h)
-	k_fraction_top_bit = 0x80000000,                     // of the highest 32 bits of a fraction: the bit before the point
+	k_long_double_special = 0x7fff  // the exponent of what is infinite or a NaN ("not a number", see crt_math.h)
+};
+// Bits of the highest 32 bits of a fraction. They have an enum of their own, because the first makes it unsigned for a compiler of today.
+enum
+{
+	k_fraction_top_bit = 0x80000000,                     // the bit before the point
 	k_fraction_quiet_bit = 0x40000000                    // the next one: it makes a NaN quiet
 };
 

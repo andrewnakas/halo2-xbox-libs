@@ -253,7 +253,7 @@ HRESULT c_hardware_buffer::pause(dword mode)
 	return mode;
 }
 
-// Gets what the buffer does at the moment, as k_buffer_ bits. Always returns 0.
+// Reports playing, paused and looping flags, counting a buffer still stopping as playing.
 // @retail 0x3828d6
 HRESULT c_hardware_buffer::get_status(dword *status)
 {
@@ -337,7 +337,7 @@ void c_hardware_buffer::pass_events(dword to, dword signal)
 		if (next->position == k_dsbpn_offsetstop || next->position >= to)
 			break;
 		if (signal)
-			NtSetEvent((HANDLE)next->event, 0);
+			NtSetEvent(next->event, 0);
 		next_event++;
 	}
 	last_position = to;
@@ -352,7 +352,7 @@ void c_hardware_buffer::signal_stop_events()
 	{
 		if (settings->position_events[i - 1].position != k_dsbpn_offsetstop)
 			break;
-		NtSetEvent((HANDLE)settings->position_events[i - 1].event, 0);
+		NtSetEvent(settings->position_events[i - 1].event, 0);
 	}
 }
 
@@ -443,15 +443,15 @@ long c_hardware_buffer::start_timer(dword index, qword time, dword value)
 	return processor->start_timer(timer);
 }
 
-// Ends one of the buffer's timers or events.
+// Cancels a pending buffer timer or event by index and does nothing if it is no longer queued.
 // @retail 0x382b08
 void c_hardware_buffer::stop_timer(dword index)
 {
 	processor->cancel_timer(&timers[index]);
 }
 
-// Does what one of the buffer's timers or events stands for. `value` holds the flags or the mode that it was started with. Nothing in
-// the library starts _buffer_play and _buffer_pause.
+// Handles scheduled playback changes, position checks and cleanup after a stop using the saved flags or mode. The library never
+// schedules _buffer_play or _buffer_pause.
 // @retail 0x3830fd
 void c_hardware_buffer::handle(dword index, dword value)
 {

@@ -12,7 +12,7 @@ extern "C" {
 
 unsigned long __stdcall GetLastError(void);
 void __stdcall SetLastError(unsigned long error);
-void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const unsigned long *arguments);
+void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const void *arguments);
 void __stdcall OutputDebugStringA(const char *text);
 
 int __stdcall CloseHandle(void *object);                                       // files, events, semaphores and threads

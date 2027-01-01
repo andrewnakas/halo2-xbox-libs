@@ -1,7 +1,9 @@
-"""The original functions, run in the Unicorn emulator. Their machine code is read in place from the executable (RETAIL_XBE), through
-tools/image.py; nothing of it is written anywhere."""
+"""The original functions, run in the Unicorn emulator. Original copies the sections from the executable (RETAIL_XBE)
+into emulator memory through tools/image.py."""
 import bisect
 import ctypes
+import functools
+import mmap
 import os
 import platform
 import struct
@@ -17,19 +19,18 @@ import image  # noqa: E402  (tools/image.py)
 IMAGE_FIRST, IMAGE_END = 0x10000, 0x590000
 DATA, DATA_SIZE = 0x20000000, 0x6000000     # what a test puts in memory
 STACK, STACK_SIZE = 0x30000000, 0x100000
-RETURN = 0x3fff0000                         # where every function returns to
+RETURN = 0x3fff0000                         # return address for the function that Original.call starts
 THREAD = 0x3ffe0000                         # what fs points to: the head of the list of exception frames
 
 # The control word of the coprocessor in a program for this console: all exceptions masked, results rounded to 53 bits, as a double has.
 CONTROL_WORD = 0x27f
 
 
-def host_library():
-    """Builds host_coprocessor.c, unless that is done, and returns the path. Several processes may do it at the same time: each writes a file of its
-    own and moves it to its place."""
+def host_library(name):
+    """Builds a C file of this folder for this computer, unless that is done, and returns the path of the library. Several processes may do it at the same
+    time: each writes a file of its own and moves it to its place."""
     here = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(image.ROOT, 'build', 'in_c', 'host_coprocessor.so')
-    source = os.path.join(here, 'host_coprocessor.c')
+    path, source = os.path.join(image.ROOT, 'build', 'in_c', name + '.so'), os.path.join(here, name + '.c')
     if not os.path.exists(path) or os.path.getmtime(path) < os.path.getmtime(source):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         own = f'{path}.{os.getpid()}'
@@ -38,9 +39,54 @@ def host_library():
     return path
 
 
+# NATIVE_REACH names a shared file. Its first IMAGE_END bytes hold the block marks described in Reach.
+REACH = 'NATIVE_REACH'
+
+
+@functools.lru_cache
+def library_functions():
+    """The functions of all libraries by their addresses, from docs/RENAMES.tsv: address -> (name, library, file)."""
+    found = {}
+    for row in open(os.path.join(image.ROOT, 'docs', 'RENAMES.tsv'), encoding='utf-8').read().split('\n')[1:]:
+        if row and int(row.split('\t')[0], 16) in image.ROWS:                 # the list also has tables
+            address, name, file = row.split('\t')[:3]
+            found[int(address, 16)] = name, *file.split('/', 1)
+    return found
+
+
+class Reach:
+    """Marks block starts from the first listed library function up to IMAGE_END, excluding replacements. Requires a file named by NATIVE_REACH."""
+
+    def __init__(self, uc):
+        self.left_out = None
+        if not os.environ.get(REACH):
+            return
+        with open(os.environ[REACH], 'r+b') as file:
+            self.marks = mmap.mmap(file.fileno(), IMAGE_END)
+        self.left_out = bytearray(IMAGE_END)
+        self.library, emulator, handle = ctypes.CDLL(host_library('reach_hook')), unicorn.unicorn_py3.unicorn.uclib, ctypes.c_size_t()
+        self.both = (ctypes.c_void_p * 2)(*(ctypes.addressof(ctypes.c_char.from_buffer(places)) for places in (self.marks, self.left_out)))
+        status = emulator.uc_hook_add(uc._uch, ctypes.byref(handle), unicorn.UC_HOOK_BLOCK, self.library.mark_block, ctypes.byref(self.both),
+                                      ctypes.c_uint64(min(library_functions())), ctypes.c_uint64(IMAGE_END - 1))
+        if status:
+            raise unicorn.UcError(status)
+
+    def leave_out(self, address):
+        """The test stands in for the function at this address, so the original's does not run."""
+        if self.left_out and address < IMAGE_END:
+            self.left_out[address] = 1
+
+
 class Fault(Exception):
     """The original function did not come back as it should: it stopped, took another number of arguments off, or changed a register that it has to
     keep."""
+
+
+class Instead:
+    """What a function of Original.replace returns so that a function of the original goes on in its place. It takes its arguments off itself."""
+
+    def __init__(self, address, *arguments):
+        self.address, self.arguments = address, arguments
 
 
 class Original:
@@ -59,6 +105,7 @@ class Original:
         self.set_segments()
         self.replaced = {}
         self.forget()
+        self.reach = Reach(uc)
 
     def set_segments(self):
         """All segments begin at 0, but fs begins at THREAD, where the exception frames of a thread hang."""
@@ -77,7 +124,7 @@ class Original:
         fpatan, fprem, fsqrt, fsin and fcos (host_coprocessor.c). Returns False, and changes nothing, if this is no x86."""
         if platform.machine().lower() not in ('x86_64', 'amd64', 'i686'):
             return False
-        run = ctypes.CDLL(host_library()).run_on_host
+        run = ctypes.CDLL(host_library('host_coprocessor')).run_on_host
         run.restype, run.argtypes = ctypes.c_ushort, (ctypes.c_ubyte, ctypes.c_void_p, ctypes.c_ushort)
         takes_one_off = (0xf1, 0xf3)
 
@@ -118,8 +165,12 @@ class Original:
         self.uc.hook_add(unicorn.UC_HOOK_CODE, hook, None, first, end)
         return seen
 
+    def add_memory(self, address, size):
+        """More memory, for a program beside the original."""
+        self.uc.mem_map(address, size)
+
     def forget(self):
-        """Frees all memory that place() has given out."""
+        """Reuses the test data area from its start. The bytes stay in memory."""
         self.next = DATA
 
     def place(self, data, at=0, align=64):
@@ -140,17 +191,24 @@ class Original:
 
     def replace(self, address, function, pops=0):
         """Has a Python function answer for the one at `address`, which takes `pops` bytes of arguments off: it gets a reader of the arguments and
-        returns eax."""
+        returns eax; or an Instead, if a function of the original is to give the answer."""
         def hook(uc, at, size, _):
             esp = uc.reg_read(x86.UC_X86_REG_ESP)
             back = struct.unpack('<I', uc.mem_read(esp, 4))[0]
             result = function(lambda n: struct.unpack('<I', uc.mem_read(esp + 4 + 4 * n, 4))[0])
+            if isinstance(result, Instead):            # adjust for the new argument count so the caller gets the same stack pointer back
+                esp += pops - 4 * len(result.arguments)
+                uc.mem_write(esp, struct.pack(f'<{len(result.arguments) + 1}I', back, *result.arguments))
+                uc.reg_write(x86.UC_X86_REG_ESP, esp)
+                uc.reg_write(x86.UC_X86_REG_EIP, result.address)
+                return
             uc.reg_write(x86.UC_X86_REG_EAX, (result or 0) & 0xffffffff)
             uc.reg_write(x86.UC_X86_REG_ESP, esp + 4 + pops)
             uc.reg_write(x86.UC_X86_REG_EIP, back)
         if address in self.replaced:
             self.uc.hook_del(self.replaced[address])
         self.replaced[address] = self.uc.hook_add(unicorn.UC_HOOK_CODE, hook, None, address, address)
+        self.reach.leave_out(address)
 
     def call(self, address, *arguments, pops=0, registers=None, coprocessor=(), control=CONTROL_WORD, limit=0):
         """Calls a function. Arguments are 32-bit integers, or bytes that are put on the stack as they are. `pops`: the bytes of arguments

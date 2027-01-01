@@ -1,6 +1,6 @@
-// Linear prediction, which guesses each sample from the ones before it: the autocorrelation of windowed samples
-// (autocorrelate_windowed), and from that the filter with the smallest error (levinson_durbin). encoder_analyze_parts calls
-// both. The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
+// Linear prediction, which guesses each sample from the ones before it. encoder_analyze_parts calls autocorrelate_windowed,
+// then levinson_durbin. The latter keeps the previous filter for weak signals or an unstable result.
+// The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
 // that step, and the filter is stable only if all of these lie between -1 and 1.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
@@ -18,7 +18,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 {
 	float work[k_most_window + 4];
 
-	// 1. The samples times the window, and three zeros after them, since four lags at a time read three samples too far
+	// 1. work[i] = samples[i] * window[i], and three zeros after them, since four lags at a time read three samples too far
 	if (cpu_has_sse())
 	{
 		__asm
@@ -72,9 +72,11 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 		work[sample_count + 1] = 0.0f;
 		work[sample_count + 2] = 0.0f;
 	}
-	// 2. For each lag the sum of the products of samples that are this far apart
+	// 2. correlation[lag] = the sum of work[i] * work[i + lag] for all i from 0 to sample_count - lag - 1
 	if (cpu_has_sse())
 	{
+		// Four lags at once, `lag` to lag + 3: ebx is the first of them, and xmm7 collects work[i] * work[i + lag] for each. The last three sums
+		// also get products with the zeros
 		__asm
 		{
 			mov eax, lag_count
@@ -119,7 +121,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 			mov edx, correlation
 			lea esi, work
 			lea edi, work
-		one_lag:
+		one_lag:    // Without SSE, sum the overlapping samples backward for one lag at a time.
 			cmp ecx, lag_count
 			jge ready
 			mov eax, ebx
@@ -141,7 +143,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 		ready:
 		}
 	}
-	// 3. Times the lag window
+	// 3. correlation[lag] *= lag_window[lag]
 	__asm
 	{
 		mov ecx, lag_count

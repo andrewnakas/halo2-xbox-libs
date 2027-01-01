@@ -300,8 +300,8 @@ static void list_read_color_symbols(s_list *list, s_bits *stream, s_color_tables
 #define k_first_repeat 12                                  // the symbols from here on are no block types
 static const u8 g_type_repeats[4] = { 4, 8, 12, 32 };     // how often each of them repeats the last type
 
-// The functions list_read_... do nothing if the last values of the list are not used up. The new ones begin with their number;
-// for some lists a bit follows that says whether they are all the same.
+// The value readers below do nothing until the last values of the list are used up. The new ones begin with their number.
+// For some lists a bit follows that says whether they are all the same.
 
 // Reads block types: one type of 4 bits if all are the same, else a symbol for each. A symbol from k_first_repeat on repeats the
 // type before it 4, 8, 12 or 32 times; if it is the first one, that is type 0.
@@ -337,7 +337,7 @@ static void list_read_types(s_list *list, s_bits *stream)
 					value |= value << 16;
 					count -= run;
 					// four at a time if the place allows it; every run is a multiple of 4
-					if ((u32)out & 3)
+					if (ADDRESS_BITS(out, 3))
 					{
 						do
 						{
@@ -434,7 +434,7 @@ static void list_read_colors(s_list *list, s_bits *stream, s_color_tables *table
 	READ_COLORS((void)0);
 }
 
-// Reads the lengths of runs, each less one.
+// Reads the lengths of runs, each less one: one number of 4 bits if all are the same, else a symbol for each.
 // @retail 0x3e6090
 static void list_read_runs(s_list *list, s_bits *stream)
 {
@@ -550,7 +550,7 @@ static void list_read_motion(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Writes the same 16 bits `count` times. list_read_first_values, the only caller, gives twice the number that it wants, see there.
+// Writes the same 16 bits `count` times. The only caller, list_read_first_values, passes twice the group size.
 static __inline void fill_16(void *to, u16 value, u32 count)
 {
 	__asm
@@ -570,11 +570,11 @@ static __inline void fill_16(void *to, u16 value, u32 count)
 	}
 }
 
-// Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits;
-// if one of these is a sign, it comes last, and is left out for 0. Each other one is packed as its difference to the one before.
-// Up to 8 differences in a row take the same number of bits, and one more for the sign if they are not 0; with 0 bits the
-// coefficients stay the same. As in the original fill_16, which repeats a coefficient, writes twice as much as is wanted: up to
-// 16 bytes too many, which the next values overwrite, or for which a list has room after its values (k_list_extra).
+// Decodes the first coefficient of each transformed block as a 16-bit
+// value. The first value in the list is explicit. Each later value adds
+// a difference to the previous coefficient. Groups of up to eight
+// differences share a bit width, with a sign only for nonzero values.
+// Zero width repeats the previous coefficient throughout the group.
 // @retail 0x3e6720
 static void list_read_first_values(s_list *list, s_bits *stream)
 {

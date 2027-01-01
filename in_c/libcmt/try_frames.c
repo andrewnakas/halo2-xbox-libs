@@ -1,9 +1,9 @@
 // What happens when an exception meets a function with __try. Begin with except_handler.
 //
 // The C version of src/libcmt/try_frames.cpp. Some of its functions work on the processor's stack and registers and have no counterpart in C:
-//   __SEH_prolog (0x3205e4) and __SEH_epilog (0x32061f) open and close the frame of a function
+//   _SEH_prolog (0x3205e4) and _SEH_epilog (0x32061f) open and close the frame of a function
 //   _global_unwind2 (0x320c04) calls the kernel (unwind_inner_frames in frames.h)
-//   __chkstk (0x320560) makes room on the stack and touches each page of it
+//   _chkstk (0x320560) makes room on the stack and touches each page of it
 //   handler_signature (0x320630) is a mark, the letters "VC20XC00", and never runs
 #include "frames.h"
 
@@ -15,8 +15,7 @@ typedef struct s_running_block
 	const struct s_running_block *before;
 } s_running_block;
 
-// The innermost block that runs now, or null. A program with several threads needs one for each of them, and one that leaves such a block by a jump
-// has to set back what stood here before the block.
+// Tracks the innermost active unwind block. A threaded port needs one pointer per thread. Restore it on nonlocal exits.
 static const s_running_block *g_running_block;
 
 // Notes for a debugger where a jump out of a block goes. frame_jumps.c calls it.
@@ -30,9 +29,9 @@ void notify_unwind(uintptr_t address, uint32_t code, const void *locals)
 	g_unwind_notice.locals = locals;
 }
 
-// Runs the __finally blocks of a frame from the current block outward, up to block `level`, which is not run; k_no_block: all of them. Each block is
-// left before its __finally runs, so that an exception in there does not run it again.
-// Stands for _local_unwind2 (0x320c46), and for __seh_longjmp_unwind (0x32070a), which takes frame and level from the buffer of setjmp.
+// Runs __finally blocks from the current scope outward, stopping before `level`. Pass k_no_block to unwind the entire frame.
+// Leave each scope before calling its block so another exception cannot run it twice.
+// Stands for _local_unwind2 (0x320c46), and for _seh_longjmp_unwind (0x32070a), which takes frame and level from the buffer of setjmp.
 void run_finally_blocks(s_try_frame *frame, int level)
 {
 	s_running_block running;
@@ -62,12 +61,10 @@ int is_abnormal_termination(void)
 	return g_running_block != 0 && g_running_block->outer == g_running_block->frame->current;
 }
 
-// The exception handler of every function with __try. It asks the filters from the current block outward. A filter that returns more than 0 takes the
-// exception: every frame inside of this one is unwound, then the blocks inside of the one that was found, and its handler runs, from which the
-// function goes on; nothing returns here in the original. With less than 0 the program goes on where the exception happened, with 0 the next
-// block is asked. Returns _continue_search if no filter wants the exception. During an unwind it runs the __finally blocks and
-// returns _continue_search.
-// Stands for __except_handler3 (0x320638).
+// Searches from the innermost __try outward. A zero filter result keeps searching. A negative result resumes execution.
+// A positive result unwinds inner frames, then inner scopes, then enters the handler. The original handler never returns here.
+// During an unwind, run all __finally blocks instead. Return _continue_search after unwinding or if no filter accepts.
+// Stands for _except_handler3 (0x320638).
 int except_handler(const s_exception_record *record, s_try_frame *frame, void *context)
 {
 	s_exception_pointers pointers;
@@ -96,15 +93,15 @@ int except_handler(const s_exception_record *record, s_try_frame *frame, void *c
 			run_finally_blocks(frame, level);
 			frame->current = scope->outer;
 			scope->block(frame->locals);
-			break;        // a handler that returns has no meaning
+			break;        // A returning C callback falls through to _continue_search.
 		}
 	}
 	return _continue_search;
 }
 
-// The exception handler of the frame that _local_unwind2 of the original links in while a __finally block runs. If a second unwind arrives then, it
-// says so and tells the system which frame it is, *dispatcher_frame. For any other exception it returns _continue_search.
-// Stands for __unwind_handler (0x320c24).
+// Reports a second unwind during local unwinding. Stores the interrupted frame in *dispatcher_frame and returns _collided_unwind.
+// Other exceptions return _continue_search.
+// Stands for _unwind_handler (0x320c24).
 int unwind_collision_handler(const s_exception_record *record, void *frame, void **dispatcher_frame)
 {
 	if (!(record->flags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)))

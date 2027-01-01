@@ -94,7 +94,7 @@ long __stdcall asn1_open_contents(s_decoder *decoder, dword length, long open, s
 		return 1;
 	}
 	if (asn1_decoder_create(decoder->arena, decoder->module, inner, decoder->at, open
-		? decoder->size - (dword)decoder->at + (dword)decoder->buffer : length, decoder) >= 0)
+		? decoder->size - (dword)(decoder->at - decoder->buffer) : length, decoder) >= 0)
 	{
 		*end = open ? 0 : (*inner)->buffer + (*inner)->size;
 		return 1;

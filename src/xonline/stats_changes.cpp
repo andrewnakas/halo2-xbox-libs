@@ -36,7 +36,7 @@ struct s_stats_value              // 0x18 bytes: a parameter of a transaction
 		double value_double;
 		const wchar *text;
 	};
-	dword unknown_10[2];          // nothing here looks at them
+	dword unused_10[2];
 };
 CHECK_SIZE(s_stats_value, 0x18);
 
@@ -63,7 +63,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			dword condition;      // 0x3c: presumably the same, as the next two; the game uses only the form above
+			dword condition;      // 0x3c, sent as a word like the next two. The game pairs player updates with player tests.
 			dword count;          // 0x40
 			s_stats_column *columns; // 0x44
 		} team;
@@ -247,7 +247,7 @@ HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats
 		*size += online_stats_column_size(&changes[index].team_test.column) + k_size_team + k_size_dword + k_size_byte;
 		break;
 	default:
-		for (dword i = 0; i < changes[index].list.count; i++)
+		for (dword i = 0; i < changes[index].list.count; i++)   // Count a tag even for an empty parameter.
 		{
 			*size += 1;                       // the tag
 			switch (changes[index].list.values[i].type)
@@ -269,7 +269,7 @@ HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats
 				break;
 			case _value_text:
 				{
-					int length = wcslen(changes[index].list.values[i].text);
+					int length = wcslen(changes[index].list.values[i].text);   // Include the length field but omit the final zero.
 					length = WideCharToMultiByte(CP_UTF8, 0, changes[index].list.values[i].text, length, 0, 0, 0, 0);
 					*size += length + sizeof(word);
 				}

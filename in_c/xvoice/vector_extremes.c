@@ -1,21 +1,21 @@
 // Finds the smallest or the largest element of a vector.
 //
-// The C version of src/xvoice/vector_extremes.asm. The count must be at least 1; for 0 the functions for float and short give the first
-// element all the same, as the original does, and those for double give 0.
+// The C version of src/xvoice/vector_extremes.asm. Pass a positive count to vector_extreme_float, vector_extreme_short and vector_extreme_double.
+// With zero count the first two give the first element and the last gives 0. The block search needs eight floats at a time.
 #include <stdint.h>
 #include <string.h>
 #include "signal.h"
 
 #define k_lanes 4        // elements that the original compares at a time
 
-// Returns the better one of two floats. If they are equal, as 0 and -0 are, or one is a NaN, that is `next`. So with such elements it counts which
-// ones are compared with each other, and the functions below do that in the order of the original.
+// Chooses the minimum or maximum. The second operand wins ties and unordered comparisons.
+// Keep the original comparison order for signed zeros and NaNs.
 static float better(float best, float next, int largest)
 {
 	return (largest ? best > next : best < next) ? best : next;
 }
 
-// Compares `groups` times four elements with as many results so far.
+// Updates four independent running results per group.
 static void compare_groups(float *best, const float *vector, int groups, int largest)
 {
 	int k;
@@ -26,9 +26,8 @@ static void compare_groups(float *best, const float *vector, int groups, int lar
 	}
 }
 
-// Stores the smallest or, if `largest` is not 0, the largest float. There are four results so far, each of which begins with the first element. Single
-// elements go to the first one, until the address is a multiple of 16; then a group of four, if it is no multiple of 32; and as long as there are 16
-// elements, those have 16 results. (At an address that is no multiple of 4, which a float in C never has, the original takes groups of four at once.)
+// Stores the minimum float, or the maximum when `largest` is nonzero. Start four lanes with the first value.
+// Process single values up to a 16-byte boundary, then four at a time until a 32-byte boundary allows groups of 16.
 // Stands for vector_smallest_float (0x36bcb0) and vector_largest_float (0x36c070).
 void vector_extreme_float(const float *vector, int count, float *result, int largest)
 {
@@ -60,6 +59,7 @@ void vector_extreme_float(const float *vector, int count, float *result, int lar
 			{
 				compare_groups(best, vector + i, 4, largest);
 			}
+			// Merge opposite groups first, then adjacent groups.
 			compare_groups(best, best + 2 * k_lanes, 2, largest);
 			compare_groups(best, best + k_lanes, 1, largest);
 		}
@@ -76,7 +76,8 @@ void vector_extreme_float(const float *vector, int count, float *result, int lar
 	*result = best[0];
 }
 
-// Returns the smallest or the largest float of a vector whose count is a multiple of 8 and not 0, by eight results so far.
+// Returns the minimum or maximum of complete eight-float blocks. Supply at least one block.
+// After combining the two groups of four, the original rotates the second operand through lanes 3, 2 and 1.
 // Stands for smallest_float_of_blocks (0x366d42) and largest_float_of_blocks (0x366da1) in src/xvoice/vector_search.asm, which need an address that is
 // a multiple of 16.
 float extreme_float_of_blocks(const float *vector, int count, int largest)
@@ -93,8 +94,8 @@ float extreme_float_of_blocks(const float *vector, int count, int largest)
 	return better(better(better(best[0], best[3], largest), best[2], largest), best[1], largest);
 }
 
-// Gives a number that is larger for a larger double. The bits of a positive double, read as an integer, grow with it; those of a negative one
-// grow with its magnitude, so they are inverted.
+// Maps a double to an unsigned integer that sorts in the same order. Invert negative values to reverse magnitude order.
+// Set the sign bit on nonnegative values to place them above all negative values.
 static uint64_t order_of(double value)
 {
 	const uint64_t sign = (uint64_t)1 << 63;

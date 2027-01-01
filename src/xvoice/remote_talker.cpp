@@ -7,8 +7,8 @@ using namespace XHVNamespace;
 
 #define k_mail_packet_buffer_size 187  // of c_remote_talker::packet in the mail mode, bytes; only the first 10 are ever used
 
-// Forgets who it was and what it was to play; the object can then be used for another talker. Only the chat and loopback modes call this:
-// a mail would play on. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix
+// Forgets who it was and what it was to play; the object can then be used for another talker. In mail mode playback continues
+// with two frames cleared. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix
 // bin of the next talker who gets this object, that talker is heard at all ports where the last one was, although `priorities` says that
 // nobody hears the new one there. The game sets those of all ports one after the other, so there it does not last.
 // @retail 0x3356e8
@@ -53,7 +53,7 @@ __forceinline void c_remote_talker::free_packet_and_samples()
 	samples = 0;
 }
 
-// Frees what the chat mode or the loopback mode needed.
+// Closes the stream and releases the chat or loopback decoder, packet queue and audio buffers.
 // @retail 0x3357ce
 void c_remote_talker::shut_down_chat()
 {
@@ -90,7 +90,7 @@ void c_remote_talker::get_stream_packet(s_media_packet *out, DWORD number)
 	memset(out, 0, sizeof(*out));
 	out->data = stream_buffer + number * k_stream_packet_size;
 	out->size = k_stream_packet_size;
-	out->context = (void *)number;
+	out->context = (void *)(size_t)number;
 	memset(out->data, 0, k_stream_packet_size);
 }
 
@@ -123,7 +123,7 @@ void c_remote_talker::mail_packet_done(void *context)
 	if (state == _mail_playing)
 	{
 		s_media_packet out;
-		get_stream_packet(&out, (DWORD)context);
+		get_stream_packet(&out, (DWORD)(size_t)context);
 		memcpy(out.data, samples + mail_part * k_stream_packet_size, out.size);
 		mail_part = (mail_part + 1) % k_mail_frames;
 		stream->add_packet(&out, 0);
@@ -158,7 +158,7 @@ void c_remote_talker::process_loopback_frame()
 	}
 }
 
-// Returns the lowest, that is the best, of the priorities for all ports.
+// Returns the lowest priority number across all four headsets and the speakers, or k_priority_mute if all are muted.
 // @retail 0x3359d0
 DWORD c_remote_talker::get_first_priority()
 {
@@ -207,7 +207,8 @@ HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
 				mixbin_volumes[i].volume = 0;
 		}
 	}
-	c_media_object *output = stream;
+	c_media_object *output;
+	output = stream;
 	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	priorities[port] = priority;
 	KfLowerIrql(irql);
@@ -248,7 +249,8 @@ HRESULT c_remote_talker::set_mixbin_mapping(DWORD port, const _DSMIXBINS *in)
 		}
 		mixbins.count = in->count + k_speakers;
 	}
-	c_media_object *output = stream;
+	c_media_object *output;
+	output = stream;
 	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	KfLowerIrql(irql);
 done:
@@ -380,7 +382,7 @@ void c_remote_talker::finish_mail()
 void c_remote_talker::chat_packet_done(void *context)
 {
 	s_media_packet out;
-	get_stream_packet(&out, (DWORD)context);
+	get_stream_packet(&out, (DWORD)(size_t)context);
 	memcpy(out.data, samples + k_stream_packet_size, out.size);
 	stream->add_packet(&out, 0);
 }
@@ -413,7 +415,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 	s_wave_format format = {0};
 	s_stream_description description = {0};
 
-	// the outputs
+
 	mixbin_volumes = (s_mixbin_volume *)voice_engine_allocate(max_mixbins * sizeof(s_mixbin_volume), k_tag_buffers);
 	if (mixbin_volumes == 0)
 	{
@@ -428,7 +430,8 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 		mixbin_volumes[i].volume = in->entries[i].volume;
 	}
 	// room for the decoded frames, and for the packets that the stream plays
-	DWORD size = frame_count * k_stream_packet_size;
+	DWORD size;
+	size = frame_count * k_stream_packet_size;
 	samples = (byte *)voice_engine_allocate(size, k_tag_buffers);
 	if (samples == 0)
 	{
@@ -443,7 +446,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 		goto done;
 	}
 
-	// the stream
+
 	format.extra_size = 0;
 	format.channels = 1;
 	format.rate = k_stream_rate;
@@ -518,7 +521,7 @@ done:
 	return result;
 }
 
-// Frees what the mail mode needed.
+// Closes the stream, deletes the mail decoder and frees the packet and sample buffers.
 // @retail 0x335fc8
 void c_remote_talker::shut_down_mail()
 {
@@ -560,8 +563,8 @@ done:
 	return result;
 }
 
-// Makes what the mail mode needs. An error of a step is returned after everything was freed. `packet` is not needed in this
-// mode; it is only cleared, here and by `reset`.
+// Opens a stream for three frames, creates a mail decoder and allocates a
+// 187-byte packet. On failure, releases the resources and returns the error.
 // @retail 0x336116
 HRESULT c_remote_talker::prepare_mail(_DSMIXBINS *in)
 {

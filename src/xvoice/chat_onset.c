@@ -44,6 +44,7 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 		scaled = samples[0] * k_new_share;
 		energy = scaled * samples[0] + energy * k_old_share;
 		correlation = scaled * samples[1] + correlation * k_old_share;
+		// change / level is how far correlation / energy is from the same quotient of the last four pairs
 		change = (float)fabs(energy_sum * correlation - correlation_sum * energy);
 		level = energy_sum * energy;
 		energy_sum = energy_sum + energy - energies[index];
@@ -106,7 +107,7 @@ short onset_finder_create(s_onset_finder **out)
 	return 0;
 }
 
-// Frees the state of onset_find. Returns 0.
+// Frees the state that tracks changes in speech energy and correlation, leaving the caller's pointer unchanged.
 // @retail 0x348ad0
 short onset_finder_free(s_onset_finder **state)
 {

@@ -1,11 +1,11 @@
 // Online library: what the title does with friends: join, remove, answer requests and invitations, take invitations back, get the list.
 // Each function but friends_message_removed does the work of a public one of api.cpp (XOnlineFriends...) and stands for itself. The usual
 // order: make a message with friends_new_message, send it with friends_send_message without waiting for the answer, change the list in
-// memory, tell the title.
+// memory, tell the title. An invitation answer changes the list before sending.
 // Two kinds of tasks take part. `friends_task` is one for all players: it sends the messages, owns each until its answer comes, and gets the
 // errors of the server, which are not reported here. Without it the functions that send return k_friends_not_started. A player's own task
-// (friends_player_task.cpp) keeps the player's list and tells the title of changes. A message can go out without that one; then no list is
-// changed.
+// (friends_player_task.cpp) keeps the player's list and tells the title of changes. Removal can go ahead without that task. Answering a game
+// invitation needs both tasks.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
@@ -131,6 +131,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			result = 0;
 			goto done;
 		}
+		// Stop at the first outstanding invitation among the named friends, or among all friends if none were named.
 		if (count != 0)
 		{
 			for (i = 0; i < count; i++)
@@ -192,7 +193,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 	}
 	else
 		result = k_friends_not_started;
-done:
+done:               // An empty withdrawal returns success here without contacting the server.
 	return result;
 }
 
@@ -270,7 +271,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 		}
 		tell_friends_changed(this, player);
 	}
-done:
+done:               // An error before or during the send skips the local list update.
 	return result;
 }
 
@@ -337,7 +338,6 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 					friends_forget_our_invitations(players[player].friends);
 					tell_friends_changed(this, player);
 				}
-				// send it
 				result = friends_send_message(reply, k_request_invite_answer, k_answer_room, friends_task, k_presence_server, 0);
 			}
 			else

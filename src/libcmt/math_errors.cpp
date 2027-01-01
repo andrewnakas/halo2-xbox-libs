@@ -147,17 +147,17 @@ __forceinline void take_changes(_FPIEEE_RECORD *record, unsigned int *control)
 	}
 }
 
-// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least
-// one flag must be set, else the code of the exception is not known; of several the last one below counts. The handler gets the record,
-// and can change three things in it, which come back in *result and *control: the result, the modes of rounding and precision, and
-// Enable. By that it can only take masks off, not set them. The two modes do not come through well, see the second `switch` of take_changes.
+// Raises a system exception for a floating-point error in `operation`. Set at least one fault flag. The
+// highest priority fault supplies the code. In descending order these are invalid operation, division by
+// zero, overflow, underflow and an inexact result. The handler can replace *result and unmask exceptions.
+// In take_changes the precision switch clears the rounding mode and can only set precision bits.
 // @retail 0x324411
 extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control, unsigned int flags,
 	unsigned int operation, const double *argument, double *result)
 {
 	unsigned long code = note_cause(record, flags);
 	note_unit_state(record, control);
-	// the function, its first argument and its result; the caller has filled in the second argument
+	// the function, its first argument and its result. The caller marks the second argument as valid only for two arguments.
 	record->Operation = operation;
 	record->Operand1.OperandValid = 1;
 	record->Operand1.Format = _FpFormatFp64;
@@ -166,7 +166,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	record->Result.Format = _FpFormatFp64;
 	record->Result.Value.Fp64Value = *result;
 	_clrfp();
-	RaiseException(code, 0, 1, (const unsigned long *)&record);
+	RaiseException(code, 0, 1, &record);
 	take_changes(record, control);
 	*result = record->Result.Value.Fp64Value;
 }
@@ -181,6 +181,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned int control)
 {
 	unsigned int left = flags & k_faults_of_unit;
+	// Handle the first masked fault in priority order. Loss of precision gets a separate check below.
 	if ((flags & k_fault_invalid) && (control & _x87_invalid))
 	{
 		_set_statfp(_x87_invalid);
@@ -194,6 +195,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 	else if ((flags & k_fault_overflow) && (control & _x87_overflow))
 	{
 		_set_statfp(_x87_overflow);
+		// The rounding direction and sign decide between infinity and the largest finite magnitude.
 		switch (control & k_x87_rounding)
 		{
 		case k_x87_toward_zero: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
@@ -212,6 +214,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 		{
 			int scaled_exponent, exponent, negative;
 			u_double_parts x;
+			// Undo the exception scaling before deciding whether any significant bits can survive.
 			x.value = _decomp(*result, &scaled_exponent);
 			exponent = scaled_exponent - k_exception_scale;
 			if (exponent < k_underflow_exponent)
@@ -223,6 +226,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			{
 				negative = x.value < 0.0;
 				x.words[3] = (x.words[3] & k_double_top_fraction) | k_double_unstored;
+				// Each bit shifted out can turn an exact result into an inexact one.
 				for (; exponent < k_smallest_normal_exponent; exponent++)
 				{
 					if ((x.low & 1) && !inexact)
@@ -243,6 +247,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			_set_statfp(_x87_underflow);
 		left &= ~k_fault_underflow;
 	}
+	// A masked precision fault can accompany any of the faults above.
 	if ((flags & k_fault_inexact) && (control & _x87_inexact))
 	{
 		_set_statfp(_x87_inexact);
@@ -268,8 +273,8 @@ extern "C" void __cdecl _set_errno(int kind)
 	}
 }
 
-// Returns the kind of error (_DOMAIN, _SING, ...) that the flags (k_fault_..) stand for, or 0 if there is none. Of several flags the
-// first one below counts.
+// Returns the first matching error in order of priority (_TLOSS,
+// _DOMAIN, _SING, _OVERFLOW, _UNDERFLOW), or 0 if no fault matches.
 // @retail 0x3248ca
 extern "C" int __cdecl _errcode(unsigned int flags)
 {
@@ -289,8 +294,8 @@ extern "C" int __cdecl _errcode(unsigned int flags)
 	return kind;
 }
 
-// Asks the program's matherr about an error, and sets errno if matherr returns 0. Restores the control word. Returns the result, which
-// matherr may have changed. If the function has no name in the table, matherr is not asked.
+// Restores the control word and asks matherr if the function has a name. If it has none or matherr returns 0, _set_errno
+// handles domain errors, poles and overflows. Returns the result, which matherr may have changed.
 // @retail 0x3248f7
 extern "C" double __cdecl _umatherr(int kind, int operation, double first, double second, double result,
 	unsigned int control)

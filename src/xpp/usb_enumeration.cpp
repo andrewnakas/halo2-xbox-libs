@@ -53,7 +53,7 @@ __forceinline void attach_interface(c_node *node)
 	node->attach_driver(key.value);
 }
 
-// Gives a request of the enumeration five seconds. After that usb_enumeration_timer cancels it, and the device has failed.
+// Gives a request of the enumeration five seconds. Then usb_enumeration_timer asks the controller to cancel it.
 // @retail 0x40c359
 void __fastcall usb_start_enumeration_timer()
 {
@@ -113,7 +113,7 @@ byte __fastcall usb_take_address(s_controller *controller)
 	return address;
 }
 
-// Gives a device address back.
+// Clears the device's address bit in the controller's table of addresses in use.
 // @retail 0x40c428
 void __fastcall usb_free_address(s_controller *controller, byte address)
 {
@@ -317,8 +317,8 @@ void c_node::reset_device()
 	}
 }
 
-// Ends the enumeration of a device that has failed: frees its node and its address. If it is still there and tries are left, it
-// is connected again with one try less. Then the next device in the queue has its turn.
+// Ends a failed enumeration. Releases the node and any address it still holds. If the device is still there and tries
+// are left, it is connected again with one try less. Then the next device in the queue has its turn.
 // @retail 0x40c719
 void c_node::give_up_or_retry()
 {
@@ -427,7 +427,7 @@ void c_node::attach_done(long status)
 {
 	long may_retry = 1;
 	g_usb_nodes.stage = k_stage_attached;
-	// a device that a driver has taken is noted for the title
+	// Record a successful attachment for the title before closing the enumeration endpoint.
 	if (status < 0)
 	{
 		if (status == k_usb_not_supported)
@@ -438,7 +438,7 @@ void c_node::attach_done(long status)
 		note_device_change(this, type_index, 1);
 	if (type != k_node_device && type != k_node_hub)
 	{
-		// An interface, or a device that stands for its only one: the enumeration has a control endpoint at the new address open.
+		// Save the enumeration endpoint for the close request. Clearing this node's pointer leaves it open.
 		c_node *node = this;
 		void *old_endpoint = endpoint;
 		endpoint = 0;
@@ -446,7 +446,7 @@ void c_node::attach_done(long status)
 		if (type == k_node_interface)
 		{
 			c_node *after = get_sibling();
-			node = get_parent();
+			node = get_parent();          // `this` is the interface. The callback needs its parent device.
 			if (!g_usb_nodes.current_removed)
 			{
 				if (driver == 0)
@@ -459,10 +459,10 @@ void c_node::attach_done(long status)
 						// refused, costs one endpoint for good.
 						g_usb_nodes.retries_left = 0;
 						usb_disable_port(0, node);
-						return;
+						return;          // No interface remains. Skip the close request below.
 					}
 				}
-				// the next interface: its descriptor follows in the configuration
+				// The next interface can still use the same endpoint. Its descriptor follows in the configuration.
 				if (after != 0)
 				{
 					byte *descriptor = g_usb_nodes.interface_descriptor;
@@ -481,7 +481,7 @@ void c_node::attach_done(long status)
 				g_usb_nodes.retries_left = 0;
 			done = usb_disable_port;
 		}
-		// closes the endpoint; `done` is the step after that
+		// Close the enumeration endpoint. The callback in done continues with the device node.
 		SET_CLOSE(&g_usb_nodes.request, old_endpoint, done, node);
 		ohci_dispatch_request(HOST(node->controller), &g_usb_nodes.request);
 	}

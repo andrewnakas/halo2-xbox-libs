@@ -4,8 +4,8 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Makes the lock of a heap; no thread has it yet. If `needed` is false the heap claims no locks, but for that of a page table
-// that grows: the heap belongs to one thread, or its callers see to it that only one works on it at a time.
+// Makes the lock of a heap. No thread has it yet. If `needed` is false the caller must serialize access. Growing a page table
+// still takes a lock, and the shared table has its own locks.
 // @symbol ??0c_thread_safe@@QAE@_N@Z 0x32ec10
 c_thread_safe::c_thread_safe(bool needed)
 {
@@ -17,9 +17,9 @@ c_thread_safe::c_thread_safe(bool needed)
 
 // Claims the lock of the heap and waits for it if necessary. True if the thread did not have it before: then it has to claim the
 // other locks and call engage_global. False if there is nothing more to do: the heap has no locks, or this thread has the lock
-// already, which is counted. As in the original the result of the waiting is not looked at: if it fails, which without a time
-// limit only a broken semaphore can cause, the thread counts as the owner all the same, and two threads can work in the heap at
-// once.
+// already, which is counted. As in the original claim_global ignores the result of lock.claim() and records the thread as
+// owner even if the wait failed. Two threads can then work in the heap at once.
+// The wait has no time limit.
 // @retail 0x32ec50
 bool c_thread_safe::claim_global()
 {

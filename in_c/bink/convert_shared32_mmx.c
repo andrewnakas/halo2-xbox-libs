@@ -23,7 +23,7 @@ void gray_32_mmx(u32 fours)
 	convert_gray_rows(gray_pixel, 4, 1, fours);
 }
 
-// Does the same, doubled in width.
+// Doubles each gray pixel in two rows. The original needs an even number of groups of four.
 // Stands for 0x3f4980.
 void wide_gray_32_mmx(u32 fours)
 {
@@ -37,7 +37,7 @@ void wide_32_mmx(u32 fours)
 	convert_color_rows(&k_wide_format, fours, 0);
 }
 
-// Does the same for rows that begin with an odd column.
+// Doubles each color pixel in two rows starting at an odd column.
 // Stands for 0x3f4dc0.
 void wide_odd_32_mmx(u32 fours)
 {

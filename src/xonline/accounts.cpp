@@ -14,7 +14,10 @@
 #define k_on_memory_unit     0x80000000     // s_user.options: the account is on a memory unit; the three bits below say on which one
 #define k_memory_unit_bits   0xf0           // these four bits in options[3] of an s_account
 
-extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_memory_unit_cipher_key[16], g_online_memory_unit_digest_key[16];
+extern const byte g_online_cipher_key_tail[16];                   // left out on purpose: a key
+extern const byte g_online_cipher_key_head[16];                   // left out on purpose: a key
+extern const byte g_online_memory_unit_cipher_key[16];            // left out on purpose: a key
+extern const byte g_online_memory_unit_digest_key[16];            // left out on purpose: a key
 
 dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *exchanged);      // src/xpp/input_devices.cpp: those present, a bit each
 dword __stdcall memory_unit_read_header(dword port, dword socket_index, void *to, dword offset, dword length);    // src/xpp/memory_unit_header.cpp

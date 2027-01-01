@@ -45,7 +45,8 @@ __forceinline long send_buffers(long socket, s_buffer *buffers, dword count, dwo
 	return WSASend(socket, buffers, count, done, flags, overlapped, routine);
 }
 
-// Starts to receive (WSARecv), with the same results; the sockets of the console use only the first buffer.
+// Starts to receive (WSARecv). Returns SOCKET_ERROR if it fails or if it is still under way; the sockets of the console use only the first
+// buffer.
 __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword *flags, s_overlapped *overlapped, void *routine)
 {
 	return WSARecv(socket, buffers, count, done, flags, overlapped, routine);
@@ -58,7 +59,7 @@ void *__stdcall online_allocate(dword size, dword tag)
 	return XMemAlloc(size, tag | k_tag_online);
 }
 
-// Gives such memory back. With tag 0 the caller does not know the tag. Nothing happens for address 0.
+// Gives memory of online_allocate back. With tag 0 the caller does not know the tag. Nothing happens for address 0.
 // @retail 0x3c2073
 void __stdcall online_free(void *memory, dword tag)
 {
@@ -210,7 +211,7 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket
 	return result;
 }
 
-// Fills in the task that connects a socket.
+// Sets up a task to poll the given socket for connection success or failure without starting the connection.
 // @retail 0x3c23ea
 void c_client::socket_connect_init(long socket, void *event, s_socket_transfer *transfer)
 {

@@ -4,8 +4,7 @@
 #include <math.h>
 #include "decoder.h"
 
-// Rounds to the nearest whole number, a half to the even one. As in the original one that does not fit into 32 bits, of either sign, becomes the
-// lowest one.
+// Rounds to the current mode (normally nearest, ties to even). NaN and values outside the signed 32-bit range give INT32_MIN.
 static int32_t rounded(float value)
 {
 	return value >= -2147483648.0f && value < 2147483648.0f ? (int32_t)rintf(value) : INT32_MIN;
@@ -16,7 +15,8 @@ static int16_t limited(int32_t value)
 	return (int16_t)(value > INT16_MAX ? INT16_MAX : value < INT16_MIN ? INT16_MIN : value);
 }
 
-// Gives the next sample that is left from the block before: 16 bits in `overlap`, and above them the sign, so 17 bits in all.
+// Reads a signed 17-bit sample and skips the other channel. The sign bits run from high to low in each word.
+// A set sign bit contributes -2^16 to the unsigned low word.
 static int32_t take_overlap(s_channel *channel)
 {
 	int index = (int)(channel->overlap_next - channel->overlap) / 2;
@@ -27,14 +27,10 @@ static int32_t take_overlap(s_channel *channel)
 	return old;
 }
 
-// Writes the next samples of both channels to `to`, left and right alternating. *count says how many are wanted of each channel, and gets how many
-// were written: it stops where the overlap with the next block begins. Returns 0.
-// In the first half of the block the output is read upward, then downward. Up to rise_end the block overlaps the one before: there its output is
-// multiplied by a window that rises, and the end of that block, which was multiplied by one that falls, is added.
-// Stands for stereo_write_samples_16 (0x38ea85). That one does the overlap in groups of 16 samples. If the number that is wanted of one half of an
-// overlap is no multiple of 16, it hands over to another function for the rest of the stream; and if it is less than 16, it first runs on past the
-// end of the buffer until the program crashes. The comments in src/wmadec/output_fast.c say more; the game only asks for multiples of 16. This one
-// takes any number.
+// Writes interleaved left and right samples up to `fall_begin`. On entry *count is the request per channel. On return it is the number written.
+// Returns 0. Read forward to the midpoint, then backward. Before `rise_end`, fade in the new block and add the previous block's fading tail.
+// Stands for stereo_write_samples_16 (0x38ea85). The original processes the overlap in groups of 16 samples.
+// If a partial group remains in the overlap, the original calls write_samples with the count so far. This version writes the remainder.
 int stereo_write_samples_16(s_codec *codec, int16_t *to, int16_t *count)
 {
 	int position = codec->channels[0].position, first = position, end = position + *count, i;
@@ -52,7 +48,7 @@ int stereo_write_samples_16(s_codec *codec, int16_t *to, int16_t *count)
 
 			if (position < codec->rise_end)
 			{
-				// The sum is made without a sign, so that it may wrap around.
+				// Add modulo 2^32 before clipping to signed 16 bits.
 				uint32_t old = (uint32_t)take_overlap(channel);
 
 				*to++ = limited((int32_t)((uint32_t)rounded(output * *codec->rising_window) + old));

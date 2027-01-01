@@ -61,7 +61,7 @@ static void print_text(const char *text, int length, FILE *stream, int *written)
 // character (g_format_table). At the letter of the type (_at_type) everything is known: the inner `switch` makes a text of the argument,
 // `text` with `length`, and what comes in front of it, `prefix`; all whole numbers meet at the label `integer`. Behind it the text is
 // printed, with the prefix and what fills up the width.
-// As in the original %B, a letter of g_format_table without a case in that switch, prints the text of the conversion before once more.
+// %B has no case in the switch. It reuses `text` and `length` with a fresh prefix and width.
 // @retail 0x323158
 extern "C" int __cdecl _output(FILE *stream, const char *format, va_list arguments)
 {
@@ -90,6 +90,7 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 	written = 0;
 	allocated = 0;
 	state = _in_text;
+	// Read through the format until it ends or a write leaves the count negative.
 	while ((c = *format++) != 0 && written >= 0)
 	{
 		// every character belongs to one part of a conversion, or to the text between two of them
@@ -98,7 +99,7 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 		switch (state)
 		{
 		case _in_text:             // is printed as it is
-plain:
+plain:              // An unrecognized I modifier prints as plain text.
 			is_wide = 0;           // without effect: the next conversion sets it again
 			if (IS_LEAD_BYTE(c))       // the second byte of a character could be a %
 			{
@@ -126,6 +127,7 @@ plain:
 			}
 			break;
 
+		// A negative width from an argument moves the padding to the right.
 		case _in_width:
 			if (c == '*')          // the width is an argument
 			{
@@ -140,6 +142,7 @@ plain:
 				width = width * 10 + (c - '0');
 			break;
 
+		// A dot alone gives zero precision. A negative argument cancels the precision.
 		case _after_dot:
 			precision = 0;
 			break;
@@ -155,6 +158,7 @@ plain:
 				precision = precision * 10 + (c - '0');
 			break;
 
+		// The size letter tells how to read the argument when its type arrives.
 		case _in_size:
 			switch (c)
 			{
@@ -242,6 +246,7 @@ plain:
 				// falls through to the next case
 			case 's':
 			{
+				// Measure the string up to its end or the precision, before adding padding.
 				int left = precision == k_no_precision ? INT_MAX : precision;
 				text.bytes = va_arg(arguments, char *);
 				if (flags & (_format_long | _format_wide))
@@ -339,7 +344,7 @@ plain:
 				goto hexadecimal;
 			case 'x':
 				digit_offset = 'a' - '9' - 1;
-hexadecimal:
+hexadecimal:        // Pointers and both hex letters share the prefix rule.
 				radix = 16;
 				if (flags & _format_alternate)
 				{
@@ -352,7 +357,7 @@ hexadecimal:
 				radix = 8;
 				if (flags & _format_alternate)
 					flags |= _format_octal_zero;
-integer:
+integer:            // All integer bases share the conversion from magnitude to digits.
 			{
 				unsigned __int64 number;
 				int digit;
@@ -434,6 +439,7 @@ integer:
 						prefix_length = 1;
 					}
 				}
+				// Spaces can go on either side. Padding zeros go between the prefix and the digits.
 				padding = width - length - prefix_length;
 				if (!(flags & (_format_left | _format_zeros)))
 					print_repeated(' ', padding, stream, &written);
@@ -445,6 +451,7 @@ integer:
 					wchar_t *p = text.wide;
 					int left = length;
 					char bytes[MB_LEN_MAX + 1];       // the longest character, and room for a 0 that wctomb does not write
+					// Convert one wide character at a time and stop at the first that has no byte representation.
 					while (left--)
 					{
 						int size = wctomb(bytes, *p++);

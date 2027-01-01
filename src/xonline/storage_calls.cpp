@@ -29,7 +29,7 @@ extern "C" HRESULT __stdcall XOnlineStorageCreateServerPath(long facility, qword
 	return g_online_client->storage_make_path(facility, user_id, team_id, name, path, size);
 }
 
-// Brings a stored package into a folder (public entry).
+// Starts installing a stored package in the specified folder or the default folder for its storage type.
 // @retail 0x3ab6db
 extern "C" HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, const wchar *name, const char *directory, dword flags,
 	void *event, s_install **out)
@@ -37,7 +37,7 @@ extern "C" HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, 
 	return g_online_client->storage_download(facility, user, name, directory, flags, event, out);
 }
 
-// Brings a stored block into memory (public entry).
+// Starts a block download, leaving the copy into the caller's buffer to XOnlineStorageDownloadToMemoryGetResults.
 // @retail 0x3ab6ea
 extern "C" HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, const wchar *name, void *buffer, dword size, dword flags,
 	void *event, s_file_task **out)
@@ -45,12 +45,12 @@ extern "C" HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dwor
 	return g_online_client->storage_download_to_memory(facility, user, name, buffer, size, flags, event, out);
 }
 
-// Copies what has come of a block into the memory that was named at the start, and gives its size and times (public entry).
+// Copies the downloaded block and returns its size and two values from the file header.
 // @retail 0x3ab6f9
 extern "C" HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total,
-	s_time *out_8, s_time *out_86)
+	s_time *first_detail, s_time *second_detail)
 {
-	return g_online_client->storage_download_get_result(task, data, size, total, out_8, out_86);
+	return g_online_client->storage_download_get_result(task, data, size, total, first_detail, second_detail);
 }
 
 // Starts to send a block of memory as a file; its signature goes with the name. The title must keep the block until the task has ended.
@@ -88,7 +88,8 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	// the signature of the block, which goes with the name
 	byte hash[k_digest_size];
 	memset(hash, 0, sizeof(hash));
-	void *signature = XCalculateSignatureBegin(k_signature_storage_block);
+	void *signature;
+	signature = XCalculateSignatureBegin(k_signature_storage_block);
 	if (signature != INVALID_HANDLE_VALUE)
 	{
 		XCalculateSignatureUpdate(signature, data, size);
@@ -179,7 +180,7 @@ done:
 	return result;
 }
 
-// Sends the files of a folder (public entry).
+// Uploads the files in a folder as one cabinet, using the supplied server path.
 // @retail 0x3ad149
 extern "C" HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, const wchar *name, qword time,
 	const char *directory, dword flags,
@@ -188,7 +189,7 @@ extern "C" HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dwo
 	return g_online_client->storage_upload_folder_start(facility, user, name, time, directory, flags, event, out);
 }
 
-// Sends a block of memory (public entry).
+// Starts uploading a memory block that the caller must keep until the task ends.
 // @retail 0x3ad176
 extern "C" HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, const wchar *name, qword time, const void *data, dword size,
 	dword flags, void *event, void **out)
@@ -196,7 +197,7 @@ extern "C" HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword
 	return g_online_client->storage_upload_memory_start(facility, user, name, time, data, size, flags, event, out);
 }
 
-// Gives the progress of a transfer (public entry).
+// Reports transferred and total bytes and percent complete, counting a folder once for packing and again for sending.
 // @retail 0x3ad1a6
 extern "C" HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total)
 {

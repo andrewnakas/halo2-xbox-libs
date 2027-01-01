@@ -1,5 +1,5 @@
-; Copies count bytes and returns to. The ranges may overlap, so this is memmove too, under both names: if to lies inside of the source it
-; copies downwards, from the last byte to the first, else upwards.
+; Copies count bytes and returns to. The ranges may overlap, so this is memmove too, under both names. If to starts after the
+; first byte of the source but still inside it, the copy goes downwards, from the last byte to the first, else upwards.
 ;
 ; Both ways have three parts. The heads copy one to three bytes, until the destination is aligned. Then come words of four bytes, with rep
 ; movsd, or by a jump table if they are fewer than 8. The tails copy the last bytes, up to three. The jump tables are between the code.
@@ -41,7 +41,7 @@ _memmove::
 	cmp edi, eax
 	jb downwards                      ; the destination starts inside the source
 
-upwards:
+upwards:                              ; Copy from the start when each store leaves the source ahead intact.
 	test edi, 3
 	jne up_align
 	shr ecx, 2
@@ -64,13 +64,13 @@ up_align:                             ; to the head for the bytes that are missi
 up_only_tail:                         ; ecx is count - 4
 	jmp dword ptr [ecx*4 + up_tails + 16]
 	align 4
-up_few_words:
+up_few_words:                         ; The word count selects where to enter the run of copies below.
 	jmp dword ptr [ecx*4 + up_words]
 	align 4
 
 up_heads	dd up_head_3, up_head_2, up_head_1
 
-up_head_3:
+up_head_3:                            ; Each head reaches a word boundary before copying whole words.
 	and edx, ecx
 	mov al, [esi]
 	mov [edi], al
@@ -139,7 +139,7 @@ up_word_1:
 	lea eax, [ecx*4]
 	add esi, eax
 	add edi, eax
-up_word_0:
+up_word_0:                            ; All short word runs finish with the byte count left in edx.
 	jmp dword ptr [edx*4 + up_tails]
 	align 4
 
@@ -184,12 +184,12 @@ downwards:                            ; esi and edi point to the last word
 	cld
 	jmp dword ptr [edx*4 + down_tails]
 	align 4
-down_few_words:
+down_few_words:                       ; The entries run in reverse order, so count back from the end of the table.
 	neg ecx
 	jmp dword ptr [ecx*4 + down_words + 28]
 	align 4
 
-down_align:
+down_align:                           ; Peel bytes off the high end until the last whole word is aligned.
 	mov eax, edi
 	mov edx, 3
 	cmp ecx, 4
@@ -279,7 +279,7 @@ down_word_1:
 	lea eax, [ecx*4]
 	add esi, eax
 	add edi, eax
-down_word_0:
+down_word_0:                          ; The tail of a backward copy is at the start of the destination.
 	jmp dword ptr [edx*4 + down_tails]
 	align 4
 

@@ -52,7 +52,8 @@ extern s_convert_place g_place;
 // ---- tables, filled by convert_set_surface when a picture is copied
 
 extern u32 g_light_16[256];        // brightness, as an index for the next three; as in the original nothing fills it, so it stays 0
-// The parts of a 16-bit pixel in their places. The index is brightness plus color difference, from -256 to 511
+// The parts of a 16-bit pixel in their places. The index is brightness plus color difference, from -256 to 511. As in the original a U of 0
+// gives -258 for blue, or a V of 0 for red if the two are exchanged. That is in front of the table, where this executable has zeros
 extern u32 g_blue_16_table[768 + 4], g_green_16_table[768 + 4], g_red_16_table[768];
 #define BLUE_16(i) g_blue_16_table[256 + (i)]
 #define GREEN_16(i) g_green_16_table[256 + (i)]

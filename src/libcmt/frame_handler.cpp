@@ -1,5 +1,5 @@
 // C++ exceptions: finds the catch block for an exception, makes the object that it declares, unwinds the frames in between and runs
-// it. Begin with __InternalCxxFrameHandler, at the end, which the handler of every function calls, then find_catch. The words are
+// it. Begin with __InternalCxxFrameHandler, at the end, which __CxxFrameHandler calls, then find_catch. The words are
 // explained in crt_eh.h.
 // @flags /O1 /Ob1
 #include "crt_eh.h"
@@ -210,7 +210,7 @@ static void *adjust_pointer(void *object, const s_displacement *displacement)
 static void *call_catch_block(EHExceptionRecord *record, EHRegistrationNode *node, void *context, const _s_FuncInfo *info,
 	void *address, int depth, unsigned long code)
 {
-	void *next = address;         // not 0, also when an exception leaves the block
+	void *next = address;         // stays nonzero for an exception that leaves the block, except for `throw;`
 	int rethrown = 0;             // never set: as in the original its test at the end has no effect; next = 0 says the same
 	long saved_esp = ((long *)node)[-1];                // of the function, in front of its handler frame
 	FrameInfo frame;

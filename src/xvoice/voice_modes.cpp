@@ -3,11 +3,15 @@
 // talkers in a mode, then the two functions process_frame. The first functions of c_mode are for modes that cannot do what is
 // asked; the modes that can have their own.
 // @flags /O1 /Oi
+// @symbol ??_7c_inactive_mode@@6B@ 0x417378
+// @symbol ??_7c_loopback_mode@@6B@ 0x4173e8
+// @symbol ??_7c_chat_mode@@6B@ 0x417460
+// @symbol ??_7c_mail_mode@@6B@ 0x4174d8
 // Of functions with the same code the linker of the original kept only one, so these methods have the address of another one. They stand
 // behind the methods of c_mode:
 // @symbol ?unregister_remote@c_mode@@UAEJU_XUID@@@Z 0x3330fd
 // @symbol ?do_work@c_mode@@UAEXXZ 0x3361a4
-// @symbol ?unknown_44@c_mode@@UAEKXZ 0x333108
+// @symbol ?unused_44@c_mode@@UAEKXZ 0x333108
 // @symbol ?set_mixbin_mapping@c_mode@@UAEJU_XUID@@KPBU_DSMIXBINS@@@Z 0x333110
 // @symbol ?set_voice_mask@c_mode@@UAEJPAVc_local_talker@@PBU_XHV_VOICE_MASK@@@Z 0x333128
 // @symbol ?set_playback_priority@c_mode@@UAEJU_XUID@@KK@Z 0x333110
@@ -59,10 +63,10 @@ HRESULT c_mode::submit_packets(_XUID, void *, DWORD)
 	return E_FAIL;
 }
 
-// Fails with E_FAIL. No mode has a function of its own at this place of the table, and nothing calls it, so its purpose is
-// not known.
+// Every mode returns E_FAIL for this slot.
+// Only the native test calls it.
 // @retail 0x333118
-HRESULT c_mode::unknown_40(DWORD)
+HRESULT c_mode::unused_40(DWORD)
 {
 	return E_FAIL;
 }
@@ -99,7 +103,7 @@ HRESULT c_mode::record_mail(c_local_talker *, DWORD, DWORD, byte *) { return E_F
 HRESULT c_mode::play_mail(c_local_talker *, DWORD, const byte *, BOOL) { return E_FAIL; }
 HRESULT c_mode::stop_mail(c_local_talker *, BOOL) { return E_FAIL; }
 void c_mode::do_work() {}
-DWORD c_mode::unknown_44() { return 0; }
+DWORD c_mode::unused_44() { return 0; }
 
 // The numbers of two modes, and that the engine feeds the headphones in them.
 DWORD c_loopback_mode::get_id() { return k_mode_loopback; }
@@ -164,7 +168,7 @@ HRESULT c_mode::open()
 	return result;
 }
 
-// Frees the list of local talkers.
+// Frees the list of local talkers and clears its pointer.
 // @retail 0x333211
 void c_mode::shut_down()
 {
@@ -172,7 +176,7 @@ void c_mode::shut_down()
 	talkers = 0;
 }
 
-// Makes what a local talker needs in any mode, see c_local_talker::prepare. Returns E_OUTOFMEMORY without memory.
+// Allocates microphone input and buffers for a local talker, including a headphone buffer if the game requests one.
 // @retail 0x333224
 HRESULT c_inactive_mode::prepare_talker(c_local_talker *talker)
 {

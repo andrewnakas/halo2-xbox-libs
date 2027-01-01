@@ -7,8 +7,8 @@
 //
 // Words that all files use:
 //   the system         the console's kernel and, on top of it, src/xapilib, whose functions look like those of Windows
-//   ..._lk             a function whose name ends in this way works on a stream or file that its caller has locked. The function without this
-//                      ending takes the lock, calls it and releases the lock
+//   ..._lk             a function whose name ends in this way works on a stream or file that its caller has locked. Where there is a wrapper
+//                      without this ending, it takes the lock, calls the function and releases the lock
 //   a start function   src/xapilib/startup.cpp calls it before the program's main function: by way of its tables of initializers, and
 //                      _fpmath by way of g_floating_point_initializer. In this order: _mtinit, _ioinit, _fpmath, __onexitinit,
 //                      __initstdio, __initmbctable, install_exception_filter. Nobody looks at the results
@@ -59,9 +59,9 @@ struct s_multibyte_data           // 0x220 bytes: a copy of the current code pag
 	int code_page;                // 0x4
 	int is_multibyte;             // 0x8
 	int locale;                   // 0xc
-	unsigned short case_info[k_shared_case_infos + 1];    // 0x10: the last one is not used
-	unsigned char kinds[k_characters + 1];                // 0x1c: of the characters -1..255
-	unsigned char cases[k_characters];                    // 0x11d
+	unsigned short case_info[k_shared_case_infos + 1];    // 0x10: first k_shared_case_infos words of g_code_page_case_info. The last slot is unused
+	unsigned char kinds[k_characters + 1];                // 0x1c: slot c + 1 holds the bits for character c, from -1 to 255
+	unsigned char cases[k_characters];                    // 0x11d: indexed directly by byte value
 };
 CHECK_SIZE(s_multibyte_data, 0x220);
 
@@ -71,29 +71,29 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	long handle;                  // 0x4: -1, nothing here sets another
 	int error;                    // 0x8: errno
 	unsigned long os_error;       // 0xc: the last error of the system that this library has noted, *__doserrno(). GetLastError has its own
-	unsigned int unknown_10;      // nothing here uses it
+	unsigned int unused_10;
 	unsigned int random_seed;     // 0x14
 	unsigned char *next_token;    // 0x18: where strtok goes on
-	unsigned int unknown_1c[2];   // nothing here uses them
+	unsigned int unused_1c[2];
 	void *buffer_24;              // 0x24: this one and those below are freed with the thread; nothing here fills them
-	int unknown_28;               // nothing here uses it
+	int unused_28;
 	void *buffer_2c;
-	int unknown_30;               // nothing here uses it
+	int unused_30;
 	void *buffer_34;
-	int unknown_38;               // nothing here uses it
+	int unused_38;
 	void *buffer_3c;
-	int unknown_40;               // nothing here uses it
+	int unused_40;
 	void *buffer_44;
 	void *buffer_48;
-	unsigned int unknown_4c[2];   // nothing here uses them
+	unsigned int unused_4c[2];
 	void *exception_actions;      // 0x54: the table g_exception_actions, or a copy of the thread's own; null in the first thread, see _mtinit
-	unsigned int unknown_58[2];   // nothing here uses them
+	unsigned int unused_58[2];
 	s_multibyte_data *multibyte_data;                   // 0x60: nothing here sets it
-	int unknown_64;               // nothing here uses it
+	int unused_64;
 	void (__cdecl *terminate_handler)();                // 0x68: what `terminate` calls first; 0: nothing
-	int unknown_6c;               // nothing here uses it
+	int unused_6c;
 	void (__cdecl *translator)(unsigned int, void *);   // 0x70: turns exceptions of the system into C++ ones
-	int unknown_74;               // nothing here uses it
+	int unused_74;
 	EHExceptionRecord *current_exception;               // 0x78: that of the innermost catch block
 	void *current_context;        // 0x7c: the processor's registers at the time of that exception, see crt_eh.h
 	int unwinding;                // 0x80: number of unwinds under way
@@ -181,7 +181,7 @@ extern "C"
 	unsigned long __stdcall GetLastError();
 	void __stdcall SetLastError(unsigned long);
 	unsigned long __stdcall GetCurrentThreadId();
-	void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const unsigned long *arguments);
+	void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const void *arguments);
 	void __stdcall OutputDebugStringA(const char *);
 	void __stdcall GetSystemTimeAsFileTime(unsigned __int64 *);             // in 100 ns since 1601
 	__declspec(dllimport) void __stdcall RtlInitializeCriticalSection(void *);

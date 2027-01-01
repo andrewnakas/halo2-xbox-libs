@@ -164,7 +164,6 @@ long c_events::events_peer_news_wait(long player)
 	return players[player].peer_news_wait();
 }
 
-// Puts a notice about a message into the queue of a player.
 // @retail 0x3bbaa8
 void c_events::events_add_notice(long player, const s_message *message)
 {
@@ -265,8 +264,8 @@ long c_events::events_get_notice(long player, s_notice *out, dword *flags)
 	return players[player].get_notice(out, flags);
 }
 
-// Does the same for a player as c_player_events::get_message_news: how many messages came in and were removed, and the numbers of the newest.
-// True if there are any.
+// Tells how many messages came in and were removed for a player, and the numbers of the newest. True if there are any.
+// c_player_events::get_message_news does it.
 // @retail 0x3bbd14
 long c_events::events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed)
 {

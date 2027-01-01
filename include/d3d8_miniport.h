@@ -5,7 +5,7 @@
 //   PMC      the whole chip: which units are on, which of them interrupts       PGRAPH   the graphics engine, which draws
 //   PBUS     the bus                                                             PCRTC    the display: address of the picture, retrace
 //   PFIFO    the queue: it fetches commands from the push buffer                 PRMCIO   the display's old VGA registers, through an index
-//   PVIDEO   the video overlay, which the library does not use                   PRAMDAC  clocks and output
+//   PVIDEO   the video overlay, set up but not used to draw                     PRAMDAC  clocks and output
 //   PTIMER   the clock, in nanoseconds, with an alarm                            PRMDIO   the gamma table
 //   PFB      the memory controller, with the tiles                               PRAMIN   the instance memory: objects and states of channels
 //
@@ -20,9 +20,9 @@
 #define NV_PMC_INTR_EN_0 0x140
 #define NV_PMC_ENABLE 0x200
 // The chip's PCI configuration space, whose layout is that of the PCI standard, is seen from register 0x1800 on
-#define NV_PBUS_PCI_NV_0 0x1800               // manufacturer and device
-#define NV_PBUS_PCI_NV_1 0x1804               // command and status
-#define NV_PBUS_PCI_NV_2 0x1808               // revision
+#define NV_PBUS_PCI_NV_0 0x1800                 // manufacturer and device
+#define NV_PBUS_PCI_NV_1 0x1804                 // command and status
+#define NV_PBUS_PCI_NV_2 0x1808                 // revision
 #define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus ..
 #define k_longest_pci_latency 0xf800            // .. the highest value there: 248 clocks of the bus
 #define k_pbus_pci_rom 0x1830                   // address of the chip's ROM, 0 = none
@@ -231,7 +231,7 @@
 #define k_last_of_memory (k_highest_address - k_instance_memory_size)     // the last byte in front of them, of 128 MB
 #define k_channel_state_size 0x37f0             // the state of a channel in the graphics engine
 #define k_kelvin_object_size 0x330              // the 3-D object, all others have 16 bytes
-#define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
+#define INSTANCE(bytes) ((bytes) >> 4)          // instance memory is counted in 16 bytes
 #define k_engine_memory 0                       // `engine` of an object: it describes memory ..
 #define k_engine_graphics 1                     // .. or belongs to the graphics engine
 #define k_handle_entry_size 8                   // bytes of an entry in the table of handles
@@ -255,7 +255,7 @@ struct s_fifo_context
 	volatile dword acquire_value, acquire_time, acquire_timeout;      // ACQUIRE_VALUE, .._TIMESTAMP, .._TIMEOUT
 	volatile dword semaphore;
 	volatile dword subroutine;             // DMA_SUBROUTINE
-	dword unknown_34[3];                   // nothing here uses them
+	dword unused_34[3];                    // open_fifo_channel clears the whole context
 };
 CHECK_SIZE(s_fifo_context, k_fifo_context_size);
 

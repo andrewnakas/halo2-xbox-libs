@@ -1,7 +1,7 @@
 // Faster versions of write_samples and channel_write_samples (output.c). Where blocks overlap they do 16 samples at a time and take the
 // window from a table. Begin with write_samples_16, for one channel, and stereo_write_samples_16, for two, with SSE. The number of samples
-// that is wanted there should be a multiple of 16, as it always is in the game. With another one they hand over to write_samples for the
-// rest of the stream, but not without damage: the comments on the three functions say what goes wrong.
+// that is wanted in each half of the overlap should be a multiple of 16, as it always is in
+// the game. Outside the overlap both functions can write the remaining samples one by one.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -238,10 +238,48 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 	__asm movd left_signs, mm0 \
 	__asm movd right_signs, mm1
 
+// The samples without overlap: four of each channel at a time, `blocks` times, which must not be 0. The output is read downward, so the last of four
+// comes first.
+#define COPY_FOURS_BACKWARD \
+	__asm mov eax, blocks \
+	__asm mov ecx, left \
+	__asm mov edx, right \
+	__asm mov edi, out \
+	__asm copy: \
+	__asm sub ecx, 16 \
+	__asm movups xmm4, xmmword ptr [ecx] \
+	__asm sub edx, 16 \
+	__asm movups xmm2, xmmword ptr [edx] \
+	__asm cvtps2pi mm0, xmm4                  /* mm0: the lower two of the left channel, mm1: of the right one */ \
+	__asm cvtps2pi mm1, xmm2 \
+	__asm shufps xmm4, xmm4, 0x0e \
+	__asm shufps xmm2, xmm2, 0x0e \
+	__asm cvtps2pi mm2, xmm4                  /* mm2, mm3: the upper two, which come first in the output */ \
+	__asm cvtps2pi mm3, xmm2 \
+	__asm packssdw mm2, mm3 \
+	__asm pshufw mm2, mm2, 0x8d               /* left, right, left, right, the later two in memory first */ \
+	__asm packssdw mm0, mm1 \
+	__asm pshufw mm0, mm0, 0x8d \
+	__asm movq qword ptr [edi], mm2 \
+	__asm movq qword ptr [edi + 8], mm0 \
+	__asm add edi, 16 \
+	__asm dec eax \
+	__asm jne copy \
+	__asm mov left, ecx \
+	__asm mov right, edx \
+	__asm mov out, edi
+
+// Leaves all later calls to write_samples, and has it write the `count` samples of this call once more.
+__forceinline long hand_over(s_codec *codec, short *to, short *count, dword unused)
+{
+	codec->write_samples = write_samples;
+	return write_samples(codec, to, count, unused);
+}
+
 // Writes up to `count` samples of both channels of a stereo stream to `to`, left and right alternating; `count` gets the number for each.
-// SSE does four of each channel at once. If the number that is wanted of an overlap is no multiple of 16, write_samples does the samples
-// before that place once more and all later calls. Returns 0. As in the original its loop counts down from 0 if fewer than 16 samples are
-// wanted of one half of an overlap, which the game never does, so that it goes on past the end of the buffer until the program crashes.
+// SSE does four of each channel at once. Each half of the overlap needs at least one
+// group of 16 when read. If a group leaves a remainder in that half, write_samples
+// repeats the complete groups and takes over all later calls. Returns 0.
 // As in the original write_samples begins without the `emms` that it needs after the MMX code here: its first loads fail, the window of
 // the left channel is not a number then, and the samples of that channel in the overlap come out as -32,768.
 // @asm 0x38ea85
@@ -263,9 +301,9 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 	dword left_signs, right_signs;
 	const float *save;
 	float value;
-	long done, room, i, sample, n;
+	long done, room, i, sample, stop;
 
-	// where the signs of the overlap are, for each channel: 16 in each word, the first one highest
+	// 1. Where the signs of the overlap are, for each channel: 16 in each word, the first one highest
 	*count = 0;
 	done = (overlap - codec->channels[0].overlap) >> (channels - 1);
 	left_bits = (word *)codec->channels[0].overlap_signs + ((dword)(done + 15) >> 4);
@@ -280,89 +318,54 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 		right_signs = *right_bits++;
 	else
 		right_signs = right_bits[-1];
-	// fading in, the output upward
+	// 2. Fading in: the first half with the output upward, then the second half downward. A rest of fewer than 16 cannot be done here
 	if (position < half)
 	{
-		n = half < end ? half : end;
-		if (position < n)
+		stop = half < end ? half : end;
+		if (position < stop)
 		{
 			long blocks, rest;
 
-			blocks = (n - position) >> 4;
-			rest = (n - position) & 15;
+			blocks = (stop - position) >> 4;
+			rest = (stop - position) & 15;
 			*count = (short)(blocks * 16);
 			position += blocks * 16;
 			FADE_BLOCKS(fade_in, LOAD_FORWARD)
 			room = 16;
 			if (rest != 0)
-				goto general;
+				return hand_over(codec, to, count, unused);
 		}
 	}
-	// fading in, the output downward
 	if (position < rise_end)
 	{
-		n = rise_end < end ? rise_end : end;
-		if (position < n)
+		stop = rise_end < end ? rise_end : end;
+		if (position < stop)
 		{
 			long blocks, rest;
 
-			blocks = (n - position) >> 4;
-			rest = (n - position) & 15;
+			blocks = (stop - position) >> 4;
+			rest = (stop - position) & 15;
 			*count += (short)(blocks * 16);
 			position += blocks * 16;
 			FADE_BLOCKS(fade_back, LOAD_BACKWARD)
 			room = 16;
 			if (rest != 0)
-			{
-			general:
-				codec->write_samples = write_samples;
-				return write_samples(codec, to, count, unused);
-			}
+				return hand_over(codec, to, count, unused);
 		}
 	}
-	// without overlap, the output downward: four samples of each channel at a time, then the rest one by one
+	// 3. Without overlap, the output downward: four samples of each channel at a time, then the rest one by one
 	if (position < fall_begin)
 	{
 		long blocks, rest;
 
-		n = fall_begin < end ? fall_begin : end;
-		blocks = (n - position) >> 2;
+		stop = fall_begin < end ? fall_begin : end;
+		blocks = (stop - position) >> 2;
 		*count += (short)(blocks * 4);
-		rest = (n - position) & 3;
+		rest = (stop - position) & 3;
 		position += blocks * 4;
 		if (blocks != 0)
 		{
-			__asm
-			{
-				mov eax, blocks
-				mov ecx, left
-				mov edx, right
-				mov edi, out
-			copy:
-				sub ecx, 16
-				movups xmm4, xmmword ptr [ecx]
-				sub edx, 16
-				movups xmm2, xmmword ptr [edx]
-				// mm0: the lower two of the left channel, mm1: of the right one; mm2 and mm3: the upper two, which come first in the output
-				cvtps2pi mm0, xmm4
-				cvtps2pi mm1, xmm2
-				shufps xmm4, xmm4, 0x0e
-				shufps xmm2, xmm2, 0x0e
-				cvtps2pi mm2, xmm4
-				cvtps2pi mm3, xmm2
-				packssdw mm2, mm3
-				pshufw mm2, mm2, 0x8d       // left, right, left, right, the later two in memory first
-				packssdw mm0, mm1
-				pshufw mm0, mm0, 0x8d
-				movq qword ptr [edi], mm2
-				movq qword ptr [edi + 8], mm0
-				add edi, 16
-				dec eax
-				jne copy
-				mov left, ecx
-				mov right, edx
-				mov out, edi
-			}
+			COPY_FOURS_BACKWARD
 		}
 		if (rest != 0)
 		{
@@ -381,7 +384,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 			}
 		}
 	}
-	// notes how far both channels are
+	// 4. Notes how far both channels are
 	__asm emms
 	if (room != 0)
 		left_bits[-1] = (word)left_signs;

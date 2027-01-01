@@ -81,7 +81,7 @@ make_small macro
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
 
-; Compares two strings. Returns what __ascii_strnicmp returns.
+; Compares strings ignoring ASCII case. Returns -1 if a sorts first, 1 if b sorts first and 0 for a match.
 ; int __ascii_stricmp(const char *a, const char *b)
 ; @asm 0x323950
 	public ___ascii_stricmp

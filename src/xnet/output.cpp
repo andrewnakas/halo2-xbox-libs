@@ -1,4 +1,4 @@
-// Between IP and the chip: every packet that comes in, the queue of those that go out, and the ring that keeps the last ones.
+// Between IP and the chip: incoming packets, the output queue and an optional ring of recent packets in both directions.
 // Begin with receive_packet for the way in, and with output_add and output_run for the way out.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
@@ -7,7 +7,7 @@
 struct s_capture_entry { dword size; dword time; };    // in front of each packet: the size with this header, and milliseconds since the start
 CHECK_SIZE(s_capture_entry, 0x8);
 
-struct s_processor_block { byte unknown_00[0x1c]; dword idle_ticks; };    // the front of the block of a processor; only the ticks count here
+struct s_processor_block { byte before_idle_ticks[0x1c]; dword idle_ticks; };  // the block starts with the running thread, see s_processor in console_records.h
 CHECK_SIZE(s_processor_block, 0x20);
 
 // Returns the block of the processor that runs this.
@@ -65,7 +65,7 @@ void c_stack::output_add(s_packet *packet, s_ip_address next_hop)
 	output_request();
 }
 
-// Lets the kernel call output_run soon (as a deferred procedure call).
+// Asks the kernel to call output_run soon unless output has been halted.
 // @retail 0x3dc73f
 void c_stack::output_request()
 {
@@ -149,7 +149,7 @@ release:
 	}
 }
 
-// Runs the output; the kernel calls this after output_request.
+// Drains the output queue after a deferred send request until the chip runs out of space or the queue is empty.
 // @retail 0x3dcf81
 void __stdcall output_routine(KDPC *, void *stack, void *, void *)
 {

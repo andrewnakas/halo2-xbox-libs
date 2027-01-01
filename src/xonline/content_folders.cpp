@@ -32,7 +32,7 @@ extern "C"
 #pragma pack(push, 4)
 struct s_mirror_list              // the answer to a question for servers
 {
-	word unknown_0;               // nothing here looks at it
+	word unused_0;
 	word count;                   // 0x2
 	dword size;                   // 0x4: of the package
 	dword needed;                 // 0x8: room on the disk, in clusters
@@ -117,22 +117,21 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 	case k_place_given:
 		length = strlen(given);
 		if (length >= *size)
-		{
-too_small:
-			*size = length;
-			return k_e_insufficient_buffer;
-		}
+			goto too_small;
 		strcpy(out, given);
 		*size = length;
 		break;
 	}
 done:
 	return 0;
+too_small:
+	*size = length;
+	return k_e_insufficient_buffer;
 }
 
-// Writes the path of a file in such a folder. With k_place_given `folder` has to end with a backslash. *size is the room in bytes and becomes the
-// length of the whole path without its zero, also if there is too little room (it can be one more then, as above). An unknown place gives
-// k_e_insufficient_buffer, and then *size says nothing.
+// Writes the path of a file in the folder of a package or of an update, found as online_content_get_folder does. With k_place_given
+// `folder` has to end with a backslash. *size is the room in bytes and becomes the length of the whole path without its zero, also if there
+// is too little room (it can be one more then, as above). An unknown place gives k_e_insufficient_buffer, and then *size says nothing.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -177,15 +176,15 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 }
 
 // Checks whether the disk has room for a package of `needed` clusters. Counts the space occupied by an older version as free,
-// except for the folder itself and the cache file. If online_content_count_clusters returns 0 there is no older version, or the search of
-// its folder has failed; then k_new_folder_clusters are needed besides.
+// except for the folder itself and, if its size is available, the cache file. If online_content_count_clusters returns 0,
+// k_new_folder_clusters are needed besides.
 // Returns 0 if there is enough room or the free space is unknown. Returns k_e_disk_full if space runs short and writes the
 // shortage in clusters to *missing if supplied. Returns the system error if it cannot get the package path.
 // @retail 0x3c8036
 HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword needed, dword *missing)
 {
 	HRESULT result = 0;
-	char path[0x104];
+	char path[MAX_PATH];
 	s_file_attributes attributes;
 	if (!XGetContentInstallLocationFromIDs(title_id, id, path))
 		return LAST_ERROR();
@@ -205,10 +204,10 @@ HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword nee
 		{
 			total.high = attributes.size_high;
 			total.low = attributes.size;
-			total.value = (total.value + k_cluster_mask) >> k_cluster_shift;
+			total.value = (total.value + k_cluster_mask) >> k_cluster_shift;      // from here on in clusters
 			used -= total.low;
 		}
-		used--;
+		used--;                       // the folder
 	}
 	else
 		needed += k_new_folder_clusters;
@@ -264,10 +263,12 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 		list->count = k_most_mirrors;
 	{
 		// the links: the first good one becomes the server, the others are kept for later
-		s_mirror *out = package->mirrors;
+		s_mirror *out;
+		out = package->mirrors;
 		package->mirror_count = 0;
 		package->next_mirror = 0;
-		dword offset = k_mirrors_offset;
+		dword offset;
+		offset = k_mirrors_offset;
 		for (dword i = 0; i < list->count; i++)
 		{
 			s_mirror *mirror = (s_mirror *)(data + offset);
@@ -298,7 +299,7 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 					}
 					else
 					{
-						out->field_0 = mirror->field_0;
+						out->copied_prefix = mirror->copied_prefix;
 						out->length = mirror->length;
 						strncpy(out->url, url, mirror->length + 1);
 						out++;
@@ -307,14 +308,13 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 				}
 			}
 		}
-		if (found)
-			result = 0;
-		else
-		{
-bad:
-			result = k_e_invalid_data;
-		}
+		if (!found)
+			goto bad;
+		result = 0;
 	}
+	goto done;
+bad:
+	result = k_e_invalid_data;
 done:
 	return result;
 }

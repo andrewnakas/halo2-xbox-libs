@@ -1,7 +1,7 @@
 // Decides how many bits a superframe and its frames may have: begin with rate_control_plan_superframe, at the end. The
-// encoder must fill its packets evenly, though loud speech costs more than silence, so it saves bits up in a buffer of some
-// packets. Each class of speech has a list of modes, and a level is the place in it: the levels go up while the buffer has
-// room and down when it gets full.
+// encoder must fill its packets evenly, though different classes of speech can cost different numbers of bits. It saves bits
+// in a buffer of several packets. Each class of speech has a list of modes, and a level is the place in it. The encoder adjusts
+// the levels according to how full it expects the buffer to be.
 // encoder_cut_superframes, which divides the input into superframes, is here too.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
@@ -211,8 +211,8 @@ int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int
 // Tells whether a class has a mode at a level; the lists end with k_no_mode.
 #define HAS_LEVEL(type, level) (level < k_set_modes && control->sets[type].modes[level] != k_no_mode)
 
-// Changes levels[] step by step until the bits are near `low`, and returns the bits that result. While they are below, it raises
-// the levels of voiced parts and transitions; while they are above, it lowers those of all classes that have the richest mode.
+// Changes levels[] step by step toward `low` and returns the resulting bit count. To add bits it raises voiced parts
+// and transitions. To save bits it lowers classes with the richest mode first, then those sharing the transition mode.
 // What a superframe of music may take (music_bits) goes the same way. A raise of speech that would go beyond `high` is not made.
 // A raise of music may go beyond it; then `high` is returned. The numbers of the superframes are not used, since
 // rate_control_expected_bits has counted the parts.
@@ -265,7 +265,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 			goto done;
 		case _adjust_measure_raise:
 			added = 0;
-			for (i = 0; i < k_classes; i++)
+			for (i = 0; i < k_classes; i++)   // Measure the extra bits for voiced and transition parts before raising either level.
 			{
 				switch (i)
 				{
@@ -355,9 +355,9 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 					}
 				}
 			}
-			// as in the original the search for the richest mode has no comparison here, so `mode_to_lower` becomes the mode of the
-			// last class, transition; it does no harm, because in the tables of all bit rates the transitions have the richest
-			// mode anyway
+			// As in the original the loop takes each mode in turn without comparing them.
+			// It leaves the mode of the last class, transition, in `mode_to_lower`. The
+			// next step down uses that mode even if another mode is richer.
 			mode_to_lower = control->sets[k_class_silence].modes[levels[k_class_silence]];
 			for (i = 1; i < k_classes; i++)
 				mode_to_lower = control->sets[i].modes[levels[i]];
@@ -400,7 +400,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 			break;
 		}
 	}
-done:
+done:               // Stop here when the adjustment is complete or a higher level adds no bits.
 	return result;
 }
 
@@ -485,9 +485,9 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	int first = encoder->superframes[superframe].input_position / encoder->frame_samples * encoder->frame_parts;
 	s_wmav_part *first_part = &encoder->part_analyses[first];
 	const s_wmav_bits *mode_bits = encoder->mode_bits;
-	// for each frame the mode at its level and at most_levels; from step 3 on the sums of the bits from each frame on
-	dword modes[k_most_superframe_frames], most_modes[k_most_superframe_frames];
-	int i, j, type, all_silent, base, expected, limit;
+	dword modes[k_most_superframe_frames], most_modes[k_most_superframe_frames];             // of each frame: at its level, and at most_levels
+	dword bits_from[k_most_superframe_frames], most_bits_from[k_most_superframe_frames];     // of this frame and all after it
+	int i, j, type, all_silent, part, base, expected, most_expected, limit;
 
 	// 1. The modes at both levels, and their bits
 	for (i = 0; i < encoder->superframe_frames; i++)
@@ -519,16 +519,16 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 				// as in the original the part whose loudness counts at 500 bytes a second is looked up from the start of the
 				// packet, not of the superframe, so it always belongs to the first superframe; it does no harm, because
 				// encoder_list_modes makes a new list of modes for these frames
-				first = encoder->frame_parts * i;
+				part = encoder->frame_parts * i;
 				if (encoder->bytes_per_second == 625)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_4x7)
 				}
-				else if (encoder->part_analyses[first].energy > (encoder->pitch_analysis.noise_level * 0.2) + encoder->pitch_analysis.speech_level * 0.8)
+				else if (encoder->part_analyses[part].energy > (encoder->pitch_analysis.noise_level * 0.2) + encoder->pitch_analysis.speech_level * 0.8)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_4x7)
 				}
-				else if (encoder->part_analyses[first].energy > (encoder->pitch_analysis.noise_level * 0.4) + encoder->pitch_analysis.speech_level * 0.6)
+				else if (encoder->part_analyses[part].energy > (encoder->pitch_analysis.noise_level * 0.4) + encoder->pitch_analysis.speech_level * 0.6)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_2x10)
 				}
@@ -545,7 +545,7 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	}
 	else if (encoder->samples_per_second == 8000 && encoder->bytes_per_second == 1000)
 	{
-		for (i = 0; i < encoder->superframe_frames; i++)
+		for (i = 0; i < encoder->superframe_frames; i++)   // Voiced and transition frames may try a second mode.
 		{
 			CHOOSE_ONE
 			if (encoder->frame_types[i] == k_class_voiced || encoder->frame_types[i] == k_class_transition)
@@ -591,32 +591,32 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	}
 	else
 		return k_wmav_unexpected;
-	// 3. The bits of each frame together with those after it, from here on in `modes` and `most_modes`
+	// 3. The bits of each frame together with those after it
 	for (i = encoder->superframe_frames - 1; i >= 0; i--)
 	{
-		modes[i] = encoder->frame_bits[i];
-		most_modes[i] = encoder->most_frame_bits[i];
+		bits_from[i] = encoder->frame_bits[i];
+		most_bits_from[i] = encoder->most_frame_bits[i];
 		if (i < encoder->superframe_frames - 1)
 		{
-			modes[i] += modes[i + 1];
-			most_modes[i] += most_modes[i + 1];
+			bits_from[i] += bits_from[i + 1];
+			most_bits_from[i] += most_bits_from[i + 1];
 		}
 	}
 	// 4. The limits: this superframe may also use the difference between the most that the superframes after it could take and what they
 	// should take
 	base = encoder->left_bits + encoder->buffer_bits;
 	expected = rate_control_expected_bits(encoder, control->levels, superframe + 1, encoder->ready_superframes, 0) + base;
-	limit = rate_control_expected_bits(encoder, control->most_levels, superframe + 1, encoder->ready_superframes, 0) + base;
-	limit = most_modes[0] - expected + limit;
+	most_expected = rate_control_expected_bits(encoder, control->most_levels, superframe + 1, encoder->ready_superframes, 0) + base;
+	limit = most_bits_from[0] - expected + most_expected;
 	encoder->frame_bit_limits[encoder->superframe_frames - 1] = limit;
 	for (i = encoder->superframe_frames - 2; i >= 0; i--)
-		encoder->frame_bit_limits[i] = limit - modes[i + 1];
+		encoder->frame_bit_limits[i] = limit - bits_from[i + 1];
 	return k_wmav_ok;
 }
 
-// Cuts the input into superframes and returns how many of them can be coded now, which are those that begin in this packet;
-// planned_superframes also counts those that begin in the lookahead. If a stream without any input is flushed, there is one
-// superframe of which no sample counts.
+// Cuts the input into superframes. Returns how many can be coded now, those that fit with four parts to
+// spare and begin in this packet's worth of samples. planned_superframes also counts those that begin in the
+// lookahead. If a stream without any input is flushed, there is one superframe of which no sample counts.
 // All superframes are speech here: last_type never becomes music, so the first branch of the loop never runs. The compiler
 // left it out, but counted with it: `count` and `samples` get a second value there. What is in it, a superframe that
 // follows music, is a guess.
@@ -631,7 +631,7 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	int count = 0;
 	int last_type = k_superframe_speech;
 	int i;
-
+	// Give the first frame a predecessor. With no input, mark one speech superframe ready.
 	if (encoder->state == k_encoder_new)
 	{
 		encoder->superframes[-1].type = (byte)encoder->first_type;
@@ -657,7 +657,7 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	encoder->superframes[0].type = k_superframe_speech;
 	encoder->superframes[0].music_offset = k_no_music_offset;
 	encoder->superframes[0].is_transition = 0;
-	while (input_position < encoder->input_end)
+	while (input_position < encoder->input_end)   // Stop when the input ends or too little lookahead remains.
 	{
 		if (last_type == k_superframe_music)
 		{
@@ -740,7 +740,8 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 		low = (int)(most_saved_bits * 0.5f + one_packet);
 		// Without the bits that go out with the packets of the lookahead
 		if (input_count > (dword)encoder->packet_samples)
-			bits -= (int)((dword)(encoder->superframes[encoder->planned_superframes].input_position - encoder->packet_samples) * control->bits_per_sample);
+			bits -= (int)(int64)((dword)(encoder->superframes[encoder->planned_superframes].input_position - encoder->packet_samples)
+				* control->bits_per_sample);
 		if (bits < low)
 			rate_control_adjust_levels(encoder, control->levels, superframe, encoder->planned_superframes, bits, low, high);
 		else if (bits > high)

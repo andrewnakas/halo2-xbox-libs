@@ -260,7 +260,7 @@ long c_stack::call_listen(const s_block8 *key_id, const void *data, dword data_s
 	return listen(key_id, data, data_size, bits_per_second, flags);
 }
 
-// Frees a set of probes by its results.
+// Frees even an unfinished probe set by its results pointer or returns WSAEINVAL if the pointer matches no set.
 // @retail 0x3cd077
 long c_stack::call_free_probe(const s_probe_results *results)
 {
@@ -269,7 +269,7 @@ long c_stack::call_free_probe(const s_probe_results *results)
 	return free_probe(results);
 }
 
-// Takes new settings and starts the search for an address over.
+// Applies network settings and restarts address selection, or just disables echo replies if the settings pointer is null.
 // @retail 0x3cd088
 long c_stack::call_configure(const s_settings *settings, dword start_flags)
 {
@@ -278,7 +278,7 @@ long c_stack::call_configure(const s_settings *settings, dword start_flags)
 	return configure(settings, start_flags);
 }
 
-// Gets what the search for an address has found so far.
+// Reports the current address search results and whether the router needs a port forwarding request.
 // @retail 0x3cd099
 long c_stack::call_get_state(s_network_state *state)
 {
@@ -314,7 +314,7 @@ long c_stack::call_get_channel_state(dword address)
 	return get_channel_state(address);
 }
 
-// Starts the probes for the service k_service_presence: 24 answers are wanted, and each packet of every second pair is 1 KB larger.
+// Starts the probes for k_service_presence. It asks for 24 pairs of answers. Both packets of every other probe pair gain 1 KB.
 // Returns WSAEACCES if the online library does not have the address of the service.
 // @retail 0x3cd2a6
 long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
@@ -327,7 +327,9 @@ long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
 	dword addresses[1];
 	addresses[0] = address;
 	if (address != 0)
-		error = start_probe(0, 0, 0, 0, 1, (const s_ip_address *)addresses, &service, k_online_probe_answers, 0, k_probe_large_packets, event, out);
+		error = start_probe(0, 0, 0, 0,                                     // no consoles, so no ids and keys either
+			1, (const s_ip_address *)addresses, &service,                   // one server
+			k_online_probe_answers, 0, k_probe_large_packets, event, out);  // 0: the usual rate
 	return error;
 }
 

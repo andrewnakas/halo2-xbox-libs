@@ -2,7 +2,7 @@
 // objects that way (src/initializers, src/other).
 #pragma once
 
-inline void *__cdecl operator new(unsigned int, void *address) { return address; }
+inline void *__cdecl operator new(size_t, void *address) { return address; }
 // The compiler calls this in place of the usual one if the constructor throws an exception; it does nothing.
 // @symbol ??3@YAXPAX0@Z 0x175f40
 void __cdecl operator delete(void *, void *);

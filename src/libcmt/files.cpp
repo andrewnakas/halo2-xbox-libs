@@ -8,17 +8,18 @@
 
 extern "C"
 {
-	extern int g_default_file_mode;     // _O_BINARY: files are binary unless they are opened as text; 0, as here: the other way round
-	extern int g_withheld_permissions;  // _S_.., what a new file may not get; 0 here
+	extern int g_default_file_mode;     // _O_BINARY makes files binary by default. Otherwise they default to text.
+	extern int g_withheld_permissions;  // _S_.., what a new file may not get
 
-	long __stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security,
+	// the base library has these handles as pointers, the C library as numbers of the same length
+	intptr_t __stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security,
 		unsigned long disposition, unsigned long flags, void *model);
-	int __stdcall CloseHandle(long);
-	int __stdcall ReadFile(long file, void *buffer, unsigned long size, unsigned long *read, void *overlapped);
-	int __stdcall WriteFile(long file, const void *buffer, unsigned long size, unsigned long *written, void *overlapped);
-	unsigned long __stdcall SetFilePointer(long file, long distance, long *distance_high, unsigned long method);
-	int __stdcall SetEndOfFile(long file);
-	int __stdcall FlushFileBuffers(long file);
+	int __stdcall CloseHandle(intptr_t);
+	int __stdcall ReadFile(intptr_t file, void *buffer, unsigned long size, unsigned long *read, void *overlapped);
+	int __stdcall WriteFile(intptr_t file, const void *buffer, unsigned long size, unsigned long *written, void *overlapped);
+	unsigned long __stdcall SetFilePointer(intptr_t file, long distance, long *distance_high, unsigned long method);
+	int __stdcall SetEndOfFile(intptr_t file);
+	int __stdcall FlushFileBuffers(intptr_t file);
 }
 
 enum                              // for CreateFileA; the rest is in win32_values.h
@@ -98,7 +99,7 @@ __forceinline bool cut_text_end(int file)
 static int __cdecl open_file(int *locked, int *result, const char *name, int flags, int sharing, int mode)
 {
 	unsigned long access, share, creation, attributes;
-	long handle;
+	intptr_t handle;
 	int file;
 	unsigned char handle_flags = 0;
 	if (!(flags & _O_BINARY))
@@ -439,6 +440,7 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 	{
 		from = (const char *)buffer;
 		os_error = 0;
+		// Stop at the first short or failed write, even if more text is waiting.
 		while ((unsigned int)(from - (const char *)buffer) < count)
 		{
 			to = text;
@@ -551,7 +553,7 @@ extern "C" long __cdecl _lseek_lk(int file, long offset, int origin)
 {
 	long position;
 	unsigned long error;
-	long handle = _get_osfhandle(file);
+	intptr_t handle = _get_osfhandle(file);
 	if (handle == -1)
 	{
 		*_errno() = EBADF;
@@ -585,7 +587,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 {
 	union { __int64 all; struct { unsigned long low; long high; } part; } position;
 	unsigned long error;
-	long handle;
+	intptr_t handle;
 	position.all = offset;
 	if ((handle = _get_osfhandle(file)) == -1)
 	{

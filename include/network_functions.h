@@ -2,8 +2,8 @@
 // calls them, and the online library (src/xonline). What they do is said where they are defined, in the file named here. As in Win32 they
 // are C functions.
 //
-// The number of declarations in this header decides, with those of xonline_lib.h, whether 3c8ab3 in xonline/storage_lookup.cpp gives the bytes
-// of the original: see docs/STEERED.md, G, before you add or take away some.
+// The number of declarations in this header decides, with those of network_records.h and xonline_lib.h, whether 3c8ab3 in
+// xonline/storage_lookup.cpp gives the bytes of the original: see docs/STEERED.md, G, before you add or take away some.
 #pragma once
 #include "xl.h"
 
@@ -12,7 +12,7 @@ struct s_overlapped;
 struct s_socket_address;
 struct s_fd_set;
 struct s_version;
-struct s_wait { long seconds; long microseconds; };     // how long `select` waits; the public name is timeval
+struct s_wait { long seconds; long microseconds; };     // how long select waits (timeval). Two zeros only poll
 struct s_block8;
 struct s_ip_address;
 struct s_console_address;

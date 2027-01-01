@@ -81,10 +81,10 @@ ASSEMBLY float __stdcall d3d_logarithm(float value)
 	}
 }
 
-extern float g_root_guess_a, g_root_guess_b;     // the two factors of the first step in the next function: 0.47 and 1.47
+extern float g_root_guess_a, g_root_guess_b;     // factors for the first refinement of the reciprocal square root
 
-// Returns about 1 / sqrt(value): a guess from the bits of the number, then two steps that make it better. The first one, guess * (1.47 - 0.47 * value
-// * guess * guess), is assembly because the compiler puts the same in C into another order.
+// Approximates the reciprocal square root with two refinements of an initial estimate. The first uses assembly to keep the compiler
+// from reordering the calculation.
 // @asm 0x3fcf80
 // @retail 0x3fcf80
 float __stdcall d3d_inverse_square_root(float value)
@@ -162,8 +162,9 @@ ASSEMBLY void __stdcall d3d_transform_vector(float *result, const float *vector,
 // @retail 0x3fd080
 ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, const float *b)
 {
-	// A row of the result: each of the four elements in the same row of `a` times its row of `b`, and the four products added up. The rows are made in
-	// xmm2, xmm3, xmm4 and xmm5, and stored at the end; the code for one begins before the one in front of it is done
+	// result[row][column] = the sum of a[row][k] * b[k][column] for k from 0 to 3. A row is made at once: each of the four elements in the same row of
+	// `a` times its row of `b`, and the four products added up. The rows are made in xmm2, xmm3, xmm4 and xmm5, and stored at the end; the code for one
+	// begins before the one in front of it is done
 	__asm
 	{
 		mov eax, [esp + 8]
@@ -237,18 +238,41 @@ ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, con
 	}
 }
 
+// For d3d_invert_matrix: what some of its variables hold at another time. The column w lies in those of the column y, which come back later,
+// and at the end the rows 0 and 1 of the inverse lie in those of z and y. With variables of their own the places on the stack are others: see
+// docs/STEERED.md.
+#define w0 y0
+#define w1 y1
+#define w2 y2
+#define w3 y3
+#define a00 z0
+#define a01 z1
+#define a02 z2
+#define a03 z3
+#define a10 y0
+#define a11 y1
+#define a12 y2
+#define a13 y3
+
+// The two ways in which it stores an element of the inverse: divided by the determinant (`determinant` is one through it by then), or only with
+// its sign.
+#define PUT_DIVIDED(place, element) \
+	result[place] = determinant * element;
+#define PUT_WITH_SIGN(place, element) \
+	*(dword *)&element ^= sign; \
+	result[place] = element;
+
 // Inverts a matrix. With `exact` the result is divided by the determinant, as exactly as d3d_inverse_square_root calculates. Without it only the sign
-// of the determinant counts, and the result is right up to a positive factor, which is enough for normals that the chip normalizes. Returns 0, or -1
-// if there is no inverse; `result` is not written then.
+// of the determinant counts, and the result is right up to a positive factor, which is enough for normals that the chip normalizes.
+// Returns 0 unless the computed determinant is zero. Then it returns 0xffffffff and leaves `result` alone.
 // @retail 0x3fd180
 dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exact)
 {
-	// Each element of the inverse is a determinant of 3 x 3 elements of the matrix, with its sign, divided by the determinant of the matrix. Those of
-	// 3 x 3 are put together from those of 2 x 2: d01 to d23, the two numbers being the rows. The variables are used again for other things on the way,
-	// only for the compiler (docs/STEERED.md): y0 to y3 also hold the column w, and at the end z0 to z3 are the first row of the
-	// inverse and y0 to y3 the second.
+	// Element a01 of the inverse, in row 0 and column 1, is a determinant of 3 x 3 elements of the matrix, with its sign, divided by the
+	// determinant of the matrix; so are the others. Those of 3 x 3 are put together from those of 2 x 2: d01 to d23, the two numbers being the
+	// rows. x0 to w3 are the elements of the matrix: the column and the number of the row.
 
-	// the determinants of 2 x 2 elements in the columns x and y; from them the rows 2 and 3 of the inverse, a20 to a33
+	// the determinants of 2 x 2 elements in the columns x and y; with them and the columns z and w the rows 2 and 3 of the inverse
 	float x0 = matrix[0], y0 = matrix[1];
 	float x1 = matrix[4], y1 = matrix[5];
 	float x2 = matrix[8], y2 = matrix[9];
@@ -260,28 +284,28 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exac
 	float d13 = y3 * x1 - x3 * y1;
 	float d23 = y3 * x2 - x3 * y2;
 	float z0 = matrix[2];
-	y0 = matrix[3];
+	w0 = matrix[3];
 	float z1 = matrix[6];
-	y1 = matrix[7];
+	w1 = matrix[7];
 	float z2 = matrix[10];
-	y2 = matrix[11];
+	w2 = matrix[11];
 	float z3 = matrix[14];
-	y3 = matrix[15];
+	w3 = matrix[15];
 	float a33 = z0 * d12 - z1 * d02 + z2 * d01;
 	float a32 = z1 * d03 - z3 * d01 - z0 * d13;
 	float a31 = z0 * d23 - z2 * d03 + z3 * d02;
 	float a30 = z2 * d13 - z3 * d12 - z1 * d23;
-	float a23 = d02 * y1 - d01 * y2 - y0 * d12;
-	float a22 = y0 * d13 - d03 * y1 + d01 * y3;
-	float a21 = d03 * y2 - d02 * y3 - y0 * d23;
-	float a20 = d23 * y1 - d13 * y2 + d12 * y3;
-	// the same with the columns z and w for the rows 0 and 1
-	d01 = z0 * y1 - z1 * y0;
-	d02 = z0 * y2 - z2 * y0;
-	d03 = z0 * y3 - z3 * y0;
-	d12 = z1 * y2 - z2 * y1;
-	d13 = z1 * y3 - z3 * y1;
-	d23 = z2 * y3 - z3 * y2;
+	float a23 = d02 * w1 - d01 * w2 - w0 * d12;
+	float a22 = w0 * d13 - d03 * w1 + d01 * w3;
+	float a21 = d03 * w2 - d02 * w3 - w0 * d23;
+	float a20 = d23 * w1 - d13 * w2 + d12 * w3;
+	// the determinants of 2 x 2 elements in the columns z and w; with them and the columns x and y the rows 0 and 1
+	d01 = z0 * w1 - z1 * w0;
+	d02 = z0 * w2 - z2 * w0;
+	d03 = z0 * w3 - z3 * w0;
+	d12 = z1 * w2 - z2 * w1;
+	d13 = z1 * w3 - z3 * w1;
+	d23 = z2 * w3 - z3 * w2;
 	x0 = matrix[0];
 	x1 = matrix[4];
 	x2 = matrix[8];
@@ -290,74 +314,58 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exac
 	y1 = matrix[5];
 	y2 = matrix[9];
 	y3 = matrix[13];
-	z3 = d02 * y1 - d01 * y2 - d12 * y0;
-	z2 = d13 * y0 - d03 * y1 + d01 * y3;
-	z1 = d03 * y2 - d02 * y3 - d23 * y0;
-	z0 = d23 * y1 - d13 * y2 + d12 * y3;
-	y3 = d12 * x0 - d02 * x1 + d01 * x2;
-	y2 = x1 * d03 - d01 * x3 - d13 * x0;
-	y1 = d23 * x0 - d03 * x2 + d02 * x3;
-	y0 = d13 * x2 - d12 * x3 - d23 * x1;
+	a03 = d02 * y1 - d01 * y2 - d12 * y0;
+	a02 = d13 * y0 - d03 * y1 + d01 * y3;
+	a01 = d03 * y2 - d02 * y3 - d23 * y0;
+	a00 = d23 * y1 - d13 * y2 + d12 * y3;
+	a13 = d12 * x0 - d02 * x1 + d01 * x2;
+	a12 = x1 * d03 - d01 * x3 - d13 * x0;
+	a11 = d23 * x0 - d03 * x2 + d02 * x3;
+	a10 = d13 * x2 - d12 * x3 - d23 * x1;
 	// the determinant of the whole matrix; then the division by it, or without `exact` only its sign
-	float determinant = z3 * x3 + z2 * x2 + z1 * x1 + z0 * x0;
+	float determinant = a03 * x3 + a02 * x2 + a01 * x1 + a00 * x0;
 	if (determinant == 0.0f)
 		return 0xffffffff;
 	if (exact != 0)
 	{
 		float scale = d3d_inverse_square_root(determinant * determinant);      // one through its absolute value; the sign comes back below
 		determinant = as_float(as_dword(determinant) & 0x80000000 | as_dword(scale));
-		result[0] = determinant * z0;
-		result[4] = determinant * y0;
-		result[1] = determinant * z1;
-		result[8] = determinant * a20;
-		result[2] = determinant * z2;
-		result[12] = determinant * a30;
-		result[3] = determinant * z3;
-		result[5] = determinant * y1;
-		result[9] = determinant * a21;
-		result[6] = determinant * y2;
-		result[13] = determinant * a31;
-		result[7] = determinant * y3;
-		result[10] = determinant * a22;
-		result[14] = determinant * a32;
-		result[11] = determinant * a23;
-		result[15] = determinant * a33;
+		PUT_DIVIDED(0, a00)
+		PUT_DIVIDED(4, a10)
+		PUT_DIVIDED(1, a01)
+		PUT_DIVIDED(8, a20)
+		PUT_DIVIDED(2, a02)
+		PUT_DIVIDED(12, a30)
+		PUT_DIVIDED(3, a03)
+		PUT_DIVIDED(5, a11)
+		PUT_DIVIDED(9, a21)
+		PUT_DIVIDED(6, a12)
+		PUT_DIVIDED(13, a31)
+		PUT_DIVIDED(7, a13)
+		PUT_DIVIDED(10, a22)
+		PUT_DIVIDED(14, a32)
+		PUT_DIVIDED(11, a23)
+		PUT_DIVIDED(15, a33)
 	}
 	else
 	{
 		dword sign = *(dword *)&determinant & 0x80000000;
-		*(dword *)&z0 ^= sign;
-		result[0] = z0;
-		*(dword *)&y0 ^= sign;
-		result[4] = y0;
-		*(dword *)&z1 ^= sign;
-		result[1] = z1;
-		*(dword *)&a20 ^= sign;
-		result[8] = a20;
-		*(dword *)&z2 ^= sign;
-		result[2] = z2;
-		*(dword *)&a30 ^= sign;
-		result[12] = a30;
-		*(dword *)&z3 ^= sign;
-		result[3] = z3;
-		*(dword *)&y1 ^= sign;
-		result[5] = y1;
-		*(dword *)&a21 ^= sign;
-		result[9] = a21;
-		*(dword *)&y2 ^= sign;
-		result[6] = y2;
-		*(dword *)&a31 ^= sign;
-		result[13] = a31;
-		*(dword *)&y3 ^= sign;
-		result[7] = y3;
-		*(dword *)&a22 ^= sign;
-		result[10] = a22;
-		*(dword *)&a32 ^= sign;
-		result[14] = a32;
-		*(dword *)&a23 ^= sign;
-		result[11] = a23;
-		*(dword *)&a33 ^= sign;
-		result[15] = a33;
+		PUT_WITH_SIGN(0, a00)
+		PUT_WITH_SIGN(4, a10)
+		PUT_WITH_SIGN(1, a01)
+		PUT_WITH_SIGN(8, a20)
+		PUT_WITH_SIGN(2, a02)
+		PUT_WITH_SIGN(12, a30)
+		PUT_WITH_SIGN(3, a03)
+		PUT_WITH_SIGN(5, a11)
+		PUT_WITH_SIGN(9, a21)
+		PUT_WITH_SIGN(6, a12)
+		PUT_WITH_SIGN(13, a31)
+		PUT_WITH_SIGN(7, a13)
+		PUT_WITH_SIGN(10, a22)
+		PUT_WITH_SIGN(14, a32)
+		PUT_WITH_SIGN(11, a23)
+		PUT_WITH_SIGN(15, a33)
 	}
 	return 0;
 }
@@ -368,8 +376,10 @@ extern const float g_specular_offsets[k_specular_entries], g_specular_slopes[k_s
 #define k_entries_per_e 4.328084946f            // 3 / ln 2
 #define k_logarithm_of_64 4.158883095f          // to the base e
 
-// Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
-// below 1 by a formula. The tables end at a power of about 1,290, which is not checked.
+// Finds the chip's offset and slope for a specular highlight,
+// using a formula below power one and interpolation otherwise.
+// The chip approximates x raised to that power by (x + offset)
+// / (slope * x + offset + 1 - slope), clamped at zero.
 // @retail 0x3fd6b0
 void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {

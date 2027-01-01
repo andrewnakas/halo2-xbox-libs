@@ -553,22 +553,22 @@ long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_tick
 	{
 		open_section(arena);
 		s_kerberos_ticket *decoded = 0;
+		s_kerberos_ticket_list *tickets;
 		if (kerberos_decode(arena, previous->ticket, previous->ticket_size, k_type_ticket, (void **)&decoded) != 0)
 			goto failed;
-		s_kerberos_ticket_list *tickets = (s_kerberos_ticket_list *)take(arena, sizeof(s_kerberos_ticket_list));
+		tickets = (s_kerberos_ticket_list *)take(arena, sizeof(s_kerberos_ticket_list));
 		if (tickets == 0)
 			goto failed;
 		tickets->value = *decoded;
 		tickets->next = 0;
 		if (kerberos_encode(arena, &tickets, k_type_ticket_list, &entry->value.data.length, &entry->value.data.data) != 0)
-		{
-failed:
-			result = k_not_built;
-			drop_section(arena);
-			goto done;
-		}
+			goto failed;
 		FINISH_ITEM(arena, entry, k_item_previous_ticket, list);
 	}
+	goto done;
+failed:
+	result = k_not_built;
+	drop_section(arena);
 done:
 	return result;
 }
@@ -604,15 +604,14 @@ long __stdcall kerberos_add_time(s_ticket_memory *arena, const s_typed_bytes *ke
 		if (kerberos_encrypt(arena, &sealed, bytes, data, key->type, k_use_time, key) != 0)
 			goto failed;
 		if (kerberos_encode(arena, &sealed, k_type_encrypted, &entry->value.data.length, &entry->value.data.data) != 0)
-		{
-failed:
-			result = k_not_built;
-drop:
-			drop_section(arena);
-			goto done;
-		}
+			goto failed;
 		FINISH_ITEM(arena, entry, k_item_time, list);
 	}
+	goto done;
+failed:
+	result = k_not_built;
+drop:
+	drop_section(arena);
 done:
 	return result;
 }

@@ -77,7 +77,7 @@ def filters(o, c):
         theirs, both = o.read(to, 4 * (order + count)) + o.read(their_history, 4 * order), bytes(ours) + bytes(mine)
         if has_sse or order not in (10, 16):
             same_floats(0x342966, 'synthesis_filter', theirs, both, what)
-        else:       # one sample at a time
+        else:       # The original takes one sample at a time here. C still groups four when possible.
             size = max(abs(x) for x in unpack(theirs))
             near(0x342966, 'synthesis_filter', unpack(theirs), unpack(both), size, 2e-5, what, 'of the largest sample without SSE, equal with it')
 

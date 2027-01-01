@@ -57,7 +57,7 @@ dword __stdcall d3d_linear_format(dword format)
 }
 
 #define k_tile_pitch_count 26
-// The pitches that a tile can have, in bytes, the smallest first: 4, 5, 6 or 7 times a power of 2; below 0x400 there are only two.
+// The pitches that a tile can have, in bytes, the smallest first.
 extern const dword g_tile_pitches[k_tile_pitch_count];
 
 // Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain
@@ -164,7 +164,7 @@ dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 	return mode;
 }
 
-// Finds the largest value that a depth buffer of this format can hold, as a float; for 24 bits with a float the library takes 1e30.
+// Writes the depth scale for the buffer format to *scale. For 24-bit floating-point depth it uses 1e30.
 // @retail 0x3fd970
 void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 {
@@ -191,7 +191,7 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 	}
 }
 
-// Returns the larger of two numbers with a sign.
+
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 
 // Sets `pitch` to the bytes of a line of `width` pixels, at `bits` for each; for a compressed format to those of a line of blocks. A block of 4 x 4
@@ -377,6 +377,7 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 		dword w = log_width;
 		dword h = log_height;
 		dword d = log_depth;
+		// a level has width * height * depth pixels, of a compressed one at least 4 in a row and in a column
 		for (dword i = levels; i != 0; i--)
 		{
 			bytes += (1 << (MAX(w, least_log) + MAX(h, least_log) + d)) * bits >> 3;

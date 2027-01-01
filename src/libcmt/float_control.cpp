@@ -116,7 +116,7 @@ extern "C" unsigned int __cdecl _control87(unsigned int value, unsigned int mask
 	return result;
 }
 
-// Does the same as _control87, but it never changes whether the exception for denormal numbers is masked.
+// Sets selected floating-point controls and returns the new control word. Leaves the denormal exception mask unchanged.
 // @retail 0x321308
 extern "C" unsigned int __cdecl _controlfp(unsigned int value, unsigned int mask)
 {
@@ -125,7 +125,7 @@ extern "C" unsigned int __cdecl _controlfp(unsigned int value, unsigned int mask
 
 // ---- in the bits of the unit
 
-// Returns the status word.
+// Returns the x87 status word as a signed integer.
 // @retail 0x324bd2
 extern "C" int __cdecl _statfp()
 {

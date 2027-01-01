@@ -74,7 +74,7 @@ void *c_bucket::address_by_shift(byte *address, long index)
 	return address + (index << allocation_shift);
 }
 
-// Returns the address of allocation number `index`, for allocations without gaps of any other length.
+// Returns the slot address for gapless allocations whose size is not a power of two.
 // @retail 0x32f850
 void *c_bucket::address_by_multiplication(byte *address, long index)
 {
@@ -90,7 +90,7 @@ void *c_bucket::chunk_address_by_shift(byte *address, long index)
 	return address + (chunk << chunk_shift) + number * allocation_size;
 }
 
-// Returns the address of allocation number `index`, for chunks of any other length.
+// Returns the slot address across gaps when the chunk size is not a power of two.
 // @retail 0x32f890
 void *c_bucket::chunk_address_by_multiplication(byte *address, long index)
 {
@@ -109,8 +109,7 @@ long c_bucket::index_by_shift(long offset, bool *exact)
 	return index;
 }
 
-// Returns the number of the allocation at an offset in the page, and in `exact` whether the offset is its start; for
-// allocations without gaps of any other length.
+// Returns the slot index and flags its first byte for gapless allocations whose size is not a power of two.
 // @retail 0x32f8e0
 long c_bucket::index_by_division(long offset, bool *exact)
 {
@@ -135,8 +134,7 @@ long c_bucket::chunk_index_by_shift(long offset, bool *exact)
 	return index;
 }
 
-// Returns the number of the allocation at an offset in the page, and in `exact` whether the offset is its start; for chunks of
-// any other length. A gap after a chunk counts as in chunk_index_by_shift.
+// Finds the index for chunks whose size is not a power of two. The first gap byte counts as the next slot's start.
 // @retail 0x32f950
 long c_bucket::chunk_index_by_division(long offset, bool *exact)
 {

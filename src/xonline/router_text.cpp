@@ -116,6 +116,7 @@ void __stdcall online_router_read_headers(char *text, s_headers *headers)
 	char *line;
 	for (;;)
 	{
+		// a line, without its end
 		line = start;
 		for (; *at != '\n'; at++)
 			if (*at == 0)
@@ -129,11 +130,13 @@ void __stdcall online_router_read_headers(char *text, s_headers *headers)
 		}
 		else
 			*at = 0;
+		// one that goes on with the line before: blanks take the place of the end between them, so that both are one text again
 		if ((*line == ' ' || *line == '\t') && line >= text + 2 && line[-2] == 0 && line[-1] == '\n')
 		{
 			line[-2] = ' ';
 			line[-1] = ' ';
 		}
+		// the name in front of the colon, the value behind it
 		char *colon = strchr(line, ':');
 		if (colon != 0)
 		{
@@ -221,7 +224,7 @@ void c_client::router_split_attributes(char *text, char **names, char **values, 
 	char *end = text + strlen(text);
 	if (text == end)
 		return;
-	for (; at <= end; at++)
+	for (; at <= end; at++)   // Split the text in place through its final zero or until the last slot fills.
 	{
 		switch (*at)
 		{
@@ -265,7 +268,7 @@ void c_client::router_split_attributes(char *text, char **names, char **values, 
 			}
 			else if (at == start)
 				empty = 1;
-			else
+			else    // A name without an equals sign gets the empty string at the separator as its value.
 			{
 				names[*count] = start;
 				values[*count] = at;
@@ -414,7 +417,7 @@ HRESULT c_client::router_split_url(char *url, const dword *address, word port, s
 		}
 	}
 	result = 0;
-done:
+done:               // Even a failed address conversion must put back the character after the host.
 	if (host_ended)
 		*at = saved;
 	return result;
@@ -544,8 +547,8 @@ void c_client::router_write_request(s_router_task *task, word port)
 		"    </u:AddPortMapping>\r\n"
 		"  </s:Body>\r\n"
 		"</s:Envelope>\r\n\r\n",
-		service, port, port, status.address[0], status.address[1], status.address[2], status.address[3],
-		status.address[0], status.address[1], status.address[2], status.address[3], port, port);
+		service, port, port, status.address_bytes[0], status.address_bytes[1], status.address_bytes[2], status.address_bytes[3],
+		status.address_bytes[0], status.address_bytes[1], status.address_bytes[2], status.address_bytes[3], port, port);
 }
 
 // Stops the timer and closes the socket and the web request (cleanup function of the task). The memory belongs to the logon.
@@ -631,7 +634,7 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 	long single = 0;              // the tag ends its element itself: <name/>
 	char *at;
 	s_element elements[k_most_depth];   // those that are open now
-	for (at = text; *at != 0; at++)
+	for (at = text; *at != 0; at++)   // Scan tags until a reply or service is accepted, a tag fails or the text ends.
 	{
 		switch (*at)
 		{
@@ -715,13 +718,13 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 				}
 			}
 			depth--;
-next:
+next:               // An opening tag with a separate closing tag leaves its element on the stack.
 			start = 0;
 			break;
 		}
 	}
 	return;
-bad:
+bad:                // Unmatched brackets, mismatched names and excessive nesting all reject the answer.
 	answer->result = k_router_error_bad_answer;
 }
 
@@ -736,10 +739,10 @@ void c_client::router_choose_port(s_router_task *task)
 	dword hash[5];
 	XNetGetTitleXnAddr(&address);
 	XcSHAInit_2d6f90(&sha);
-	XcSHAUpdate_2d6f8a(&sha, address.mac, sizeof(address.mac));
+	XcSHAUpdate_2d6f8a(&sha, address.mac.bytes, sizeof(address.mac.bytes));
 	XcSHAFinal_2d6f84(&sha, hash);
 	dword port = k_port_online;
-	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one router ask for different ports
+	dword step = (hash[0] & 0x7fff) + 1;      // consoles behind one router can have different steps
 	long left = task->tries;
 	for (;;)
 	{
@@ -810,8 +813,8 @@ HRESULT c_client::router_read_description(s_router_task *task)
 	return k_router_error_bad_answer;
 }
 
-// Reads the result from the reply to the request for a port, which had this HTTP status. Returns 0 if the status is k_http_ok and the element of
-// the reply is there, k_router_error_port_taken if another status comes with the error that means this, else k_router_error_bad_answer.
+// Reads the reply to the port request. Returns 0 for k_http_ok with the reply element. Another status gives k_router_error_port_taken
+// only with both the conflict code and a description. Otherwise returns k_router_error_bad_answer.
 // @retail 0x3c5e55
 HRESULT c_client::router_read_reply(s_router_task *task, dword status)
 {

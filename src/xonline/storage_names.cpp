@@ -55,6 +55,7 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	length = ((s_storage_name *)name)->length + sizeof(s_storage_name);
 	if (length > *size)
 		goto bad;
+	// the wish is behind the text, and says how many bytes come after it
 	dword extra;
 	switch (((s_storage_name *)name)->action)
 	{
@@ -79,17 +80,17 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	if (length > *size)
 		goto bad;
 	if (length != *size)
-	{
+		goto bad;
+	result = 0;
+	goto done;
 bad:
-		result = k_storage_bad_name;
-	}
-	else
-		result = 0;
+	result = k_storage_bad_name;
+done:
 	*size = length;
 	return result;
 }
 
-// Checks the record in an s_file_name with online_storage_check_name, which can change the size that is there, too.
+// Validates the embedded storage name and updates its byte count to the length parsed so far on a size mismatch.
 // @retail 0x3c72f2
 HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 {
@@ -141,10 +142,10 @@ HRESULT c_client::storage_check_facility(dword facility)
 // Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; after it is the
 // head for this action. For k_action_write `disk_size` is what the file takes on the disk, `data_size` what will be sent, both in bytes, `time`
 // the time that the caller gave and `hash` the signature, or 0. For k_action_read the sizes are 0, and `time` is that of the copy that is
-// here already, or 0. *size is the room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns
-// k_online_no_user or k_online_no_such_user without a user, and *size stays as it is; this is only looked at if the first part has room.
+// here already, or 0. *size is the room in bytes and becomes the size needed. Too little room gives k_e_insufficient_buffer. If the first
+// part fits, a missing list gives k_online_no_user and an index out of range gives k_online_no_such_user. Both leave *size alone.
 // @retail 0x3c7394
-HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
+HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte reserved_9, dword packing, dword disk_size,
 	dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
 {
 	HRESULT result = 0;
@@ -215,17 +216,17 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			{
 				head->title_id = storage_title_id;
 				head->title_version = title_version;
-				head->field_9 = field_9;
+				head->reserved_9 = reserved_9;
 				head->packing = packing;
 				head->disk_size = disk_size;
 				head->size = data_size;
 				head->user_country = (byte)users[user].country;
-				head->field_8a = 0;
+				head->reserved_8a = 0;
 				if (hash != 0)
 					memcpy(head->hash, hash, sizeof(head->hash));
 				else
 					memset(head->hash, 0, sizeof(head->hash));
-				memset(head->field_22, 0, sizeof(head->field_22));
+				memset(head->reserved_22, 0, sizeof(head->reserved_22));
 			}
 		}
 		break;
@@ -434,7 +435,7 @@ done:
 	return result;
 }
 
-// Ends the two tasks, if they are still there (callback when the request for a block is closed).
+// Closes any remaining server and team lookups when a block transfer ends.
 // @retail 0x3c791a
 void c_client::storage_block_close(s_file_task *task)
 {
@@ -469,18 +470,21 @@ HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword 
 		else if (*size > space)
 		{
 			result = k_e_insufficient_buffer;
-failed:
-			if (*task != 0)
-			{
-				task_close(*task);
-				*task = 0;
-			}
+			goto failed;
 		}
 		else
 			result = 0;
 	}
 	else
 		*size = 0;
+	goto done;
+failed:
+	if (*task != 0)
+	{
+		task_close(*task);
+		*task = 0;
+	}
+done:
 	return result;
 }
 
@@ -499,19 +503,19 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 	switch (facility)
 	{
 	case k_facility_team:
-		format = L"//tteam.%08x/u:%016I64x/%08x/%016I64x/";
+		format = (const wchar *)L"//tteam.%08x/u:%016I64x/%08x/%016I64x/";
 		length = wcslen(format) + 24;         // %08x becomes 4 characters longer, %016I64x 8
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, team_id, storage_title_id, user_id);
 		break;
 	case k_facility_title:
-		format = L"//title.%08x/t:%08x/";
+		format = (const wchar *)L"//title.%08x/t:%08x/";
 		length = wcslen(format) + 8;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, storage_title_id);
 		break;
 	case k_facility_user:
-		format = L"//tuser.%08x/u:%016I64x/%08x/";
+		format = (const wchar *)L"//tuser.%08x/u:%016I64x/%08x/";
 		length = wcslen(format) + 16;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, user_id, storage_title_id);
@@ -617,12 +621,13 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	request->size = size;
 	result = web_request_start(url, 0, 0, name_body, name_size, request);
 	if (FAILED(result))
-	{
-failed:
-		if (file_request->name_task != 0)
-			task_close(file_request->name_task);
-		if (file_request->teams_task != 0)
-			task_close(file_request->teams_task);
-	}
+		goto failed;
+	goto done;
+failed:             // If any start fails, close the lookup and team tasks that got this far.
+	if (file_request->name_task != 0)
+		task_close(file_request->name_task);
+	if (file_request->teams_task != 0)
+		task_close(file_request->teams_task);
+done:               // A successful start leaves both tasks with the request.
 	return result;
 }

@@ -1,5 +1,5 @@
 // Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request. When it is the turn of one, the
-// kernel calls memory_unit_start_request, which hands it to memory_unit_control or memory_unit_read_write.
+// kernel calls memory_unit_start_request. It dispatches reads, writes and device controls. Internal controls have no case here.
 // A memory unit can write only whole erase blocks. So a write is cut up: the whole blocks in it are written first, then the part
 // of a block at each end. For such a part the rest of its block is read into the shared block, g_unit_globals.block, and then the
 // block is written as a whole. memory_unit_begin_partial_write starts one of these two:
@@ -192,8 +192,8 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 }
 
 // Tells the memory unit to check a range of its blocks by itself; no data is moved. The disk request has a pointer to the range,
-// an s_verify. As in the original the time for the answer is reckoned in whole 64 KB: for a smaller range it is 0, so that the
-// timer has run out before the memory unit can answer. From 41 MB on the time begins at 0 again, because only 16 bits of it are kept.
+// an s_verify. As in the original each whole 64 KiB allows one second for the answer. Below 64 KiB the timer is due at once.
+// Only 16 bits of the count of 10 ms units are kept. At 41 MiB the timeout wraps to 640 ms.
 // @retail 0x40b969
 void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
@@ -215,7 +215,7 @@ void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// Completes a read. If a sector begins with k_corrupt_mark, its data was lost in an earlier write: the mark is overwritten with
+// Completes a read. A sector beginning with k_corrupt_mark counts as lost, even if the data happens to match. The mark becomes
 // the word "FAIL", over and over, and the read ends with STATUS_DATA_ERROR unless it has failed anyway. If the caller's memory is
 // write protected, the protection is lifted for that moment.
 // @retail 0x40b9ea
@@ -284,11 +284,13 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 	else
 		step = k_ends_done;
 	unit->flags = unit->flags & ~k_unit_step | step;
+	// Each partial block takes two commands. Read the untouched bytes before writing the whole block.
 	switch (step)
 	{
 	case k_ends_done:
 		finish_partial_write(unit, irp, stack, status);
 		return;
+	// The last block needs the bytes after the caller's data.
 	case k_ends_read_last:
 		{
 			s_transfer *transfer = &unit->transfer;
@@ -311,6 +313,7 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 			offset = stack->offset - unit->last_part + stack->length;
 		}
 		break;
+	// The first block uses the saved bytes as a prefix instead.
 	case k_ends_write_first:
 		{
 			s_transfer *transfer = &unit->transfer;
@@ -514,11 +517,11 @@ void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 	}
 }
 
-// Starts a read or a write. The request must consist of whole sectors and must not reach beyond the end of the memory unit,
-// otherwise it ends with STATUS_INVALID_PARAMETER. As long as the capacity is not known, that happens to each request with data. A
-// request for 0 bytes at a good place ends with a success. Of a write the whole erase blocks are started here, and the parts at
-// its ends are noted for later; if it has only such parts, it joins those that wait for the shared block at once. See the head of
-// this file.
+// Starts a read or write of whole sectors on a memory unit. A partial sector or a
+// request beyond the end gives STATUS_INVALID_PARAMETER. Until the capacity is
+// known, that rules out all nonempty requests. A valid zero-byte request succeeds.
+// Writes start with whole erase blocks. Partial blocks at either end wait for the
+// shared buffer. A write with only partial blocks joins that queue immediately.
 // @retail 0x40bfe8
 void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 {
@@ -552,10 +555,11 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	{
 		// The parts at the two ends are noted. From here on offset, buffer and length are those of the whole erase blocks between them.
 		unit->flags &= ~k_unit_parts;
-		dword part = offset % unit->erase_block_bytes;
-		if (part != 0)
+		dword into_block = offset % unit->erase_block_bytes;
+		if (into_block != 0)
 		{
-			unit->first_part = unit->erase_block_bytes - part;
+			unit->first_part = unit->erase_block_bytes - into_block;
+			// A write that ends inside this same block must preserve both ends.
 			if (unit->first_part > length)
 			{
 				unit->flags |= k_unit_part_inside;
@@ -568,7 +572,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 			length -= unit->first_part;
 			unit->flags |= k_unit_part_first;
 		}
-		part = length % unit->erase_block_bytes;
+		dword part = length % unit->erase_block_bytes;
 		if (part != 0)
 		{
 			length -= part;
@@ -580,6 +584,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 			memory_unit_begin_partial_write(unit, 0);
 			return;
 		}
+		// Write whole blocks first. Their completion starts any work still needed at the ends.
 		if (unit->flags & k_unit_parts)
 			unit->transfer.done = memory_unit_begin_partial_write;
 		else

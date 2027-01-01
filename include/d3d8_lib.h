@@ -3,16 +3,16 @@
 //
 // How it works. The processor writes commands into the push buffer, a ring in memory; the chip reads them there on its own. A command is a
 // header with a method (what to do) and a count, and then as many values: METHOD(2, NV097_SET_CLIP_MIN), near, far. `put` in the device is
-// the next free place; begin_push makes sure that there is room and returns it, the function writes, and stores the new `put`. The chip gets to
-// know of it when d3d_kick is called, or at the latest when a new segment of the push buffer begins.
+// the next free place; begin_push checks for room and returns the write position. The function writes and updates `put`. d3d_kick tells the chip
+// how far it may read. While recording, space is not guaranteed and the chip sees only the position saved before recording.
 //
 // Words:
 //   the title      the game, which calls the library
 //   header         of a command: the dword in front of its values; of a resource: the record that says where its memory is and what it holds
 //                  (s_resource)
 //   fence          a command that writes a number to memory. The numbers are odd and grow by 2: device->time is the number of the next fence,
-//                  *gpu_time the last one that the chip has written. Variables for such a number are called time. A resource keeps the number of the
-//                  fence after its last use in `lock`: when the chip has written that number, it is done with that use. No fence has the number 0:
+//                  *gpu_time the last one that the chip has written. Variables for such a number are called time. A resource or its parent keeps
+//                  the fence after its last use in `lock`: when the chip has written that number, it is done with that use. No fence has the number 0:
 //                  0 in `lock` means that no use is noted. The device may still hold the resource then (k_resource_uses).
 //   segment        a part of the push buffer; a new one begins with a fence, which is also in a list of its own. If it begins in the middle of a
 //                  primitive, the fence waits until the primitive ends.
@@ -20,8 +20,9 @@
 //                  interval, are only read by the library, at a swap
 //   software       NO_OPERATION with a value that is not 0 stops the chip and makes it interrupt the processor, which then does what the value
 //   command        says (k_command_ numbers, s_miniport::run_command)
-//   swizzled       the pixels of a texture are stored in an order that keeps neighbors close together in memory; the sizes are powers of two. The
-//                  opposite is linear: line by line.
+//   swizzled       the pixels of a texture are stored in an order that keeps neighbors close together in memory: the bits of column and row take
+//                  turns in the place of a pixel. The sizes are powers of two. The opposite is linear: line by line. The title stores them so;
+//                  the library only tells the chip, by the number of the format.
 //   texture stage  one of the chip's four units for textures: a texture with its filters, a source of coordinates, and one step of the combiners
 //   combiners      the part of the chip that calculates the color of a pixel from textures and vertex colors. A pixel shader of the title is a
 //                  program for them; without one the library makes the program from the texture stage states.
@@ -31,7 +32,7 @@
 //                  The push buffer names an object by a small number, its handle.
 //   channel        one user of the chip, with a push buffer and a state of its own; the library uses only channel 0. A channel has eight
 //                  subchannels, each of which sends its commands to one object.
-//   retrace        the moment at which the display goes back to the top; pictures are exchanged then
+//   retrace        the moment at which the display goes back to the top. A late picture can be shown without waiting for it
 //   pitch          the bytes from the start of one line of pixels to the start of the next, or of one line of blocks in a compressed format
 //   tile           a piece of memory that the chip reads and writes faster, because it knows the pitch
 //
@@ -39,9 +40,9 @@
 //   primitive      what one command draws: triangles, lines or points (k_draw_)
 //   w              the fourth coordinate of a point. The chip divides the other three by it. After an ordinary projection it is the distance from the
 //                  viewer: that is why distant things are small. A projection that leaves w alone (k_device_affine) does not have this effect.
-//   viewport       the rectangle of the target into which the picture goes. The scissors are up to eight rectangles that limit drawing in its place.
-//   level          a texture has its picture in several sizes, each half as wide and high as the one before, and the chip takes the one that fits the
-//                  size on the screen. "mip" in a name means these levels.
+//   viewport       the rectangle of the target into which the picture goes. Up to eight scissor rectangles say where to draw or where to leave gaps.
+//   level          a texture can have several sizes. Each level halves each dimension down to one pixel. A linear texture has one level.
+//                  "mip" in a name means these levels.
 //   filter         how the chip makes one color from the pixels of a texture: the nearest one (point), a mean of those around (linear), or a mean of
 //                  more of them in the direction in which the surface leans away from the viewer (anisotropic)
 //   alpha          the fourth value of a color, after red, green and blue: mostly how much of what lies behind is covered
@@ -67,6 +68,7 @@
 #include "title_memory.h"
 #include <string.h>
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 #define ASSEMBLY __declspec(naked)    // in front of functions that are hand-written assembly in the executable too
 
@@ -89,7 +91,7 @@ typedef volatile dword push_dword;   // writes to the push buffer keep their ord
 #define k_report_memory 0xa1800000
 #define k_physical_memory_freed 0xa1800000      // for all of the physical ones
 
-#define k_physical_bits 0xfffffff            // the bits of an address that the chip wants
+#define k_physical_bits 0xfffffff               // the bits of an address that the chip wants
 #define k_cached_address 0x80000000             // physical memory as the processor sees it
 #define k_uncached_address 0xf0000000           // the same without its cache, for writing
 #define k_highest_address 0x7ffffff             // the last byte of 128 MB, the most memory that there can be
@@ -132,7 +134,7 @@ enum e_rtype { _rtype_surface = 1, _rtype_volume, _rtype_texture, _rtype_volume_
 
 struct s_resource            // every resource starts with these three
 {
-	dword common;            // k_resource_ bits
+	dword common;            // k_resource_ bits with a k_type_ code. Palettes also carry their size at k_palette_size_shift
 	dword data;              // physical address of its memory; only of a recorded push buffer the address for the processor. In a header that was
 	                         // loaded from a file it is a distance, until D3DResource_Register makes an address of it
 	dword lock;              // the number of the fence after its last use, 0 = no use is noted
@@ -239,16 +241,16 @@ CHECK_SIZE(s_fence, 0x8);
 
 struct s_shader              // a vertex shader; its handle is the address + 1
 {
-	// for each input of the chip: where it comes from. `format`: type in the low four bits, number of values above
-	struct s_slot { dword stream, offset, format, unknown_c; };      // nothing uses unknown_c
+	// stream and byte offset for each input. Format holds the type in the low four bits and the component count above
+	struct s_slot { dword stream, offset, format, unused_c; };
 
-	dword unknown_0;         // nothing uses it
+	dword unused_0;
 	dword flags;             // k_shader_ bits
-	dword unknown_8;         // nothing uses it
+	dword unused_8;
 	dword program_size;      // dwords
 	dword coordinate_counts; // of the four sets of texture coordinates, 8 bits each
-	s_slot slots[k_vertex_input_count];
-	dword program[1];        // push buffer code that loads constants and program
+	s_slot slots[k_vertex_input_count]; // each direct slot names a stream even if the input is unused
+	dword program[1];        // push buffer commands for constants and program. d3d_remember_shader stops at a zero command
 };
 CHECK_SIZE(s_shader, 0x118);
 
@@ -273,25 +275,25 @@ CHECK_SIZE(s_shader, 0x118);
 #define k_vertex_diffuse 0x40
 #define k_vertex_specular 0x80
 
-struct s_stream { s_resource *buffer; dword stride, offset; };         // as the title gives them directly
+struct s_stream { s_resource *buffer; dword stride, offset; };         // direct input. Stride and offset are bytes
 CHECK_SIZE(s_stream, 0xc);
 
-struct s_stream_source { dword stride, offset; s_resource *buffer; };  // as the library keeps them
+struct s_stream_source { dword stride, offset; s_resource *buffer; };  // usual input. Stride and offset are bytes
 CHECK_SIZE(s_stream_source, 0xc);
 
 struct s_parameters          // how the device is to be set up; the public D3DPRESENT_PARAMETERS
 {
-	dword width, height, format;
-	dword back_buffer_count;     // 0 counts as 1. There is room for two, but more are not refused
-	dword multisample;       // k_multisample_ bits
-	dword swap_effect;
+	dword width, height, format; // display size in pixels and a k_format_ code
+	dword back_buffer_count; // 0 counts as 1. There is room for two, but more are not refused
+	dword multisample;       // k_multisample_ bits. Zero selects k_multisample_none
+	dword swap_effect;       // k_swap_effect_copy always copies. Other values allow a flip
 	dword window, windowed;  // not used here
-	dword has_depth, depth_format;
+	dword has_depth, depth_format; // request a depth buffer in this k_format_ format when the library allocates the buffers
 	dword flags;             // k_show_ bits
-	dword refresh;           // retraces a second: 50 or 60, 0 = as the console does it
-	dword interval;          // k_interval_ number
-	const s_surface *buffers[3];    // the title's own back buffers and front buffer. Without the first the library makes all buffers; else none may be
-	                                // missing
+	dword refresh;           // retraces per second. Only 50 and 60 override the console's choice
+	dword interval;          // k_interval_ bits. The default waits one retrace
+	const s_surface *buffers[3];    // back, front, then optional third surface. If the first is null the library allocates all buffers
+	                                // Otherwise it copies back_buffer_count + 1 headers, counting zero back buffers as one
 	const s_surface *depth;      // its own depth buffer, counts only together with `buffers`; null = there is none
 };
 CHECK_SIZE(s_parameters, 0x44);
@@ -343,14 +345,14 @@ CHECK_SIZE(s_setting, 0x8);
 #define k_light_count 8                         // of the lights that can be on at once
 #define k_matrix_count 10                       // of the matrices that the title sets, see k_matrix_view
 
-struct s_viewport { dword x, y, width, height; float near_z, far_z; };
+struct s_viewport { dword x, y, width, height; float near_z, far_z; }; // title pixels and depth fractions before scaling
 CHECK_SIZE(s_viewport, 0x18);
 
 struct s_channel            // the user registers of the push buffer channel
 {
-	byte unknown_0[0x40];    // other registers
-	volatile dword put;      // the chip reads as far as this
-	volatile dword get;      // and is here
+	byte registers_before_put[0x40];  // 0x00 to 0x3f of the push buffer channel
+	volatile dword put;      // physical byte address just past the commands offered to the chip
+	volatile dword get;      // physical byte address where the chip is reading
 };
 CHECK_SIZE(s_channel, 0x48);
 
@@ -359,23 +361,23 @@ struct s_registers          // the graphics chip; the driver reaches the other r
 	dword dwords[0x3240 / 4];
 	volatile dword queue_put;                 // NV_PFIFO_CACHE1_DMA_PUT
 	volatile dword queue_get;                 // NV_PFIFO_CACHE1_DMA_GET
-	byte unknown_3248[0x100410 - 0x3248];     // other registers, as are the two unknown members below
+	byte registers_from_fifo_reference[0x100410 - 0x3248];  // NV_PFIFO_CACHE1_REF through the bytes before NV_PFB_WBC
 	volatile dword write_buffer;              // NV_PFB_WBC
-	byte unknown_100414[0x400700 - 0x100414];
+	byte registers_before_graphics_status[0x400700 - 0x100414];  // includes NV_PGRAPH_INTR and the context switches
 	volatile dword graphics_status;           // NV_PGRAPH_STATUS, 0 = idle
-	byte unknown_400704[0x400b10 - 0x400704];
-	volatile dword mark;                      // NV_PGRAPH_PATT_COLOR0. No pattern is ever used; the fences leave their place here
+	byte registers_from_trapped_address[0x400b10 - 0x400704];  // NV_PGRAPH_TRAPPED_ADDR up to the fence mark
+	volatile dword mark;                      // NV_PGRAPH_PATT_COLOR0. FENCE_MARK keeps the low push address bits, five fence bits and two wrap bits
 };
 CHECK_SIZE(s_registers, 0x400b14);
 
 #define k_write_buffer_flush 0x10000            // is set to empty it, and goes out when that is done
 
-struct s_flip { volatile dword pending; volatile dword retrace; dword address; };     // a picture to be shown at a retrace
+struct s_flip { volatile dword pending; volatile dword retrace; dword address; };     // pending until retrace matches, address in physical bytes
 CHECK_SIZE(s_flip, 0xc);
 
-// what s_miniport::register_object has to know of an object. `engine` is k_engine_graphics or 0, `instance` its address in instance memory / 16;
-// unknown_4 is 0, and nothing reads it
-struct s_graphics_object { dword handle; word unknown_4, engine; dword kind; dword instance; };
+// register_object uses handle, instance (in 16-byte units) and engine (k_engine_memory or k_engine_graphics).
+// create_memory_object clears the word before engine and records the NV_DMA_ kind. Neither is read here.
+struct s_graphics_object { dword handle; word unused_4, engine; dword kind; dword instance; };
 CHECK_SIZE(s_graphics_object, 0x10);
 
 struct s_list { s_list *next, *previous; };
@@ -383,8 +385,8 @@ CHECK_SIZE(s_list, 0x8);
 
 struct s_event              // a kernel event
 {
-	byte type, absolute, size, inserted;
-	dword signaled;
+	byte type, absolute, size, inserted; // type is NotificationEvent, size counts dwords
+	dword signaled;          // starts set. The waiter clears it before sleeping
 	s_list waiting;
 };
 CHECK_SIZE(s_event, 0x10);
@@ -397,45 +399,45 @@ CHECK_SIZE(s_clock, 0x10);
 struct s_miniport           // the driver: what lies below Direct3D
 {
 	s_registers *registers;
-	dword display_pitch;     // bytes
-	dword display_mode;      // as the kernel wants it for AvSetDisplayMode
-	dword display_format;    // k_format_ number
+	dword display_pitch;     // bytes per row. The encoder gets half this for k_mode_fields
+	dword display_mode;      // AvSetDisplayMode value, 0 without a cable
+	dword display_format;    // linear k_format_ code
 	dword instance_memory;   // address for the processor; nothing reads it, nor `chip_id`, `memory_size` and `revision`
-	byte interrupt[0x70];    // the kernel's KINTERRUPT, for d3d_handle_interrupt
-	byte deferred_call[0x1c];     // the kernel's KDPC, for d3d_handle_deferred
+	byte interrupt[28 * sizeof(void *)];      // the kernel's KINTERRUPT, for d3d_handle_interrupt. Its size is counted in addresses, as that of the next one
+	byte deferred_call[7 * sizeof(void *)];   // the kernel's KDPC, for d3d_handle_deferred
 	dword interrupts_enabled;     // 0 until the driver is ready: d3d_handle_interrupt takes no interrupt before
-	dword deferred_call_pending;  // 1 from the time that d3d_handle_interrupt has shown a half picture until d3d_handle_deferred is done
+	dword deferred_call_pending;  // 1 after the interrupt handles a field retrace, cleared when deferred work ends
 	dword chip_id;
 	dword memory_size;       // bytes
-	dword field_b0;          // 2, or 3 if bit 8 of a register of the bus is off, see claim_instance_memory; nothing reads it
+	dword unused_b0;         // claim_instance_memory writes 2 if bit 8 of bus register 0x1218 is set, 3 otherwise
 	dword allowed_interrupts;     // for NV_PMC_INTR_EN_0
-	dword unknown_b8;        // nothing uses it
+	dword unused_b8;
 	dword crystal_rate;      // hertz
 	dword revision;
 	dword clock_rates[3];    // hertz: memory, pixels, core; nothing reads them
-	s_clock clocks[3];
-	dword channel_number;
+	s_clock clocks[3];       // divider and multiplier settings in the same order as clock_rates
+	dword channel_number;        // channel opened for the push buffer. open_channel always takes channel 0
 	dword dma_channels;      // a bit for each channel that reads a push buffer
 	dword used_channels;     // a bit for each channel that was opened
 	dword context_instance;  // the state of the channel in the graphics engine: address in instance memory / 16
-	dword field_110;         // set to 0 when a channel is opened, as is field_118; nothing reads them
-	dword unknown_114;       // nothing uses it
-	dword field_118;
+	dword unused_110;        // open_channel clears this and unused_118
+	dword unused_114;
+	dword unused_118;
 	dword fifo_interrupts;   // for NV_PFIFO_INTR_EN_0
 	dword fifo_delay;        // for NV_PFIFO_DELAY_0
-	dword field_124;         // set to 0x800000; nothing reads it
-	dword fifo_contexts;     // address of the states of the channels in the queue
+	dword unused_124;        // set to 0x800000
+	dword fifo_contexts;     // register offset of the first channel state in the queue
 	dword fifo_contexts_2;   // their second part, never used
 	dword handle_table;      // where the chip looks handles up: register offset of its first entry
 	dword graphics_channel;  // the current one, or k_no_channel
 	dword graphics_contexts[2];   // their states: address in instance memory / 16
 	dword context_table;     // the chip's table of them, also / 16
-	dword contexts[2];       // the 3-D object of each channel
+	dword contexts[2];       // 3-D object of each channel in 16-byte units, 0 if absent
 	dword saved_config_0;    // registers as they were before the start
 	dword saved_config_1;
 	dword saved_enable;
 	dword saved_interrupts;
-	dword unknown_15c;       // nothing uses it
+	dword unused_15c;
 	dword next_instance;     // free instance memory begins here, / 16
 	void *shutdown_routine;  // from here on the kernel's HAL_SHUTDOWN_REGISTRATION, with the next two members
 	dword shutdown_priority;
@@ -447,27 +449,27 @@ struct s_miniport           // the driver: what lies below Direct3D
 	s_event fence_event;     // is set when the chip reaches the fence for which a thread sleeps
 	dword mode_flags;        // k_mode_ bits
 	dword mode_pending;      // the mode is chosen, but the encoder does not have it yet
-	dword flip_count;        // pictures shown
-	dword retrace_count;
+	dword flip_count;        // counts due flips even during a mode change. With k_device_stopped, d3d_kick sets it to swap_count
+	dword retrace_count;     // includes timer retraces during emulation. A mode switch can adjust parity for fields
 	dword next_flip_retrace; // when the picture after the last one should come
 	dword last_flip_retrace; // the retrace of the last picture that was ordered
 	dword flips_ordered;     // pictures given to run_command
 	dword first_field;       // 1 while the display shows the first half picture
 	dword retrace_length;    // processor clocks from one retrace to the next
 	dword retrace_clock;     // when the last one was, on the processor's clock
-	byte gamma[2][k_gamma_bytes];
+	byte gamma[2][k_gamma_bytes]; // two ramps, each with 256 bytes for red, then green, then blue
 	dword gamma_pending[2];  // 1: this table is loaded together with a picture
-	dword gamma_index;       // the table that the title has set last
-	byte unknown_7e8[4];     // nothing uses it
+	dword gamma_index;       // last ramp copied from the title. SetGammaRamp loads it immediately
+	byte unused_7e8[4];
 	dword debug_registers[11];    // values for them, see start_graphics; the render states change [5] and [6]
 	dword timer_running;     // 1 while the timer may interrupt
 	dword pad_81c;
 	qword retrace_interval;  // nanoseconds, if the timer counts the retraces, else 0
-	qword next_retrace_time;
+	qword next_retrace_time; // next emulated retrace in nanoseconds on the chip clock
 	qword alarms[2];         // times on the chip's clock in nanoseconds, 0 = not set
-	int next_alarm;          // the one that the timer has, -1 = none
+	int next_alarm;          // slot checked first, initially -1. After a delivery it can point to an empty slot
 	int user_alarm;          // the one that is the title's, -1 = none
-	void (__cdecl *alarm_callback)(void *);
+	void (__cdecl *alarm_callback)(void *); // called once for the title's alarm. Nothing here installs it
 	void *alarm_context;
 
 	int map_registers();
@@ -512,13 +514,13 @@ struct s_miniport           // the driver: what lies below Direct3D
 };
 CHECK_SIZE(s_miniport, 0x850);
 
-// a pixel shader. `definition`: the values of the first k_pixel_shader_states render states, then three dwords, of which only bit 8 of the last is
-// looked at (`fits_programs` of the device). The library sets the first two members of its own one to 1 and 0; nothing reads them
-struct s_pixel_shader { dword field_0, field_4; const dword *definition; };
+// The pixel shader definition holds the first k_pixel_shader_states render states and three more dwords.
+// Only bit 8 of the last dword sets fits_programs. The library sets the first two dwords of own_shader to 1 and 0.
+struct s_pixel_shader { dword unused_0, unused_4; const dword *definition; };
 CHECK_SIZE(s_pixel_shader, 0xc);
 
-// `flags`: k_tile_ bits; `size` and `pitch` in bytes. The last two count only for compressed depth: s_miniport::set_tile puts them into registers of
-// the memory controller, but what exactly they say is not known. The library's own tiles have 0 there
+// k_tile_ flags. Size and pitch count bytes. A zero memory address frees the tile. For compressed depth the driver shifts depth_start
+// right two bits and combines a nonzero depth_offset with the tile index in a shared register. Both are zero for the library's own tiles
 struct s_tile { dword flags; dword memory; dword size, pitch, depth_start, depth_offset; };
 CHECK_SIZE(s_tile, 0x18);
 
@@ -531,18 +533,18 @@ CHECK_SIZE(s_tile, 0x18);
 
 struct s_patch               // how to repair recorded commands before they run again, see d3d_run_patches
 {
-	dword target;             // the address in the push buffer to which the recorded commands return, and k_patch_ bits
-	long next;                // another one, 0 or -1 = none
+	dword target;             // return address in the push buffer with k_patch_has_data, k_patch_waiting and k_patch_kept (patches.cpp)
+	long next;                // short address of the next patch, 0 or -1 ends the chain
 	dword *return_jump;       // the end of the recorded commands, where the jump back is written
 	dword *data;              // blocks: bytes, offset, contents; k_end_of_patch_data ends them
-	byte *base;               // to which the offsets count
+	byte *base;               // address to which each byte offset in data is added
 };
 CHECK_SIZE(s_patch, 0x14);
 
 struct s_material { float diffuse[4], ambient[4], specular[4], emissive[4]; float power; };     // the public D3DMATERIAL8; red, green, blue, alpha
 CHECK_SIZE(s_material, 0x44);
 
-struct s_rectangle { long left, top, right, bottom; };
+struct s_rectangle { long left, top, right, bottom; }; // right and bottom are exclusive
 CHECK_SIZE(s_rectangle, 0x10);
 struct s_point { long x, y; };
 CHECK_SIZE(s_point, 0x8);
@@ -553,28 +555,28 @@ struct s_device
 	push_dword *limit;           // from here on begin_push asks for a new segment; see k_push_room
 	dword flags;                 // k_device_ bits
 	dword texture_kinds[k_stage_count];      // k_kind_ bits of the texture that is set
-	dword base_index;            // is added to all indices
+	dword base_index;            // advances the usual streams by this many vertices for indexed draws. Direct streams ignore it
 	dword sent_base;             // the base for which the addresses of the streams were sent
 	dword *push_start;
-	dword *push_end;
-	dword time;                  // number of the next fence
+	dword *push_end;             // one past the ring
+	dword time;                  // next fence number, always odd and advanced by two
 	volatile dword *gpu_time;    // number of the last one that the chip has reached
 	dword segment;               // the last segment that was begun
-	dword segment_mask;
-	dword field_3c;              // set to 0 with each fence; nothing reads it
+	dword segment_mask;          // number of slots in the segment ring minus one, for wrapping its index
+	dword unused_3c;             // cleared with each fence
 	dword wraps;                 // how often the push buffer began again from the start
 	dword wrap_size;             // bytes of it that were used in the round before
 	s_fence *segments;           // the fence at the start of each segment, a ring
-	dword unknown_4c;            // nothing uses it
+	dword unused_4c;
 	dword patches_waiting;       // how many patch commands are waiting: those for `patches`, and those that count but bring an address
-	dword unknown_54[2];         // nothing uses them
-	push_dword *cached_get;      // the last place where the chip was seen
+	dword unused_54[2];
+	push_dword *cached_get;      // latest known position in the ring, from get or a fence mark while the chip reads elsewhere
 	dword cached_wraps;          // `wraps` for that place: in which round it was
 	s_fence recent[k_recent_fences];     // the last fences, by RECENT_INDEX of their number
 	s_patch patches[64];
 	s_resource *recording;       // while k_device_recording: the resource that gets the commands, in place of the push buffer
-	dword recorded;              // bytes
-	dword unknown_76c;           // nothing uses it
+	dword recorded;              // bytes in completed passes over the recording memory, excluding the current pass
+	dword unused_76c;
 	dword *outside_put;          // the write position in the push buffer meanwhile
 	dword texture_controls[k_stage_count];   // NV097_SET_TEXTURE_CONTROL0 of each stage with a texture
 	struct s_pixel_shader *pixel_shader;
@@ -582,28 +584,28 @@ struct s_device
 	dword fits_programs;         // the pixel shader wants its texture programs fitted to the textures
 	dword texture_programs;      // k_program_ numbers of the pixel shader, 5 bits for each stage
 	s_shader *vertex_shader;
-	dword vertex_shader_handle;
-	dword program_start;         // first instruction of the vertex program
-	s_resource *indices;
-	void *field_7a4;             // memory that s_device::close frees; nothing here takes any
-	dword unknown_7a8;           // nothing uses it
+	dword vertex_shader_handle;  // odd for a shader address plus one, even for a vertex format code
+	dword program_start;         // instruction index in the chip's vertex program memory
+	s_resource *indices;         // index buffer held by the device, null clears g_index_data
+	void *unused_header_memory;  // 0x7a4: close frees it as _memory_header. Nothing here allocates it.
+	dword unused_7a8;
 	const struct s_light *lights[k_light_count];
 	dword light_kinds;           // two bits for each light (NV097_SET_LIGHT_ENABLE_MASK), 0 = off
-	dword color_sources;         // see d3d_color_sources
+	dword color_sources;         // two bits per material color, 0 for the material, 1 for vertex diffuse and 2 for vertex specular
 	struct s_report *reports[64];    // results of visibility tests, 256 in each block
-	volatile dword tool_command; // k_tool_ number: what the tool on another computer wants, and the answer
-	dword tool_state;            // k_tool_films, k_tool_plays
+	volatile dword tool_command; // k_tool_ command in the high byte or a reply (film.cpp). Zero ends k_tool_wait
+	dword tool_state;            // k_tool_films records, k_tool_plays plays back, 0 for neither
 	void *tool_data;             // what the command is about; later the memory for a picture
-	byte unknown_8e0[0x924 - 0x8e0]; // nothing uses it
+	byte unused_8e0[0x924 - 0x8e0];
 	s_pixel_shader own_shader;   // the one that SetPixelShaderProgram fills in
-	dword unknown_930;           // nothing uses it
+	dword unused_930;
 	s_registers *registers;
 	dword reference_count;
 	float near_w;                // w at the near and at the far plane of the projection
 	dword far_w;                 // a float
 	float inverse_far_w;
-	float depth_scale;           // the largest value of the depth buffer
-	dword depth_pitch;
+	float depth_scale;           // scale for the last depth format set, k_highest_f24 for 24-bit floating point
+	dword depth_pitch;           // bytes per row, retained when the depth buffer is detached
 	dword normal_stages;         // a bit for each texture stage whose coordinates are made from the normal
 	dword target_width;          // of the part of the target that is used, in pixels of the target; the samples of one pixel count once
 	dword target_height;
@@ -613,15 +615,15 @@ struct s_device
 	dword detail_bias;           // a float: g_detail_biases for this scale
 	float buffer_scale_x;        // the same as scale_x and scale_y for the back buffer, before multisampling is taken out
 	float buffer_scale_y;
-	dword unknown_974[3];        // nothing uses them
-	float projection_viewport[16];
-	byte unknown_9c0[0xb00 - 0x9c0]; // nothing uses it
-	dword direct_shader;         // the handle that d3d_set_direct_streams got
-	dword stream_count;
-	s_stream streams[k_stream_count];
-	byte unknown_bc8[0xc60 - 0xbc8];       // nothing uses it
+	dword unused_974[3];
+	float projection_viewport[16]; // projection followed by the viewport transform, scaled for a depth test by w
+	byte unused_9c0[0xb00 - 0x9c0];
+	dword direct_shader;         // last nonzero handle passed to d3d_set_direct_streams
+	dword stream_count;          // direct buffers held. Reset to 0 when the usual sources resume
+	s_stream streams[k_stream_count]; // copies of the title's direct streams. The device holds a reference to each buffer
+	byte unused_bc8[0xc60 - 0xbc8];
 	float matrices[k_matrix_count][16];    // by k_matrix_ number
-	dword viewport_x;            // as s_viewport
+	dword viewport_x;            // clipped viewport in the title's pixels, followed by its two depth fractions
 	dword viewport_y;
 	dword viewport_width;
 	dword viewport_height;
@@ -632,27 +634,27 @@ struct s_device
 	s_material materials[2];     // of the front and the back
 	s_resource *textures[k_stage_count];
 	s_resource *palettes[k_stage_count];
-	byte unknown_fa8[0x10a8 - 0xfa8]; // nothing uses it
-	dword program[k_vertex_instruction_count][4];       // a copy of the vertex programs
+	byte unused_fa8[0x10a8 - 0xfa8];
+	dword program[k_vertex_instruction_count][4];       // vertex instructions, four dwords each. Loads skip this copy with k_device_no_copies
 	dword constant_mode;         // as given to D3DDevice_SetShaderConstantMode, without k_constants_no_viewport
-	// for the 2-D objects: [0] the format for copies, 0 = by the size of the pixels; [1] 3, probably the operation that NV09F_SET_OPERATION sets
+	// for 2-D copies, [0] selects the format (0 uses the pixel size). [1] is set to NV09F_SET_OPERATION_SRCCOPY
 	dword copy_state[8];
-	dword field_194c[8];         // set to 0 with it; nothing reads them
+	dword unused_194c[8];        // cleared with copy_state
 	dword multisample;           // k_multisample_ bits
-	dword swap_effect;
+	dword swap_effect;           // k_swap_effect_copy keeps swaps on the copy path even at unit scale
 	dword swap_times[2];         // the fences of the last two swaps
-	dword stipple[32];
-	void (__cdecl *callback)(dword);     // the title's, before the thread waits for the chip
+	dword stipple[32];           // 32 rows of 32 bits for stippled polygons. k_device_no_copies skips this copy
+	void (__cdecl *callback)(dword);     // gets k_wait_ flags before a fence wait, including k_wait_spins for a busy wait
 	dword callback_time;         // the fence that is waited for
 	s_surface *render_target;
 	s_surface *depth_buffer;
-	dword target_format;         // NV097_SET_SURFACE_FORMAT for both
+	dword target_format;         // NV097_SET_SURFACE_FORMAT for color and depth before d3d_update_scale adds the sample bits
 	dword color_buffer_count;    // the back buffers and the front buffer
 	s_surface *back_buffer;      // the first of the `color_buffer_count` buffers
 	s_surface *front_buffer;
-	s_surface *third_buffer;
-	s_surface *own_depth_buffer; // the one that was made with the device
-	s_surface buffer_headers[3];
+	s_surface *third_buffer;     // used with two back buffers
+	s_surface *own_depth_buffer; // depth surface from device setup, supplied by the title or allocated here. May be null
+	s_surface buffer_headers[3]; // local headers even when the title supplies the surfaces
 	s_surface depth_header;
 	void *buffer_memory;
 	void *extra_memory;          // of the pictures to be shown, if every swap is a copy
@@ -662,27 +664,27 @@ struct s_device
 	s_surface *saved_textures[k_stage_count];
 	s_viewport saved_viewport;
 	s_tile tiles[k_tile_count];
-	s_rectangle scissors[8];
-	dword scissor_count;
-	dword scissors_exclusive;
+	s_rectangle scissors[8];     // up to eight rectangles in the title's pixels before scaling
+	dword scissor_count;         // 0 uses the viewport
+	dword scissors_exclusive;    // nonzero draws outside the rectangles
 	float fixed_clip_near;       // depths outside of these are clipped: for the fixed pipeline ..
 	float fixed_clip_far;
 	float program_clip_near;     // .. and for programs and transformed vertices
 	float program_clip_far;
 	byte clip_flags;             // k_clip_ bits
 	byte pad_1c19[3];
-	dword field_1c1c;            // nothing sets it, but a debugger may ask for it (d3d_answer_question)
+	dword field_1c1c;            // d3d_answer_question returns it for 0x88000014. Nothing here sets it.
 	s_channel *channel;
 	dword pad_1c24;
 	s_miniport miniport;
-	dword swap_count;
+	dword swap_count;            // advances on k_swap_draw or k_swap_target for a copy, on k_swap_finish for a flip
 	dword color_instance;        // the memory objects for color, depth and the target of copies: address in instance memory / 16; nothing reads them
 	dword depth_instance;
 	dword copy_instance;
 	void *notifiers;             // memory in which the chip answers, 32 bytes for each: *gpu_time, *notifier, *copy_notifier
-	dword *copy_notifier;        // for copies
+	dword *copy_notifier;
 	dword *notifier;             // for errors
-	dword unknown_2494[3];       // nothing uses them
+	dword unused_2494[3];
 
 	void close();
 };
@@ -764,6 +766,7 @@ CHECK_SIZE(s_device, 0x24a0);
 #define k_command_signal_fence 5
 #define k_command_callback 6                    // calls a function; arguments: function, its argument
 #define k_command_callback_idle 7               // the same; whoever sends it has put NV097_WAIT_FOR_IDLE in front
+typedef void (__cdecl *title_callback)(dword);  // a function of the title that D3DDevice_InsertCallback sends, with its argument
 #define k_command_noise 8                       // the noise for DXT1: 1 = on
 #define k_command_write_register 9              // arguments: register, value
 #define k_command_nothing 11
@@ -914,7 +917,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define METHOD_ON(subchannel, count, method) ((count) << 18 | (subchannel) << 13 | (method))      // for another object than the 3-D one
 #define REPEATED(method) (0x40000000 | (method))              // all values go to the same method
 #define REPEATED_METHOD(count, method) (((count) << 18) + REPEATED(method))      // the same with its count
-#define JUMP(address) (((dword)(address) & k_physical_bits) + 1)     // the chip reads on at another address
+#define JUMP(address) (((address) & k_physical_bits) + 1)     // the chip reads on at another place, given by its SHORT_ADDRESS
 
 // Dwords that a function may write after one begin_push. `limit` lies as far before the end of the segment, and one dword more for a jump
 #define k_push_room 128
@@ -1091,7 +1094,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define k_occlude_by_stencil 2
 #define k_execute_fixed 4                                       // NV097_SET_TRANSFORM_EXECUTION_MODE: the fixed pipeline ..
 #define k_execute_program 6                                     // .. or a program
-#define NV097_SET_ANTI_ALIASING_CONTROL_ENABLE 1              // the use of alpha in the next three bits, the mask in the high half
+#define NV097_SET_ANTI_ALIASING_CONTROL_ENABLE 1                // the use of alpha in the next three bits, the mask in the high half
 
 #define k_other_stage_input_before 0x210000                     // NV097_SET_SHADER_OTHER_STAGE_INPUT: stage 2 may use stage 1, stage 3 stage 2
 

@@ -26,7 +26,7 @@ short harmonic_phases_create(s_harmonic_phases **out)
 	return result;
 }
 
-// Frees the state of harmonics_make_phases.
+// Releases the decoder's saved harmonic phase and spacing if present, leaving the caller's pointer unchanged.
 // @retail 0x34ac80
 void harmonic_phases_free(s_harmonic_phases **state)
 {
@@ -92,7 +92,7 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	float weights[k_split_harmonics];
 	float cosines[k_split_harmonics];
 	float sines[k_split_harmonics];
-	float f, step, common, sum;
+	float frequency, circle, step, common, sum;
 	int number, used, i, k;
 
 	// how many of the first eight there are, and how many of them do not lie above k_last_frequency
@@ -100,20 +100,20 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 		number = count;
 	else
 		number = k_split_harmonics;
-	f = spacing;
+	frequency = spacing;
 	for (i = 0; i < number; i++)
 	{
-		if (f > k_last_frequency)
+		if (frequency > k_last_frequency)
 			break;
-		f += spacing;
+		frequency += spacing;
 	}
 	used = i;
 	// as points on a circle, the loud ones farther out
 	for (i = 0; i < number; i++)
 	{
 		phases[i] -= offsets[i];
-		f = phases[i] * k_circle_per_radian;
-		ROUND(k, f)
+		circle = phases[i] * k_circle_per_radian;
+		ROUND(k, circle)
 		k &= k_circle_mask;
 		weights[i] = exp2_fast(levels[i] * 0.25f);
 		cosines[i] = g_cosine_table[k] * weights[i];

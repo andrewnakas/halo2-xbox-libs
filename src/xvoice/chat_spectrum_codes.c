@@ -1,5 +1,5 @@
 // Chat codec: the 12 spectrum parameters become numbers (spectrum_quantize) and come back (spectrum_dequantize): vector quantization. They
-// are taken in six pairs, each predicted from those before it. The first four pairs have a code book with two stages, see
+// are taken in six pairs. After the first, each is predicted from those before it. The first four pairs have a code book with two stages, see
 // chat_pair_codes.c. The last two pairs have a small book with one stage.
 // @flags /O2 /QIf
 #include "chat_codec.h"
@@ -102,7 +102,7 @@ void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 		spectrum[i] = residual[i] + mean[i];
 }
 
-// Turns the numbers of spectrum_quantize back into the 12 spectrum parameters. `count` is always 12.
+// Reconstructs 12 spectrum parameters in pairs, using voicing to select the predictors and the first code book.
 // @retail 0x347eb0
 void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 {
@@ -115,6 +115,7 @@ void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 
 	CHOOSE_TABLES(voicing)
 	n = 0;
+	// pair by pair: its rest from the code books, plus what the pairs before it let one expect; the means come last
 	for (k = 0; k < k_spectrum_pairs; k++)
 	{
 		if (k < k_two_stage_pairs)

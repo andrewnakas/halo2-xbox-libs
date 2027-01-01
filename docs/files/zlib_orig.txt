@@ -1,0 +1,24 @@
+orig/README: | Describes zlib 1.1.4 and its license.
+orig/zlib.h: | Declares the public interface and describes the stream and its return codes.
+orig/zconf.h: | Defines types and compiler options.
+orig/compress.c: | Packs a buffer with the standard zlib interface. The game uses one_call.cpp instead.
+orig/uncompr.c: | Unpacks a buffer with the standard zlib interface. The game uses one_call.cpp instead.
+orig/deflate.c: 2cb640 2cb850 2cb8c0 2cb8f0 2cb960 2cbbf0 2cbc90 2cbd00 2cbd90 2cbf00 2cc020 2cc170 2cc470 | Packs data in blocks of bytes and matches with earlier data.
+orig/deflate.h: | Describes the compressor's window, match tables and output buffers.
+orig/trees.c: 2ccdc0 2cce20 2cce90 2ccf60 2cd1a0 2cd220 2cd410 2cd4f0 2cda00 2cda70 2cdce0 2cdd80 2cdf70 2ce140 2ce570 2ce600 2ce680 2ce6f0 | Builds Huffman codes and writes blocks.
+orig/trees.h: | Holds fixed codes and tables of lengths and distances.
+orig/inflate.c: 2cc850 2cc890 2cc8d0 2cc9d0 | Reads the stream header, unpacks blocks and checks the result.
+orig/infblock.c: 2ce8e0 2ce950 2ce9e0 2cf480 | Reads block headers and selects a decoder for each block.
+orig/infblock.h: | Declares the block reader and its state.
+orig/infcodes.c: 2cfd30 2cfd70 | Decodes single bytes and matches.
+orig/infcodes.h: | Declares the code reader and its state.
+orig/inffast.c: 2d0460 | Decodes several codes at a time while input and output space last.
+orig/inffast.h: | Declares the fast decoder.
+orig/inftrees.c: 2cf4f0 2cf9e0 2cfa80 | Builds decoding tables from code lengths.
+orig/inftrees.h: | Describes the entries in a decoding table.
+orig/inffixed.h: | Holds the decoding tables for fixed codes.
+orig/infutil.c: 2cfbf0 | Copies bytes from the sliding window to the output.
+orig/infutil.h: | Shares the window and bit reader between the block and code readers.
+orig/adler32.c: 2ce7b0 | Updates the checksum of the unpacked bytes.
+orig/zutil.c: 2ce780 2ce7a0 | Provides default memory functions and error messages.
+orig/zutil.h: | Defines internal types and memory operations.

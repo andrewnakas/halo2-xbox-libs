@@ -1,5 +1,5 @@
 // The driver: the address of the picture on the screen, the gamma table, and the choice of the video mode. Begin with
-// s_miniport::choose_video_mode; s_miniport::show_picture is called at the retrace.
+// s_miniport::choose_video_mode. The driver calls s_miniport::show_picture at retrace or when a picture is due immediately.
 // @flags /O1 /Oi /Ob1 /Gz
 #include "d3d8_miniport.h"
 #include "layout_checks.h"
@@ -28,7 +28,7 @@ void s_miniport::show_picture(dword address)
 	}
 }
 
-// Loads a gamma table into the display.
+// Loads the display's gamma ramp from separate red, green and blue tables, one color triplet per entry.
 // @retail 0x3ff5c6
 void s_miniport::load_gamma(const byte *gamma)
 {
@@ -36,7 +36,7 @@ void s_miniport::load_gamma(const byte *gamma)
 	REGISTER8(registers, NV_PRMDIO_WRITE_MODE_ADDRESS) = 0;
 	for (dword i = 0; i < k_gamma_entries; i++)
 	{
-		if (!(i & 7))      // reads any register, only for the time it takes
+		if (!(i & 7))      // read the queue write position every eight entries
 			REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT);
 		REGISTER8(registers, NV_PRMDIO_PALETTE_DATA) = gamma[i];
 		REGISTER8(registers, NV_PRMDIO_PALETTE_DATA) = gamma[i + k_gamma_entries];
@@ -53,9 +53,9 @@ dword __stdcall d3d_video_settings()
 	return g_video_settings;
 }
 
-// Finds where the modes for the console begin in the list: the first one for its region, and from there on the first one for its cable or for none.
-// The list is sorted by region, so the second search does not look at the region again. If there is none, returns the last entry of the list, whose
-// mode is 0.
+// Looks for the first mode in the region, then accepts the first entry
+// for the connected cable or for any cable. The cable search can cross
+// a region boundary. If either search fails, returns the last entry.
 // @retail 0x3ff638
 const s_video_mode *__stdcall d3d_first_video_mode()
 {
@@ -96,7 +96,7 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 // True if the lowest bits of the two are equal.
 #define SAME_BIT(a, b) (!((a) & 1) == !((b) & 1))
 
-// Finds the mode that fits the title's wishes and keeps it for the next swap, which switches to it. Returns E_FAIL if there is
+// Finds a mode for the title and saves it until a swap finishes. Returns E_FAIL if there is
 // none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable no mode has to fit: `display_mode` becomes 0,
 // and the flags are those of the mode at which the search would have begun.
 //
@@ -120,6 +120,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 		interlace &= ~k_show_interlaced;
 	if (cable == AV_PACK_HDTV)
 		allowed_high = settings & k_mode_high_definition;
+	// The requested rate is in hertz. A timer can supply that rate while the display runs at the other one.
 	switch (refresh)
 	{
 	case 50:
@@ -144,6 +145,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 	dword video = 0;
 	if (cable != AV_PACK_NONE)
 	{
+		// Stop at the first matching mode or the end of this cable group.
 		for (; (mode->flags & k_mode_cable) == first_cable; mode++)
 		{
 			if (cable == AV_PACK_HDTV && !(allowed_high & mode->flags) && (mode->flags & k_mode_high_definition))
@@ -163,6 +165,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 		}
 		return E_FAIL;
 found:
+		// Check the first match against the console settings. A rejection ends the search.
 		video = mode->mode;
 		if (video == 0)
 			return E_FAIL;
@@ -173,6 +176,7 @@ found:
 		if (video == 0)
 			return E_FAIL;
 	}
+	// Queue the mode and its gamma table together.
 	display_format = format;
 	display_pitch = pitch;
 	display_mode = video;

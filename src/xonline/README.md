@@ -1,8 +1,8 @@
 # xonline: the online service
 
 This library is the client of the online service: signing in, friends, messages, teams, finding a match, statistics, files. The game (*the
-title* in the comments) makes it with `XOnlineStartup` (3a0c39) and signs in with `XOnlineLogon` (3a0641). Most calls of the game stand in
-[api.cpp](api.cpp), the others in the file of their subject. Below the library is the [network library](../xnet/README.md). Two files of
+title* in the comments) makes it with `XOnlineStartup` (3a0c39) and signs in with `XOnlineLogon` (3a0641). [api.cpp](api.cpp) has 45 of the 93 public
+functions. The others are in the files of their subjects. Below the library is the [network library](../xnet/README.md). Two files of
 [src/xonlines](../xonlines) belong to it as well.
 
 ## Start here
@@ -15,14 +15,13 @@ title* in the comments) makes it with `XOnlineStartup` (3a0c39) and signs in wit
 ## How it works
 
 **Tasks.** A call that needs a server does not wait for it. It returns a *task*, a record of work under way, or adds to a task that is
-there. The game calls `XOnlineTaskContinue` (3a0620) again and again, and each time the task does what it can do without waiting: it calls
-the function in the task's `run`. The result 0 means "not finished", below 0 is an error, and `k_online_done` the end. Some tasks have other
+there. The game calls `XOnlineTaskContinue` (3a0620) again and again, and the library calls the function in the task's `run`.
+Some steps wait for a smaller task to finish. The result 0 means "not finished", below 0 is an error, and `k_online_done` the end. Some tasks have other
 results above 0 and go on.
 
 **Signing in.** The steps are the states of `c_client::logon_continue`.
 
-1. `c_client::logon_start` ([logon_start.cpp](logon_start.cpp)) looks for the network cable and completes the list of services, because some
-   need others.
+1. `c_client::logon_start` ([logon_start.cpp](logon_start.cpp)) looks for the network cable, and adds the services that others need.
 2. The task waits until the console has an address. Without a router or a name server the logon ends. From here on it has 90 seconds. If the
    network library asks for it, `c_client::router_run` ([router_task.cpp](router_task.cpp)) meanwhile asks the home router to pass a port
    on. If that fails the logon goes on.
@@ -41,27 +40,30 @@ results above 0 and go on.
 8. Now the result is `k_online_logged_on`. The game goes on calling the task: it notices a lost connection, and fetches messages
    (`c_client::messages_step` in [message_server.cpp](message_server.cpp)).
 
+**Which server is asked what.** With nothing saved, three *ticket servers* first, by name and with single datagrams: one for the console's account, one for the ticket
+for users and console, one for that for the services, which brings all other addresses. Then through the channel: presence, signatures, the test of the router.
+
 **A logon that fails.** The step that fails puts its error into `status` of the task. The game sees many of them only as
 `k_online_cannot_log_on`: the last lines of `c_client::logon_continue` put that in their place. The request for the ticket has a proof that the
 user's own secret is known, not the secret: `ticket_encode_request` ([kerberos_requests.cpp](kerberos_requests.cpp)), and
 `ticket_decode_reply` reads what the server says to it.
 
-**A request to a service.** `c_client::web_request_init` ([web_request.cpp](web_request.cpp)) takes the address of the service.
+**A request to a service.** `c_client::web_request_init` ([web_request.cpp](web_request.cpp)) looks up the service address unless the caller supplies one.
 `c_client::web_request_begin_call` ([web_request_frame.cpp](web_request_frame.cpp)) decides whether the call comes too soon after the last
-one of the same kind: then it waits, fails, or makes that one end and waits. Each call of `c_client::web_request_run_steps` connects, sends
-or receives, and stops if one of these takes too long. It speaks HTTP, the protocol of the web, inside the protected channel.
+one of the same kind. The method's flags can make it wait, fail or replace the previous call and wait.
+`c_client::web_request_run_steps` runs one step at a time. A change of state restarts the timeout if one is set.
+Most service requests use HTTP, the protocol of the web, inside the protected channel.
 
 **A download that breaks off.** `c_client::package_run` ([package_steps.cpp](package_steps.cpp)) installs a package while it comes in. A
 file in its folder, `cache.xcd`, keeps how far it has come, so that another attempt could ask for the rest only. But
-`c_client::storage_download` ([storage_download.cpp](storage_download.cpp)) deletes that file before it starts: a new attempt begins from
-zero.
+`c_client::storage_download` ([storage_download.cpp](storage_download.cpp)) normally deletes that file first, so it starts over.
 
 ## The files
 
 | File | What it does |
 | --- | --- |
 | **The frame** | |
-| [api.cpp](api.cpp) | Most functions that the game calls. Each hands over to a method of the client. |
+| [api.cpp](api.cpp) | 45 public functions. Each hands over to a method of the client. |
 | [client.cpp](client.cpp) | Makes and frees the client. Answers questions about the logon. |
 | [task.cpp](task.cpp) | Lets a task go on, or ends it. |
 | [memory.cpp](memory.cpp) | Takes memory from the game or from the library's own heap. |
@@ -90,14 +92,14 @@ zero.
 | [web_download.cpp](web_download.cpp) | The same for large answers, which go on block by block. |
 | [web_request_frame.cpp](web_request_frame.cpp) | How often each kind of call is allowed, connecting, time-outs. |
 | [web_request_head.cpp](web_request_head.cpp) | Writes and reads the lines of HTTP. |
-| [service_tasks.cpp](service_tasks.cpp) | Requests with a fixed page, or in a single packet that is repeated. |
+| [service_tasks.cpp](service_tasks.cpp) | Requests with a fixed page, or in a datagram that can be sent again. |
 | **Friends and players** | |
 | [friends_start.cpp](friends_start.cpp) | Starts the tasks for friends. Fetches the lists at the logon. |
 | [friends_requests.cpp](friends_requests.cpp) | Their messages to the server, and who waits for which answer. |
 | [friends_lists.cpp](friends_lists.cpp) | Searches the lists, and copies one for the game. |
 | [friends_entries.cpp](friends_entries.cpp) | The order of a list, and changes of single friends. |
 | [friends_files.cpp](friends_files.cpp) | The lists on the disk, and an invitation that is kept for another game. |
-| [friends_answers.cpp](friends_answers.cpp) | What a player does with friends: ask, remove, answer an invitation. |
+| [friends_answers.cpp](friends_answers.cpp) | Answers friend requests and invitations, removes friends and saves invitations. |
 | [friends_player_task.cpp](friends_player_task.cpp) | Takes the news about one player's friends from the server: who has come, gone, or changed. |
 | [friends_small.cpp](friends_small.cpp) | Small functions that the other files about friends include. |
 | [blocked_users.cpp](blocked_users.cpp) | The players that somebody has blocked. |
@@ -110,7 +112,7 @@ zero.
 | [title_names.cpp](title_names.cpp) | Names of games, for the list of friends. |
 | **Messages and teams** | |
 | [message_server.cpp](message_server.cpp) | Fetches and deletes messages, and decides which request comes next. |
-| [message_list.cpp](message_list.cpp) | The list in memory. Tells the game what is new or gone. |
+| [message_list.cpp](message_list.cpp) | The list in memory. Tells listeners what is new or gone. |
 | [message_requests.cpp](message_requests.cpp) | Invitations and other requests that may carry a message. |
 | [message_draft.cpp](message_draft.cpp) | The parts of a message, for one to send and one that has come. |
 | [message_tasks.cpp](message_tasks.cpp) | Sends a message: first its files, then the message. |
@@ -121,7 +123,7 @@ zero.
 | [text_check.cpp](text_check.cpp) | Asks the server whether a text is allowed. |
 | **Matches and statistics** | |
 | [match.cpp](match.cpp) | Offers a match, and searches for one. |
-| [arbitration.cpp](arbitration.cpp) | Registers for a round and reports its end, for a server that compares what all consoles say. |
+| [arbitration.cpp](arbitration.cpp) | Registers for a round, asks for more time and reports its end. |
 | [stats_tasks.cpp](stats_tasks.cpp) | Writes and reads statistics. |
 | [stats_results.cpp](stats_results.cpp) | What came back from both. |
 | [stats_changes.cpp](stats_changes.cpp) | Packs the statistics that go with the report of a round. |
@@ -154,5 +156,7 @@ zero.
 - `c_client::task_close` ends a task at any time, by the function in its `cleanup`. The game closes what it was given; a part of a larger
   task is ended by that one. Results lie in the task: take them before.
 - Closing the task of the logon signs out.
-- The *event* of a task is set when another step may achieve something. The game can sleep until then.
+- A task can signal an *event* when it has more work. Without an event the game can keep calling the task each frame.
 - Only `XOnlineStartup` and `XOnlineCleanup` take a lock. Nothing keeps two threads from calling the same task at the same time.
+- The library also runs outside of the console, against made-up servers: [NATIVE_ONLINE.md](../../docs/NATIVE_ONLINE.md) shows for each subject who
+  says what, and what a game has to call.

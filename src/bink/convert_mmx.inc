@@ -1,7 +1,7 @@
 ; The common part of the MMX converters. Every one of them converts two rows of the picture and leaves the pointers of what it has
 ; used after the last pixel, except rgba5551_odd_mmx, see there. The count is that of one row, in groups of four pixels, even for
 ; those that take eight at a time.
-; Registers, except in the YUY2 converters:
+; Registers for MMX except YUY2. The table lookup in gray_16_table uses other registers.
 ;   with colors       edi = to, edx = brightness, ebp = U, ebx = V, ecx = transparency; eax is an index for the tables, and at the end
 ;                     of each round it says where the row ends on the surface
 ;   without colors    esi and edi = to, ecx and edx = brightness, for the first and the second row; eax = where the row ends

@@ -1,0 +1,41 @@
+# Heap objects. Names beginning with ?? or _$ are compiler symbols. Look them up with @symbol in the source.
+329d20 c_area_source::c_area_source | Constructs the default source of virtual memory without reserving any areas.
+329e10 c_area_source::~c_area_source | Leaves outstanding areas allocated when the source is destroyed.
+329e20 ??_Gc_area_source@@UAEPAXI@Z | Destroys an area source and frees its storage if requested.
+32a7b0 ??_Gc_heap@@QAEPAXI@Z | Destroys the heap and frees its storage if requested.
+32a7d0 ??_Gc_new_pages@@QAEPAXI@Z | Destroys the page manager and frees its storage if requested.
+32a7f0 ??_Gc_find@@QAEPAXI@Z | Destroys the page table and frees its storage if requested.
+32a810 ??_Gc_cache@@QAEPAXI@Z | Destroys a cache and frees its storage if requested.
+32a830 ??_Gc_thread_safe@@QAEPAXI@Z | Destroys the heap lock and frees its storage if requested.
+32a850 c_front_end::c_front_end | Builds the heap, caches, page tables and lock. Invalid sizes or a failed allocation raise an exception.
+32ac90 c_front_end::~c_front_end | Dismantles a live heap and releases its share of the common page table.
+32ae00 ??_Gc_front_end@@UAEPAXI@Z | Destroys the front end and frees its storage if requested.
+32ae90 c_spinlock::c_spinlock | Sets the spin and waiter limits on a free lock without a semaphore.
+32b070 c_spinlock::~c_spinlock | Closes the lock's semaphore if it has one and reports failure.
+32b0e0 c_new_pages::c_new_pages | Allocates the page header groups and the first block table together. Reports invalid sizes or allocation failure.
+32bd20 c_new_pages::~c_new_pages | Releases the pages and the blocks of permanent memory.
+32c3e0 c_heap::~c_heap | Disables the heap, clears its caches and releases its pages and size tables.
+32c490 c_heap::c_heap | Builds tables that map allocation sizes to caches. Reports invalid sizes or allocation failure.
+32cdf0 c_find::c_find | Allocates the page table and recent address table together. Reports invalid sizes or allocation failure.
+32d600 c_find::~c_find | Destroys the hash lists and returns the area holding both tables.
+32e020 c_cache::c_cache | Sets the stack capacity and reuse policy of a cache. Reports invalid capacities.
+32ea30 c_cache::~c_cache | Reports a failure if the cache stacks are still active.
+32ec10 c_thread_safe::c_thread_safe | Starts the heap lock without an owner and records whether threads must take it.
+32ed60 c_thread_safe::~c_thread_safe | Reports a failure if a thread still holds the heap lock.
+32ee20 c_system_limits::c_system_limits | Counts a user and sets the memory and page sizes for the first user.
+32ee60 c_system_limits::~c_system_limits | Decrements the number of users of the system limits.
+32ee70 c_list::c_list | Starts a list with both links null.
+32efa0 c_list::~c_list | Clears both links without freeing any entries.
+32f010 c_find_link::c_find_link | Starts a page with empty links for its bucket, header group and local page table.
+32f070 c_find_link::~c_find_link | Clears a page's local table, header group and bucket links without removing it from their lists.
+32f0d0 c_page::c_page | Sets the page address, size and owner and marks all allocations free.
+32f6e0 c_page::~c_page | Increments the page version so that a saved reference can be recognized as old.
+32f740 c_connections::c_connections | Starts a bucket without a heap, parent or page tables.
+32f820 c_connections::~c_connections | Clears the bucket's links to its heap, parent and page tables.
+32fcd0 c_bucket::~c_bucket | Runs the base destructors without freeing pages itself.
+32fd20 c_bucket::c_bucket | Calculates the capacity of a page and selects how to locate allocations. Reports incompatible sizes.
+32fea0 c_sharelock::c_sharelock | Starts a lock with no readers or writer and reports invalid spin or reader limits.
+3300d0 c_sharelock::~c_sharelock | Closes the reader and writer semaphores if present and reports any failure.
+379610 _$E1 | Constructs the lock that guards the shared page table's user count.
+379c20 _$E2 | Destroys the lock that guards the shared page table's user count.
+379c30 _$E5 | Destroys the shared page table's thread guard at exit.

@@ -31,9 +31,12 @@ enum
 	k_number_underflow = 1,             // the results of __strgtold12; 0: none of these. A number whose exponent is within k_max_exponent, but
 	                                    // which does not fit into the long form, becomes infinite or 0, and the result is still 0
 	k_number_overflow = 2,
-	k_no_number = 4,
-	k_sign_of_result = 0x80000000       // in a float, and in the high half of a double
+	k_no_number = 4
 };
+
+// The sign in a float, and in the high half of a double. It has an enum of its own, because it makes that unsigned for a compiler of today, and
+// -k_max_exponent has to be negative.
+enum { k_sign_of_result = 0x80000000 };
 
 enum { _converted_well = 0, _converted_too_large = 1, _converted_too_small = 2 };   // the results of _ld12cvt
 
@@ -192,6 +195,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// Each whole digit beyond the buffer adds a power of ten to the digits kept.
 		case _in_number:
 			any_digits = 1;
 			for (; IS_DIGIT(c); c = *p++)
@@ -210,6 +214,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				state = after_digits(c, p);
 			break;
 
+		// Leading fractional zeros move the point without taking up space in the buffer.
 		case _in_decimals:
 			any_digits = 1;
 			has_point = 1;
@@ -244,6 +249,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// The exponent letter needs a digit, possibly after a sign.
 		case _after_e:
 			fallback = p - 2;
 			if (c >= '1' && c <= '9')
@@ -309,6 +315,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				int value;
 				has_exponent = 1;
 				value = 0;
+				// Once the exponent is out of range, skip the remaining digits to find the end of the number.
 				for (; IS_DIGIT(c); c = *p++)
 				{
 					value = value * 10 + (c - '0');
@@ -326,6 +333,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// A sign alone can introduce the exponent if the caller allows the short form.
 		case _after_digits_sign:
 			if (short_exponent)
 			{
@@ -414,6 +422,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 		high = 0;
 		low = 0;
 	}
+	// Set the magnitude to infinity or zero on a range error, then apply the sign even to zero.
 	if (overflow)
 	{
 		stored_exponent = k_long_double_special;
@@ -485,7 +494,7 @@ extern "C" int __cdecl _RoundMan(unsigned long *fraction, int precision)
 	return carry;
 }
 
-// Copies the fraction `from` to `to`.
+// Copies all three 32-bit words of the working fraction from source to destination.
 // @retail 0x328af8
 extern "C" void __cdecl _CopyMan(unsigned long *to, unsigned long *from)
 {
@@ -504,7 +513,7 @@ extern "C" int __cdecl _IsZeroMan(unsigned long *fraction)
 	return 1;
 }
 
-// Shifts a fraction to the right by `count` bits.
+// Shifts the 96-bit fraction right by count bits, filling the high bits with zeros.
 // @retail 0x328b2c
 extern "C" void __cdecl _ShrMan(unsigned long *fraction, int count)
 {
@@ -543,6 +552,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	fraction[0] = from->high;
 	fraction[1] = from->low;
 	fraction[2] = from->extra << 16;
+	// 0, or a number that is denormal in the long form already, and so too small for the two others
 	if (exponent == -k_long_double_bias)
 	{
 		value = 0;
@@ -556,6 +566,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	}
 	else
 	{
+		// rounded, a number can become the next power of two. Then: too small even for a denormal one, denormal, too large, or normal
 		_CopyMan(saved, fraction);
 		if (_RoundMan(fraction, format->precision))
 			exponent++;
@@ -591,6 +602,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 			result = _converted_well;
 		}
 	}
+	// sign, exponent and fraction, from the highest bit down; a double has the rest of the fraction in its lower half
 	value <<= 31 - format->exponent_bits;
 	value |= sign ? k_sign_of_result : 0;
 	value |= fraction[0];
@@ -604,21 +616,21 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	return result;
 }
 
-// Turns a number in the long form into a double. Returns what _ld12cvt returns.
+// Rounds an extended value to a double. Reports overflow for infinity and underflow for denormals or values lost to zero.
 // @retail 0x328cff
 extern "C" int __cdecl long_double_to_double(s_long_double *from, s_double_bits *to)
 {
 	return _ld12cvt(from, to, &g_double_format);
 }
 
-// Turns a number in the long form into a float. Returns what _ld12cvt returns.
+// Rounds an extended value to a float. Reports overflow for infinity and underflow for denormals or values lost to zero.
 // @retail 0x328d15
 extern "C" int __cdecl long_double_to_float(s_long_double *from, unsigned long *to)
 {
 	return _ld12cvt(from, to, &g_single_format);
 }
 
-// Reads the double at the start of a text. Returns what _ld12cvt returns. A text without a number gives 0.0 and _converted_well.
+// Reads a leading double. Only the final conversion reports range errors. No number or an earlier underflow gives 0 and success.
 // @retail 0x328d2b
 extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 {
@@ -628,7 +640,7 @@ extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 	return long_double_to_double(&value, result);
 }
 
-// Reads the float at the start of a text. Returns what _ld12cvt returns. A text without a number gives 0.0 and _converted_well.
+// Reads a leading float. Only the final conversion reports range errors. No number or an earlier underflow gives 0 and success.
 // @retail 0x328d58
 extern "C" int __cdecl text_to_float(unsigned long *result, const char *text)
 {

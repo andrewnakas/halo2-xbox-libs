@@ -20,7 +20,7 @@ struct s_input_descriptor
 	byte subtype;                 // 0x5
 	byte in_size;                 // 0x6: bytes of a report from the device, with its header
 	byte out_size;                // 0x7: the same of a report to it
-	word unknown_08[4];           // nothing here looks at them
+	word optional_tail[4];        // The driver accepts a descriptor without these last eight bytes.
 };
 CHECK_SIZE(s_input_descriptor, 0x10);
 #pragma pack(pop)
@@ -39,7 +39,7 @@ CHECK_SIZE(s_input_descriptor, 0x10);
 #define k_gamepad_button_least 0x20       // an analog button with less does not count as pressed
 #define k_gamepad_digital_buttons 0x3f    // the digital buttons of the first byte that count as use of the gamepad
 
-// Only one device is attached at a time.
+// Only one device is being attached at a time.
 extern s_input_descriptor g_attach_descriptor;
 extern s_request g_attach_request;
 extern byte g_attach_index;               // the number of its record; nothing reads it
@@ -206,7 +206,7 @@ void __stdcall input_report_done(s_request *request, void *context)
 		device->type->new_data(input);
 		input->flags |= k_input_new_data;
 		input->packet_number++;
-		input->field_4 = 0;
+		input->unused_4 = 0;
 		request->length = device->in_size;
 		if (input->flags & k_input_polls)
 			device->node->send_request(request);
@@ -249,9 +249,9 @@ void __stdcall input_halt_cleared(s_request *request, void *context)
 		device->node->reset_device();
 }
 
-// Takes over the data of a gamepad's report. An analog button below k_gamepad_button_least becomes 0. While an analog button or
-// one of k_gamepad_digital_buttons is pressed the console does not switch itself off; the rest of the data does not count for
-// that. A report shorter than its header changes nothing.
+// Takes over the data of a gamepad's report. An analog button below k_gamepad_button_least becomes 0. A report with an analog
+// button at or above that threshold or one of k_gamepad_digital_buttons pressed resets the power-down timer. The sticks do
+// not count. A report shorter than its header leaves the data alone.
 // @retail 0x40a3dd
 void __fastcall input_new_gamepad_data(s_input *input)
 {
@@ -510,9 +510,9 @@ void __fastcall input_close(s_input *input)
 
 // Sends a report to an input device, through the output endpoint if that is open, else through the control endpoint. Returns
 // ERROR_IO_PENDING while the report is under way; `feedback` must stay in memory until feedback->status becomes something else.
-// Then input_feedback_done has put the result there and signaled the event of the handle feedback->event. A handle that is no
-// event is ignored. Returns another Win32 error if the report cannot be sent: ERROR_NOT_SUPPORTED if the device takes none and
-// ERROR_DEVICE_NOT_CONNECTED if it was taken out, both without signaling the event, or the error of USB, after signaling it.
+// input_feedback_done puts the result there before it signals the event, if any. An invalid event handle is cleared.
+// Returns another Win32 error if the report cannot be sent. ERROR_NOT_SUPPORTED means the device takes none and
+// ERROR_DEVICE_NOT_CONNECTED means the device is absent. Neither signals the event. The callback handles USB errors.
 // @retail 0x40a8f2
 dword __fastcall input_send_feedback(s_input *input, s_feedback *feedback)
 {
@@ -582,8 +582,8 @@ void __stdcall input_try_keyboard_or_mouse(s_request *request, void *context)
 		input_reject_attach(device);
 }
 
-// Accepts a new input device after its descriptor has arrived, or refuses it if its type is not linked in or its reports do not
-// fit into the packets of its endpoints. After an error, or if this is no such descriptor, input_try_keyboard_or_mouse goes on.
+// Accepts a linked type if the input size is in range and each interrupt endpoint can carry its report. Otherwise refuses it.
+// If the descriptor request fails or the descriptor header is invalid, input_try_keyboard_or_mouse goes on.
 // @retail 0x40aafe
 void __stdcall input_descriptor_read(s_request *request, void *context)
 {
@@ -694,7 +694,7 @@ dword __fastcall input_open_at(s_input_type *type, dword slot, s_input **out, s_
 		}
 	}
 	result = usb_win32_error(status);
-done:
+done:               // On failure close any partially opened device after lowering the interrupt level.
 	KfLowerIrql(irql);
 	if (must_close)
 		input_close(input);

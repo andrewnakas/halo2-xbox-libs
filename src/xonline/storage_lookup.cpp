@@ -115,6 +115,7 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {
 	HRESULT result = 0;
+	// Resume the cache operation or the server request left by the previous call.
 	switch (task->state)
 	{
 	case k_lookup_open_cache:
@@ -149,6 +150,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				task->state = k_lookup_failed;
 				goto done;
 			}
+			// of all names that fit, the longest one that is still valid
 			while (task->query.found)
 			{
 				if (CompareFileTime(&task->record.expires, &now) > 0)
@@ -210,6 +212,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			}
 		}
 		break;
+	// With no usable record, ask the server for the full name in UTF-8.
 	case k_lookup_ask:
 		text_to_utf8(&task->length, (byte *)task->text, task->name);
 		result = web_request_init(k_service_file_names, k_lookup_method, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer),
@@ -233,6 +236,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			break;
 		}
 		{
+			// Keep the answer even if the cache cannot save it.
 			memset(&task->record, 0, sizeof(task->record));
 			task->record.server = task->answer.server;
 			task->record.expires = task->answer.expires;
@@ -259,6 +263,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				task->state = k_lookup_done;
 				break;
 			}
+			// Restore the usual cache comparison before storing the name from the reply.
 			cache_set_compare(task->cache, 0);
 			result = cache_store(task->cache, task->cache_task, task->record.name, 0, k_save_now);
 			if (FAILED(result))
@@ -309,7 +314,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		result = task->result;
 		break;
 	}
-done:
+done:               // An error or a request for another call can skip the rest of the switch.
 	return result;
 }
 

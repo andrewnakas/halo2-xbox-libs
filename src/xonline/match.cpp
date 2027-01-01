@@ -32,7 +32,7 @@
 struct s_match_row                // a session that was found
 {
 	dword size;                   // bytes, with the attributes
-	byte unknown_04[0x50 - 4];    // nothing here looks at it
+	byte session_details[0x50 - 4];  // the title reads the session ID, host address and player counts here
 	dword count;                  // 0x50
 	dword offsets[1];             // 0x54: of its attributes, from the start of the row; these follow
 };
@@ -160,7 +160,7 @@ HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dwo
 	{
 		byte *data = task->answer;
 		byte *row = data + k_answer_head;
-		byte *end = (byte *)task->answer_size + (dword)data;
+		byte *end = data + task->answer_size;
 		for (dword i = 0; i < task->row_limit; i++)
 		{
 			if (row + offsetof(s_match_row, offsets) > end)
@@ -254,7 +254,7 @@ HRESULT c_client::match_search_results_length(dword rows, dword count, const s_q
 	return size * rows + k_answer_spare;
 }
 
-// Returns how many bytes the attributes take in a request, with their offsets; if wanted, only those that have changed.
+// Counts the bytes reserved for attributes and their offsets, optionally only for changes. A byte array counts even without a data pointer.
 // @retail 0x3b3356
 dword c_client::match_packed_size(long changed_only, dword count, const s_query_attribute *attributes)
 {
@@ -280,8 +280,8 @@ dword c_client::match_packed_size(long changed_only, dword count, const s_query_
 	return size;
 }
 
-// Packs attributes at `out` and notes the offset of each from `base`; if wanted, only those that have changed. Texts go out as UTF-8 with their
-// zero.
+// Packs attributes at `out` and notes the offset of each from `base`; if wanted, only those that have changed. Each is its id and then its value,
+// which k_query_null does not have. Texts include their UTF-8 zero. Texts and byte arrays have a size word. A null data pointer omits the array.
 // @retail 0x3b33ce
 void c_client::match_pack_attributes(long changed_only, const void *base, dword count, const s_query_attribute *attributes, dword *offsets, byte *out)
 {

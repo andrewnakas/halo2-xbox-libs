@@ -1,8 +1,8 @@
 // Online library: the tasks that do the work of all requests that have to do with messages: making and freeing them, storing the files, sending, the
 // answer. A new task is in the state k_task_finished. When it is started, one that carries a message (task->draft) with files goes through
-// k_task_uploading, once for each file, then k_task_sent, then k_task_finished; one without files begins with k_task_sent.
+// k_task_uploading for all the files, then k_task_sent, then k_task_finished. One without files begins with k_task_sent.
 //   message_task_send    starts a task of message_requests.cpp; messages_send (message_server.cpp) starts its own
-//   messages_send_step   goes on with both: it is the run of a task of messages_send, and message_request_step calls it for the others
+//   messages_send_step   goes on with both: it is the run of a task of messages_send, and message_task_step_carrier calls it for the others
 //   message_task_close   the end
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -13,7 +13,7 @@
 struct s_send_reply
 {
 	dword type;
-	byte unknown_04[0x20 - 4];    // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
+	byte header_tail[0x20 - 4];   // 0x4: the bytes between type and result. The client skips them.
 	HRESULT result;               // 0x20
 	word count;                   // 0x24
 	struct { qword id; HRESULT result; } users[1]; // 0x26: for each receiver
@@ -79,8 +79,6 @@ s_request_info *c_client::message_task_get_info(s_message_task *task)
 	return (s_request_info *)task->post.data;
 }
 
-// Returns the place of the user who has begun a task. It is also called with a message to send, and gives the flags of that: s_draft.flags
-// is at the same place, and the linker has joined the two functions, which had the same code.
 // @retail 0x3a9208
 long c_client::message_task_get_user(s_message_task *task)
 {
@@ -116,7 +114,7 @@ void c_client::message_task_close(s_message_task *task)
 }
 
 // Waits for the answer to a deletion. Returns 0 while it waits, then k_online_done or an error at each call: k_online_bad_reply if the answer is
-// missing or wrong, or what the server says. After an error the list is read again, because the message is gone here.
+// missing or wrong, or what the server says. An error marks the list for another read because the message is gone here.
 // @retail 0x3a9407
 HRESULT c_client::messages_delete_step(s_message_task *task)
 {
@@ -159,9 +157,9 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 }
 
 // Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. The requests to other
-// services go through here, too, but of their reply it only checks that there is one with the status k_http_ok; the caller, message_request_step,
-// reads it.
-// Returns 0 while it works, then the same result at each call: k_online_done, k_messages_not_to_all if a receiver got an error,
+// services go through here, too. For those it checks for a reply with status k_http_ok and passes on the web result. The caller,
+// message_request_step, reads the reply.
+// Returns 0 while it works. For an ordinary send it then returns k_online_done, k_messages_not_to_all if a receiver got an error,
 // k_online_bad_reply if the answer is missing or wrong (a result of 0 for a receiver is wrong, too), or the error of an upload, of the request
 // or of the server. At the end the task lets go of the message.
 // @retail 0x3a94b5
@@ -196,6 +194,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 				if (data->count >= 1)
 				{
 					word failed = 0;
+					// Count the failed recipients unless a zero result ends the loop early.
 					for (word i = 0; i < data->count; i++)
 					{
 						if (data->users[i].result & 0x80000000)   // an error
@@ -211,18 +210,21 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 				}
 			}
 		}
-bad:
+bad:                // A zero result joins missing and malformed replies here.
 		result = k_online_bad_reply;
 		goto finished;
 	case k_task_uploading:   // the last of `uploads` is being stored; when it is there, comes the one in front of it or the request
 		{
-			s_message_file *file = &task->draft->uploads[task->draft->upload_count - 1];
+			s_message_file *file;
+			file = &task->draft->uploads[task->draft->upload_count - 1];
 			result = task_continue(file->task);
 			if (result != 0)
 			{
 				qword progress_total;        // what the upload counts as in task->total_size and draft->uploaded
-				s_message_attribute *attribute = &task->draft->attributes.items[file->attribute].attribute;
-				s_named_file *info = (s_named_file *)(task->draft->data + attribute->offset);
+				s_message_attribute *attribute;
+				s_named_file *info;
+				attribute = &task->draft->attributes.items[file->attribute].attribute;
+				info = (s_named_file *)(task->draft->data + attribute->offset);
 				if (info->size == 0)
 				{
 					// A folder: its size is known only now and goes into the request, which has a copy of the attributes. It is the total
@@ -258,13 +260,14 @@ bad:
 					START_UPLOAD(result, task->user, task->draft, file, info, 1 << k_storage_from_own_heap, task->event);
 					if (FAILED(result))
 						goto finished;
-					goto running;
 				}
+				else
 				{
 					// all files are stored: the request itself, for the message service or, from s_post, for another one
 					long service, method;
 					const char *url;
-					byte *body = task->data;
+					byte *body;
+					body = task->data;
 					dword body_size, reply_size;
 					byte *reply;
 					if (task->run == &c_client::messages_send_step)
@@ -291,21 +294,11 @@ bad:
 					result = web_request_init(service, method, url, reply, reply_size, 0, 0, body, body_size, k_request_timeout, task->event,
 						&task->request, 0, 0);
 					if (FAILED(result))
-					{
-finished:                                                      // the end in all cases, well or not
-						release_draft(task);
-						task->request.result = result;
-						task->state = k_task_finished;
-						return result;
-					}
-					else
-					{
-						task->request_open = 1;
-						task->state = k_task_sent;
-running:
-						result = 0;
-					}
+						goto finished;
+					task->request_open = 1;
+					task->state = k_task_sent;
 				}
+				result = 0;
 			}
 			break;
 		}
@@ -313,7 +306,12 @@ running:
 		result = task->request.result;
 		break;
 	}
-done:
+done:               // Pending requests return here with the draft still in use.
+	return result;
+finished:                                                      // the end in all cases, well or not
+	release_draft(task);
+	task->request.result = result;
+	task->state = k_task_finished;
 	return result;
 }
 
@@ -332,16 +330,16 @@ void c_client::message_task_set_user(s_message_task *task, long old_user, long u
 	task->user = user;
 }
 
-// Does the same as message_task_close, for the requests to other services (message_requests.cpp).
+// Cancels any upload, releases the message and closes the request carrying it to another service.
 // @retail 0x3a9e2f
 void c_client::message_task_close_carrier(s_message_task *task)
 {
 	message_task_close(task);
 }
 
-// Stores the files of a message and sends its request to another service (message_requests.cpp). Returns 0 while it works, then k_online_done or
-// an error. It is messages_send_step that does this; as task->run is another function here, it only checks that a reply has come with the
-// status k_http_ok, and the caller has to look at the content.
+// Stores the files of a message and sends its request to another service (message_requests.cpp). Returns 0 while it works, then
+// the result of the upload on failure or of the request. messages_send_step checks for a reply with status k_http_ok and leaves
+// the content to the caller.
 // @retail 0x3a9e34
 HRESULT c_client::message_task_step_carrier(s_message_task *task)
 {

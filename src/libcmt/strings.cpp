@@ -30,7 +30,7 @@ extern "C" int __cdecl _strnicmp(const char *a, const char *b, size_t count)
 	return 0;
 }
 
-// Compares two strings without regard to case. Returns what _strnicmp returns.
+// Compares strings ignoring case. Returns zero for a match, negative if a sorts first and positive if b sorts first.
 // @retail 0x3205a1
 extern "C" int __cdecl _stricmp(const char *a, const char *b)
 {
@@ -90,7 +90,7 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 // Copies at most `count` characters and fills the rest up with zeros. There is no 0 at the end if the text has `count` characters or
 // more. Returns `to`. It copies single bytes until `from` is aligned, then four at a time until one of them is the end.
 // @asm 0x3203e0
-extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, unsigned int count)
+extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, size_t count)
 {
 	__asm
 	{
@@ -108,7 +108,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 		shr ecx, 2
 		jne copy_words
 		jmp copy_tail
-	align_source:
+	align_source:   // Copy up to the first aligned word unless the string or the count ends first.
 		mov al, [esi]
 		add esi, 1
 		mov [edi], al
@@ -122,7 +122,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 		mov ebx, ecx
 		shr ecx, 2
 		jne copy_words
-	last_bytes:
+	last_bytes:     // A short remainder after the whole words goes through the byte loop.
 		and ebx, 3
 		je full
 	copy_tail:
@@ -168,7 +168,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 		pop edi
 		ret
 
-	store_word:
+	store_word:     // A word with no zero can be copied intact.
 		mov [edi], edx
 		add edi, 4
 		sub ecx, 1
@@ -207,7 +207,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 	zero_in_0:
 		xor edx, edx
 		mov [edi], edx
-	word_with_end:
+	word_with_end:   // The word containing the terminator is complete. Fill any remaining words with zeros.
 		add edi, 4
 		xor eax, eax
 		sub ecx, 1
@@ -234,7 +234,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 // Compares at most `count` characters of two strings. Returns 0 if they are equal, -1 if `a` has the smaller character where they first
 // differ, and 1 if `b` has it.
 // @asm 0x321340
-extern "C" __declspec(naked) int __cdecl strncmp(const char *a, const char *b, unsigned int count)
+extern "C" __declspec(naked) int __cdecl strncmp(const char *a, const char *b, size_t count)
 {
 	__asm
 	{

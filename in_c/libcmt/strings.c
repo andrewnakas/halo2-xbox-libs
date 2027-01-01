@@ -21,8 +21,7 @@ char *crt_strncpy(char *to, const char *from, size_t count)
 	return to;
 }
 
-// Compares at most `count` characters. Returns 0 if they are equal, -1 if `a` has the smaller character where they first differ, and 1 if `b`
-// has it; characters are numbers without sign.
+// Compares up to `count` unsigned bytes, stopping at a null byte. Return -1 if a sorts before b, 1 if it follows b, or 0 for a match.
 // Stands for strncmp (0x321340).
 int crt_strncmp(const char *a, const char *b, size_t count)
 {
@@ -40,7 +39,7 @@ int crt_strncmp(const char *a, const char *b, size_t count)
 	return 0;
 }
 
-// Returns how many characters at the start of `text` belong to `set`, or do not belong to it, up to the end of the text.
+// Counts the initial run of bytes in `set` when `belongs` is 1, or outside the set when it is 0. Exclude the terminator.
 static size_t count_while(const char *text, const char *set, int belongs)
 {
 	unsigned char is_in_set[256] = { 0 };
@@ -72,7 +71,7 @@ char *crt_strpbrk(const char *text, const char *set)
 	return *text == 0 ? 0 : (char *)text;
 }
 
-// Returns the address of the last `c` in the text, or null if there is none. With 0 for `c` it finds the end.
+// Returns the address of the last byte equal to (char)c in the text, or null if there is none. With 0 for `c` it finds the end.
 // Stands for strrchr (0x321fa0).
 char *crt_strrchr(const char *text, int c)
 {

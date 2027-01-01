@@ -4,8 +4,8 @@
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
 ; and esp, -16`) and reads its arguments at [ebx + 8] on; arguments of functions that take them off are pushed, all others are stored to the bottom of
-; the frame; the small structure is cleared by a word that is built from a byte with shifts, 19 stores in a row; every way out has its own copy of the
-; epilogue; the filler in front of loops has the forms of that compiler. So it is here as assembly with the compiler's own registers and slots.
+; the frame. A word built from a byte with shifts clears the small structure in 19 stores. Some paths share an epilogue.
+; The filler in front of loops has the forms of that compiler. So it is here as assembly with the compiler's own registers and slots.
 ;
 ; spec, the description of a transform, 4ch bytes:
 ;   0  6: a transform of real numbers         4  order, the length is n = 2^order, up to 2^30
@@ -18,7 +18,7 @@
 ; The spectrum has n/2 + 1 complex numbers, each as two floats, real part first; Intel's names call this order CCS. The first and the last
 ; number are real: their real parts are floats 0 and n. The forward transform writes 0 as their imaginary parts, the inverse one does not look
 ; at these. For n = 1 there is a single number.
-; Results: 0, -6 bad length, -8 null pointer, -9 no memory, -15 bad order, -16 bad flag, -17 no such description.
+; Results: 0, -8 null pointer, -9 no memory, -15 bad order, -16 bad flag, -17 no such description.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -49,7 +49,7 @@
 	extern _scale_floats:near
 	extern _fft_recombine_real:near
 	extern _fft_recombine_real_to:near	; void (const float *from, float *to, int count, int direction, const float *factors)
-	extern _g_short_forward_scaled:dword	; for n = 1, 2, 4, 8: the transforms that are written out (fft_short.asm), with a factor
+	extern _g_short_forward_scaled:dword	; for n = 1, 2, 4, 8, with a factor (n = 1 here, the others in fft_short.asm)
 	extern _g_short_forward:dword	; without
 	extern _g_short_inverse_scaled:dword	; the same back
 	extern _g_short_inverse:dword
@@ -181,7 +181,7 @@ sine_order	textequ <[ebx + 20]>
 	mov esi, order
 	mov ebp, sine
 	mov edi, sine_order
-	cmp esi, 9
+	cmp esi, 9                        ; The order selects a table of input positions or a list of swaps.
 	mov dword ptr [edx + 28], 0
 	jg long_order
 	mov [esp], esi
@@ -194,13 +194,13 @@ long_order:
 	call _fft_make_swap_table
 	mov edx, spec
 	mov [edx + 28], eax
-have_order:
+have_order:                           ; Reuse the caller's sine table if there is one.
 	test eax, eax
 	je no_memory
 	mov edx, sine
 	test edx, edx
 	je make_sine
-have_sine:
+have_sine:                            ; Long transforms also need tables for joining blocks.
 	cmp esi, 10
 	jle short_factors
 	mov edx, spec
@@ -219,7 +219,7 @@ have_sine:
 	mov [ecx + 24], edx
 	xor esi, esi
 	jmp release_sine
-short_factors:
+short_factors:                        ; For a single transform, reserve room for the entire vector plus alignment.
 	mov [esp], esi
 	mov [esp + 4], ebp
 	mov [esp + 8], edi
@@ -235,7 +235,7 @@ short_factors:
 	mov edi, spec
 	mov [edi + 24], esi
 	xor esi, esi
-release_sine:
+release_sine:                         ; Only the temporary sine table made here belongs to this call.
 	mov edx, sine
 	cmp ebp, edx
 	je done
@@ -347,7 +347,7 @@ bad_order:
 	mov esp, ebx
 	pop ebx
 	ret 16
-good_order:
+good_order:                           ; Start with empty table pointers so a later failure can free a partial description.
 	push 76
 	call _ippsMalloc_8u@4
 	mov esi, eax
@@ -387,7 +387,7 @@ good_order:
 	mov [esi + 20], edx
 	mov edx, 1
 	shl edx, cl
-	cmp edi, 8
+	cmp edi, 8                        ; The flag chooses which direction to scale, or whether to share the scale between both.
 	je divide_none
 	cmp edi, 4
 	je divide_both
@@ -396,7 +396,7 @@ good_order:
 	cmp edi, 2
 	je divide_inverse
 	mov edi, 0fffffff0h
-fail:
+fail:                                 ; A bad flag or a failed table allocation discards the description.
 	mov [esp], esi
 	call _fft_delete_spec
 	mov eax, edi
@@ -414,7 +414,7 @@ divide_inverse:
 	cvtsi2ss xmm1, edx
 	divss xmm0, xmm1
 	movss [esi + 16], xmm0
-have_factor:
+have_factor:                          ; Short transforms need neither tables nor a work buffer.
 	cmp ebp, 3
 	jg long
 	mov dword ptr [esi + 24], 0
@@ -428,7 +428,7 @@ have_factor:
 	mov esp, ebx
 	pop ebx
 	ret 16
-long:
+long:                                 ; One temporary sine table supplies all the factors.
 	mov [esp], ebp
 	call _fft_make_sine_table
 	mov sine, eax
@@ -437,7 +437,7 @@ long:
 	jne have_sine
 	mov edi, 0fffffff7h
 	jmp fail
-have_sine:
+have_sine:                            ; Treat adjacent real samples as one complex sample for the half-length transform.
 	mov [esp], esi
 	lea edx, [ebp - 1]
 	mov edi, eax
@@ -451,13 +451,13 @@ have_sine:
 	mov [esp], ebp
 	mov edx, sine
 	mov [esp + 4], edx
-	call _fft_make_real_factors
+	call _fft_make_real_factors       ; Build the forward conversion from complex results to the real spectrum.
 	mov [esi + 44], eax
 	test eax, eax
 	jne have_real_factors
 	mov edi, 0fffffff7h
 	jmp fail_with_sine
-have_real_factors:
+have_real_factors:                    ; The reverse conversion needs a second set of factors.
 	mov [esp], ebp
 	mov edx, sine
 	mov [esp + 4], edx
@@ -471,7 +471,7 @@ fail_with_sine:
 	push edx
 	call _ippsFree@4
 	jmp fail
-success:
+success:                              ; Release the temporary table before returning the finished description.
 	mov edx, sine
 	push edx
 	call _ippsFree@4
@@ -585,7 +585,7 @@ good_spec:
 	mov edi, [ebp + 4]
 	cmp edi, 3
 	jg long
-	mov eax, [ebp + 8]
+	mov eax, [ebp + 8]                ; The short routine depends on the order and whether the forward result needs scaling.
 	test eax, eax
 	je no_factor
 	mov eax, from
@@ -602,7 +602,7 @@ no_factor:
 	mov [esp], eax
 	mov [esp + 4], edx
 	call _g_short_forward[edi*4]
-unpack_short:
+unpack_short:                         ; Move the last real frequency out of the first pair and supply the missing imaginary zeros.
 	mov eax, 1
 	mov ecx, edi
 	shl eax, cl
@@ -617,7 +617,7 @@ success:
 	return_success
 long:
 	align_work ebp
-have_work:
+have_work:                            ; Treat each pair of real samples as one complex input.
 	lea ecx, [edi - 1]
 	mov edx, 1
 	mov half_order, ecx
@@ -625,7 +625,7 @@ have_work:
 	cmp ecx, 9
 	mov half_length, edx
 	jle medium
-	mov edx, from
+	mov edx, from                     ; Put the pairs in transform order while copying, or swap them in place below.
 	mov eax, to
 	cmp edx, eax
 	je in_place
@@ -638,7 +638,7 @@ have_work:
 	mov edx, [ebp + 28]
 	mov [esp + 12], edx
 	call _copy_order_complex
-reordered:
+reordered:                            ; Reordered pairs can go through one radix-4 transform or a series of blocks.
 	mov edx, half_order
 	cmp edx, 10
 	jg by_blocks
@@ -666,7 +666,7 @@ by_blocks:
 	mov edi, eax
 	shl edi, cl
 	jmp recombine
-medium:
+medium:                               ; Smaller orders fold the permutation into the first pass.
 	mov edx, from
 	mov [esp], edx
 	mov edx, to
@@ -680,7 +680,7 @@ medium:
 	mov [esp + 20], esi
 	call _fft_radix4_forward_to
 	scale_forward_result
-recombine:
+recombine:                            ; Split the first complex result into the two real endpoints before joining the other pairs.
 	mov edx, to
 	movss xmm4, [edx + 4]
 	movss xmm6, [edx]
@@ -698,7 +698,7 @@ recombine:
 	call _fft_recombine_real
 	cmp edi, 1
 	je one_long
-	mov ecx, to
+	mov ecx, to                       ; Restore the separate slots for the endpoints in the caller's spectrum.
 	mov edx, [ecx + 4]
 	mov [ecx + edi*4], edx
 	mov dword ptr [ecx + edi*4 + 4], 0
@@ -782,7 +782,7 @@ good_spec:
 	mov ebp, [edi + 4]
 	cmp ebp, 3
 	jg long
-	mov eax, from
+	mov eax, from                     ; Pack the two real endpoints together for the short inverse transform.
 	mov edx, [eax]
 	mov esi, to
 	mov [esi], edx
@@ -829,7 +829,7 @@ copy_8:
 	jle copy_8
 	mov ebp, order
 	mov edi, spec
-copy_rest:
+copy_rest:                            ; Finish the interior frequencies one complex pair at a time.
 	mov esi, to
 	mov edi, from
 copy_2:
@@ -841,7 +841,7 @@ copy_2:
 	cmp eax, edx
 	jle copy_2
 	mov edi, spec
-packed:
+packed:                               ; Choose the short routine by order and whether the inverse result needs scaling.
 	mov eax, [edi + 12]
 	test eax, eax
 	je no_factor
@@ -861,7 +861,7 @@ success:
 	return_success
 long:
 	align_work edi
-have_work:
+have_work:                            ; Combine the endpoints first. Their sum and difference make the first complex sample.
 	lea ecx, [ebp - 1]
 	mov edx, 1
 	mov half_order, ecx
@@ -881,14 +881,14 @@ have_work:
 	mov eax, to
 	movss [eax], xmm4
 	movss [eax + 4], xmm5
-	mov [esp], ecx
+	mov [esp], ecx                    ; Rebuild the remaining pairs from opposite ends of the spectrum.
 	mov [esp + 4], eax
 	mov [esp + 8], edx
 	mov dword ptr [esp + 12], 0ffffffffh
 	mov edx, [edi + 48]
 	mov [esp + 16], edx
 	call _fft_recombine_real_to
-	mov edx, half_order
+	mov edx, half_order               ; Smaller orders can read the inputs in transform order during the first pass.
 	cmp edx, 9
 	jg long_order
 	mov edx, to
@@ -912,7 +912,7 @@ have_work:
 	mov [esp + 8], ebp
 	call _scale_floats
 	jmp release_work
-long_order:
+long_order:                           ; Larger orders need a separate permutation before the in-place transform.
 	mov edx, to
 	mov ecx, half_length
 	mov [esp], edx
@@ -942,7 +942,7 @@ long_order:
 	mov [esp + 8], ebp
 	call _scale_floats
 	jmp release_work
-by_blocks:
+by_blocks:                            ; The longest transforms split the work into blocks.
 	mov [esp], edi
 	mov edx, to
 	mov ecx, half_order
@@ -950,7 +950,7 @@ by_blocks:
 	mov [esp + 8], ecx
 	mov [esp + 12], esi
 	call _fft_inverse_long
-release_work:
+release_work:                         ; Free the work buffer only if this call supplied it.
 	release_work_and_return
 	allocate_work_or_fail
 _ippsFFTInv_CCSToR_32f@16	endp

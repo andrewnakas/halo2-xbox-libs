@@ -66,6 +66,7 @@ void decoder_prime_speech(s_wmav_decoder *decoder)
 
 	if (decoder->order > 1 && decoder->order <= k_most_order)
 	{
+		// the last history_samples samples in front of the output; counted in bytes only for the compiler (docs/STEERED.md)
 		music = (float *)((byte *)decoder->output - (decoder->history_samples << 2));
 		old_excitation = decoder->excitation_history;
 		order = decoder->order;

@@ -2,15 +2,16 @@
 //
 // Words:
 //   a file handle    a small number that stands for an open file: its place in the table g_file_handles (s_file_handle), which has the
-//                    handle of the system, as CreateFileA returns it. 0, 1 and 2 are input, output and error output of the console
+//                    handle of the system, as CreateFileA returns it. 0, 1 and 2 stand for standard input, output and error output.
+//                    They start with console flags but no system handles
 //   a stream         a file handle with a buffer in front of it (FILE of stdio.h). A stream with the flag _IOSTRG has no file: the
 //                    functions of the printf family print into memory with such a one
-//   a text file      a file that was not opened as binary. Each line in it ends in CR LF ("\r\n"), but the program sees only the LF; a CR
-//                    without LF stays. The character k_text_end ends the text, on the console only for the read that meets it
+//   a text file      a file that was not opened as binary. On reading, CR LF ("\r\n") becomes LF. A CR without LF stays.
+//                    The character k_text_end ends the text, on the console only for the read that meets it
 //
 // The members of FILE: _base is the buffer and _bufsiz its size in bytes; _ptr is the next place in it, and _cnt how many bytes are left
 // there to be read, or how many there is still room for. _file is the file handle, _flag has the flags, _charbuf is the room for a
-// buffer inside of the stream, and _tmpfname a file name that _fclose_lk frees; nothing here sets it.
+// buffer inside of the stream, and _tmpfname a file name that _fclose_lk frees; it starts as a null pointer.
 #pragma once
 #include "crt_lib.h"
 #include <errno.h>
@@ -58,8 +59,8 @@ enum
 
 struct s_file_handle              // 0x28 bytes
 {
-	long os_handle;               // 0x0: -1: none
-	unsigned char flags;          // 0x4
+	intptr_t os_handle;           // 0x0: -1: none
+	unsigned char flags;          // 0x4: _file_ bits above, including _file_text for CR LF translation
 	char peeked;                  // 0x5: a character that was read too early and comes first in the next read, or k_nothing_peeked
 	int lock_ready;               // 0x8: not 0: `lock` has been made
 	unsigned char lock[k_critical_section_size];          // 0xc
@@ -114,7 +115,7 @@ extern "C"
 	intptr_t __cdecl _get_osfhandle(int);
 
 	int __cdecl _alloc_osfhnd();
-	int __cdecl _set_osfhnd(int, long);
+	int __cdecl _set_osfhnd(int, intptr_t);
 	int __cdecl _free_osfhnd(int);
 	int __cdecl _lock_fhandle(int);
 	void __cdecl _unlock_fhandle(int);

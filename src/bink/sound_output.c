@@ -1,8 +1,8 @@
-// The sound of a movie through DirectSound: a looping sound buffer of 600 ms for each track, which is filled ahead of the
+// The sound of a movie through DirectSound. Each track has a looping buffer sized for about 600 ms, filled ahead of the
 // place where it plays. Begin at the end: sound_output_system gives movie.c the function sound_output_open, and that one sets
 // the other functions into the track. movie_feed_sounds (movie.c) then calls sound_output_ready, sound_output_lock and
-// sound_output_unlock again and again. All positions and sizes are bytes; volumes are 0 to 32767 where the game gives them, and
-// hundredths of a decibel for the sound buffer.
+// sound_output_unlock again and again. Positions and sizes are in bytes. The player caps the game's mix bin volumes at 32767
+// and converts them to hundredths of a decibel for the sound buffer.
 // @flags /O2 /QIfist
 #include "bink_lib.h"
 #include "layout_checks.h"
@@ -13,7 +13,7 @@ void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
 
 // Public structures of DirectSound.
-typedef struct s_wave_format
+typedef struct s_wave_format       // WAVEFORMATEX
 {
 	u16 tag;                       // 0x0: WAVE_FORMAT_PCM
 	u16 channels;                  // 0x2
@@ -60,7 +60,7 @@ s32 __stdcall IDirectSoundBuffer_SetBufferData(void *buffer, void *data, u32 siz
 s32 __stdcall IDirectSound_CreateSoundBuffer(void *device, const s_buffer_description *description, void **out, void *unused);
 s32 __stdcall DirectSoundCreate(void *unused, void **out, void *unused_2);
 u32 __stdcall IDirectSound_Release(void *device);
-s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
+s32 __stdcall sound_buffer_unlock(void *buffer, void *first, u32 first_size, void *second, u32 second_size);
 u32 __stdcall IDirectSoundBuffer_Release(void *buffer);
 
 #define k_no_device ((void *)-1)
@@ -71,7 +71,7 @@ static s32 g_sound_device_fixed;             // another device is refused; nothi
 static s32 g_sound_output_unused_1;          // only ever set to 0
 static create_sound g_create_sound_device;   // makes the device
 static s32 g_sound_output_unused_2;          // only ever set to 0
-static s32 g_sound_device_users;             // open tracks, and sound_output_system while it tries the device
+static s32 g_sound_device_users;             // device users, including the probe and any failed buffer creations
 
 #define OUTPUT(track) ((s_track_output *)(track)->output)
 
@@ -82,15 +82,15 @@ static s32 g_sound_device_users;             // open tracks, and sound_output_sy
 #define k_usual_bin_count    6               // the mix bins 0 to 5: the speakers
 #define k_safe_distance      0x400           // the writing stops this many bytes before it meets the play position
 #define k_write_unit         4               // bytes: the room for a write is rounded down to a multiple of this
-#define k_reading_distance   0x400           // two readings of a position that lie less apart than this are right
-#define k_buffer_time        600             // ms that the sound buffer holds
+#define k_reading_distance   0x400           // accept an unchanged position or an advance of fewer than this many bytes
+#define k_buffer_time        600             // target duration in ms before rounding the byte capacity up
 #define k_chunk_time         50              // ms: usually no less than this is written at once
 #define k_buffer_unit        1024            // bytes; the size of the sound buffer is a multiple of this
 #define k_chunk_unit         256             // and that of a chunk of this
-#define k_late_percent       90              // of the sound buffer: with this much room, or after this much of its time, playing counts
-                                             // as having overtaken the writing
+#define k_late_percent       90              // percent of the rounded buffer size or of the nominal time. At either limit playback
+                                             // counts as having overtaken the writing.
 #define k_position_period    12              // ms that must have gone by before the positions are read again
-#define k_start_timeout      50              // ms without a move, then the sound buffer is started again
+#define k_start_timeout      50              // retry after more than this many ms without movement while waiting for the first chunk
 #define DSBCAPS_CTRLFREQUENCY 0x20
 #define DSBCAPS_CTRLVOLUME   0x80
 #define k_dsbplay_looping    1
@@ -106,7 +106,7 @@ static __inline s32 to_decibel(s32 volume)
 		return k_least_decibel;
 	level = volume * (1.0f / k_most_volume);
 	level = (float)log10(level);
-	result = (s32)(__int64)(level * 3333.33333f);
+	result = (s32)ROUNDED(level * 3333.33333f);
 	if (result < k_least_decibel)
 		result = k_least_decibel;
 	return result;
@@ -394,8 +394,8 @@ static void __stdcall sound_output_set_mixbins(s_track *track, const u32 *bins, 
 	sound_output_update(OUTPUT(track));
 }
 
-// Sets the volume of the track in each of its mix bins: `count` numbers in `bins` and as many volumes, 0 to 32767, of which the
-// first 8 count.
+// Sets mix bin volumes from `count` bin numbers and as many volumes. Takes the first 8 pairs and caps each volume
+// at 32767 before converting it to hundredths of a decibel.
 // @retail 0x3e37a0
 static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 *bins, const s32 *volumes, u32 count)
 {
@@ -416,8 +416,8 @@ static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 
 	sound_output_update(OUTPUT(track));
 }
 
-// Turns the track on or off. Off stops the sound buffer, waits until it has stopped, and clears it. On lets it start over: it
-// plays as soon as it has been filled again. Returns whether the track is on now.
+// Turning an active track off stops the buffer, waits for it to stop and clears it. Turning it back on starts a fresh fill.
+// Playback waits for that fill and for any pause to end. Returns whether the track is on now.
 // @retail 0x3e3850
 static s32 __stdcall sound_output_turn_on(s_track *track, s32 on)
 {
@@ -516,7 +516,7 @@ static void __stdcall sound_output_close(s_track *track)
 	}
 }
 
-// Makes the sound buffer of a track: a ring for 600 ms, filled with silence. `rate` is in samples per second, `bits` 8 or 16.
+// Makes a looping sound buffer for about 600 ms, rounded up to a multiple of 1024 bytes. `rate` is in samples per second, `bits` 8 or 16.
 // Fills in the functions of `track`; its `close` gives back what was made here. Returns 1, or 0 if there is no device or no sound
 // buffer. As in the original, without a sound buffer its memory is not freed, and the user of the device stays counted, so that a
 // device that the player has made is never released. Nothing checks whether there was memory. `flags` is not used.
@@ -555,7 +555,8 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 		movie_bytes = (u32)((unsigned __int64)movie->frame_count * movie->frame_rate_divisor * format.bytes_per_second / movie->frame_rate);
 	else
 		movie_bytes = OUTPUT(track)->chunk_size;
-	// the sound buffer
+
+	// Give DirectSound the player's ring as backing memory for the new buffer.
 	OUTPUT(track)->memory = movie_memory_allocate(OUTPUT(track)->size);
 	memset(&description, 0, sizeof(description));
 	description.size = sizeof(description);
@@ -581,7 +582,7 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 	OUTPUT(track)->available = OUTPUT(track)->first_available;
 	OUTPUT(track)->paused = 0;
 	track->on = 1;
-	// what movie.c calls
+	// movie.c uses these callbacks except for set_volume and set_pan
 	track->ready = sound_output_ready;
 	track->lock = sound_output_lock;
 	track->unlock = sound_output_unlock;
@@ -596,9 +597,9 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 }
 
 // Sets the DirectSound device for all tracks and returns the function that opens a track: the sound system for
-// movie_set_sound_system. `parameter` is the game's sound device, or null if the player should make one itself. Returns 0 if there
-// is no device: to find that out it opens the device once and lets go of it again. It would also return 0 for a change of the device
-// if g_sound_device_fixed were set.
+// movie_set_sound_system. `parameter` is the game's device, or null to ask the player to create one for the first user.
+// Tests the choice by adding and releasing a user. Returns 0 if that fails or if g_sound_device_fixed bars a change
+// of device.
 // @retail 0x3e3c90
 open_track __stdcall sound_output_system(void *parameter)
 {

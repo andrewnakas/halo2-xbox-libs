@@ -4,7 +4,7 @@
 //
 // The C version of src/xvoice/fft_real.asm, and of ippsDotProd_32f in vector_entries.asm.
 //
-// The transform of n = 2^order real numbers x gives the spectrum X[k], the sum of x[i] * exp(-2*pi*j*i*k/n), for k = 0 to n/2. These are n/2 + 1
+// The unscaled transform of n = 2^order real numbers x gives the spectrum X[k], the sum of x[i] * exp(-2*pi*j*i*k/n), for k = 0 to n/2. These are n/2 + 1
 // complex numbers, the real part first; the names of the functions call this order CCS. The other half says nothing new: X[n - k] is X[k] with
 // the sign of its imaginary part changed. X[0] and X[n/2] are real: the forward transform writes 0 as their imaginary parts, the inverse one does
 // not look at these. For n = 1 there is only X[0].
@@ -29,14 +29,14 @@ enum e_fft_divide
 	_divide_nowhere = 8
 };
 
-// Makes the tables of a complex transform of 2^order numbers and works out how much work space it needs. sine: a table of sines, or null, then one
-// is made here and released again. Returns 0, or a number below 0 without memory; what was made by then stays in the spec.
+// Builds tables and sets the workspace size for 2^order complex numbers. Supply a sine table or pass null for a temporary one.
+// Returns 0 on success. On allocation failure, returns -9 and leaves any completed tables in the spec for fft_delete_spec.
 // Stands for fft_make_complex_tables (0x3552d8).
-// The work space has the size that the original asks for: room for the vector up to order 10, above it for 1024 numbers and for four columns; and
-// 16 bytes more, to begin at a multiple of 16. Here only the buffer for the columns is used.
+// Match the original workspace size. Reserve up to 1024 complex elements, four columns for matrix transforms and 16 bytes for alignment.
+// Only the column buffer is used here.
 int fft_make_complex_tables(s_fft_spec *spec, int order, const float *sine, int sine_order)
 {
-	const unsigned int number = (unsigned int)sizeof(s_complex);
+	const unsigned int element_bytes = (unsigned int)sizeof(s_complex);
 	float *own_sine = 0;
 	int result = k_signal_ok;
 
@@ -61,7 +61,7 @@ int fft_make_complex_tables(s_fft_spec *spec, int order, const float *sine, int 
 		result = fft_make_long_tables(spec, order, sine, sine_order);
 		if (result == k_signal_ok)
 		{
-			spec->work_bytes += (1u << k_largest_radix4_order) * number + 16;
+			spec->work_bytes += (1u << k_largest_radix4_order) * element_bytes + 16;
 		}
 	}
 	else
@@ -73,7 +73,7 @@ int fft_make_complex_tables(s_fft_spec *spec, int order, const float *sine, int 
 		}
 		else
 		{
-			spec->work_bytes = (1u << order) * number + 16;
+			spec->work_bytes = (1u << order) * element_bytes + 16;
 		}
 	}
 	signal_free(own_sine);
@@ -131,8 +131,9 @@ static int make_tables(s_fft_spec *spec, int order)
 	return result;
 }
 
-// Makes the description of a transform of 2^order real numbers, order 0 to 30. flag: one value of e_fft_divide. hint: not used. Returns 0, or a
-// number below 0 for wrong arguments or without memory; *result is written only if all went well.
+// Creates a transform for 2^order real samples (orders 0 through 30). Choose one scaling flag from e_fft_divide.
+// The spec records `hint` but never uses it. Returns 0 and sets *result on success. Invalid arguments or allocation failure
+// return a negative status from signal.h and leave *result unchanged.
 // Stands for ippsFFTInitAlloc_R_32f (0x3554b8).
 int ippsFFTInitAlloc_R_32f(s_fft_spec **result, int order, int flag, int hint)
 {
@@ -234,8 +235,8 @@ void fft_real_1(const float *from, float *to, float factor)
 	to[0] = from[0] * factor;
 }
 
-// Finds the place in the work space where the buffer begins, at a multiple of 16. If the caller gave no work space it is allocated, and *own is
-// its address. Returns 0, or a number below 0 without memory.
+// Aligns the workspace to 16 bytes. With no caller buffer, allocate one and save its base in *own for release.
+// Otherwise *own stays null. Return 0 on success or -9 on allocation failure.
 static int find_work_space(const s_fft_spec *spec, unsigned char *work, s_complex **buffer, void **own)
 {
 	*own = 0;
@@ -279,9 +280,9 @@ static void transform_numbers(const s_fft_spec *spec, const s_complex *from, s_c
 	fft_scale(spec, to, count, direction);
 }
 
-// Transforms n real numbers to their spectrum, times the factor if the spec has one for this direction. `to` needs room for n + 2 floats (2 for
-// n = 1) and may be `from`. work: ippsFFTGetBufSize_R_32f bytes at any address, or null, then it is allocated here; up to n = 8 it is not
-// used. Returns 0, or a number below 0 for a null pointer, a wrong description or without memory.
+// Transforms n real samples into a CCS spectrum. Allow n + 2 output floats (two for n = 1), even in place.
+// Pass a buffer of the size reported by ippsFFTGetBufSize_R_32f or null for temporary storage. Lengths up to 8 use none.
+// Returns 0 on success, -8 for a missing required pointer, -17 for a wrong spec kind or -9 on allocation failure.
 // Stands for ippsFFTFwd_RToCCS_32f (0x355708).
 int ippsFFTFwd_RToCCS_32f(const float *from, float *to, const s_fft_spec *spec, unsigned char *work)
 {
@@ -328,7 +329,7 @@ int ippsFFTFwd_RToCCS_32f(const float *from, float *to, const s_fft_spec *spec, 
 		}
 		transform_numbers(spec, (const s_complex *)(const void *)from, numbers, spec->order - 1, buffer, _forward);
 
-		// Both ends of the spectrum come from the first complex number.
+		// The first complex bin holds the even and odd sums. Their sum gives DC and their difference gives the Nyquist bin.
 		first = numbers[0];
 		numbers[0].re = first.im + first.re;
 		numbers[0].im = first.re - first.im;
@@ -338,7 +339,7 @@ int ippsFFTFwd_RToCCS_32f(const float *from, float *to, const s_fft_spec *spec, 
 	}
 	}
 
-	// The last number of the spectrum moves from to[1] to its place.
+	// Expand the packed spectrum to CCS. Move the Nyquist value out of the slot for the imaginary part of DC.
 	if (length > 1)
 	{
 		to[length] = to[1];
@@ -348,9 +349,8 @@ int ippsFFTFwd_RToCCS_32f(const float *from, float *to, const s_fft_spec *spec, 
 	return k_signal_ok;
 }
 
-// Transforms a spectrum of n/2 + 1 complex numbers back to n real ones, times the factor if the spec has one for this direction; without a factor
-// in either direction they come back n times as large. `to` needs room for n floats and may be `from`. `work` and what is returned are the same as
-// for the forward transform.
+// Converts a CCS spectrum to n real samples, optionally in place. With scaling disabled in both directions,
+// a round trip multiplies the samples by n. Workspace and status codes match ippsFFTFwd_RToCCS_32f.
 // Stands for ippsFFTInv_CCSToR_32f (0x3559f8).
 int ippsFFTInv_CCSToR_32f(const float *from, float *to, const s_fft_spec *spec, unsigned char *work)
 {
@@ -374,7 +374,7 @@ int ippsFFTInv_CCSToR_32f(const float *from, float *to, const s_fft_spec *spec, 
 	factor = spec->scale_inverse ? spec->factor : 1.0f;
 	if (spec->order <= k_largest_short_order)
 	{
-		// The written out transforms want the last number in place 1.
+		// Pack the Nyquist value beside DC for the short inverse routines. Read it first so the transform can run in place.
 		if (length > 1)
 		{
 			last = from[length];

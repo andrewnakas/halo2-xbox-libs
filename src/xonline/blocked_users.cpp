@@ -57,7 +57,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 	return change_blocked(this, player, who, k_presence_block, 1);
 }
 
-// Unblocks a user: notes the change for the task that has the file, and starts to tell the server. Returns the same as blocked_block_user.
+// Queues removal from the blocked list before contacting the server and keeps the change even if sending fails.
 // @retail 0x3b5cf4
 HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {
@@ -155,12 +155,15 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		done = 1;
 		break;
 	}
-finish:
+finish:             // A busy file leaves the task pending until the next call.
 	if (SUCCEEDED(result) && !done)
+	{
 		result = 0;
-	else
-clean_up:
-		friends_task_clean_up(task);
+		goto over;
+	}
+clean_up:           // Completion and errors both release the file and any list still held.
+	friends_task_clean_up(task);
+over:               // A pending task returns here with its work intact.
 	return result;
 }
 
@@ -187,7 +190,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 				task->player = i;
 				task->state = k_friends_state_find;
 				SetEvent(task->event);
-				goto done;
+				goto finish;
 			}
 		result = blocked_file_close(task);
 		if (FAILED(result))
@@ -273,16 +276,16 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		break;
 	}
 	result = 0;
-finish:
+finish:             // After a file step, distinguish a wait from a keeper with no work left.
 	if (SUCCEEDED(result))
 	{
-done:
 		result = 0;
 		if ((task->requests == 0 && task->state == k_friends_state_idle) || task->state == k_friends_state_done)
 			result = k_online_idle;
+		goto over;
 	}
-	else
-clean_up:
-		friends_task_clean_up(task);
+clean_up:           // A file error ends the keeper and releases its resources.
+	friends_task_clean_up(task);
+over:               // An idle keeper returns here too, ready for later changes.
 	return result;
 }

@@ -4,8 +4,8 @@
 #include <math.h>
 #include "math_parts.h"
 
-// Returns the angle whose sine is x, in radians, from -pi/2 to pi/2. On a circle with the radius 1 it belongs to the point at the height x, which
-// lies sqrt(1 - x*x) to the right; crt_acos says more. An x below -1 or above 1 is a domain error.
+// Returns the inverse sine of x in radians, from -pi/2 to pi/2. Values outside [-1, 1] give a domain error.
+// On the unit circle, x is the height. Compute the horizontal distance as sqrt((1 + x) * (1 - x)) for accuracy near either end.
 // Stands for asin (0x373028) and __CIasin (0x373014).
 double crt_asin(double x)
 {

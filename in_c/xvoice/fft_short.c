@@ -50,8 +50,8 @@ void fft_real_inverse_4(const float *from, float *to, float factor)
 	to[3] = ends_difference + imaginary;
 }
 
-// Transforms eight real numbers: those with even index and those with odd index as four each, then both together, the results 1 and 3 of the odd
-// ones turned by one and by three eighths of a circle.
+// Transforms eight real samples as two groups of four, one even and one odd. Rotate bins 1 and 3 of the odd transform
+// clockwise by 1/8 and 3/8 of a turn. Both rotations use sines and cosines of magnitude sqrt(1/2).
 // Stands for fft_real_forward_8 (0x354e28) and fft_real_forward_scaled_8 (0x355058).
 void fft_real_forward_8(const float *from, float *to, float factor)
 {
@@ -73,10 +73,9 @@ void fft_real_forward_8(const float *from, float *to, float factor)
 	to[7] = difference_26 + imaginary;
 }
 
-// Transforms back to eight real numbers. The frequencies 0, 2 and 4 give four values that repeat in the second half (`even`). The frequencies 1
-// and 3 give four values whose sign changes there (`odd`). X[1], X[2] and X[3] count twice, for themselves and for X[7], X[6] and X[5]. For the
-// numbers with odd index X[1] and X[3] are turned by one or three eighths of a circle, whose sine and cosine are the root of 1/2 or that with a minus;
-// twice the root of 1/2 is the root of 2.
+// Recovers eight real samples from a packed spectrum. Even bins repeat in the second half. Odd bins change sign.
+// Bins 1 through 3 each represent a conjugate pair, so their contributions double. For the eighth turns,
+// this changes the factor from sqrt(1/2) to sqrt(2).
 // Stands for fft_real_inverse_8 (0x354f28) and fft_real_inverse_scaled_8 (0x355188).
 void fft_real_inverse_8(const float *from, float *to, float factor)
 {

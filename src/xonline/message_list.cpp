@@ -1,21 +1,12 @@
 // Online library: the list of messages of a user: listeners, checks of what the server sends, new and removed messages; the public entries
 // for attributes. message_server.cpp works with it: messages_add puts a new message into the list, messages_details_step waits for the
-// attributes of one, messages_tell_removed says that one is gone. A listener (messages_add_listener) is called for all that; the lists of
-// friends and of watched players are listeners.
+// attributes of one, messages_tell_removed says that one is gone. The friends list listens for removals. The list of watched players also
+// asks for invitation details (messages_add_listener).
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #define k_number_sign 0x80000000               // of a message: the numbers of the server are not below 0
 #include "message_small.cpp"
-
-// the ids with a fixed meaning; the id is the low byte of a key
-#define k_id_file                      0xc1
-#define k_id_file_word                 0xc2
-#define k_id_file_number               0xc3       // not 0
-#define k_id_text                      0xc4
-#define k_id_language                  0xc5
-#define k_id_first_of_type             0x81       // of an invitation the session
-#define k_key_file                     0x9c1      // k_attribute_file and k_id_file
 
 // If set, messages are also wanted that come from other titles or have unknown types. Nothing here sets these two.
 extern long g_online_messages_of_other_titles, g_online_messages_of_unknown_types;
@@ -71,7 +62,7 @@ void c_client::messages_add_listener(message_listener on_message, details_listen
 	}
 }
 
-// Removes the listener with exactly these four values.
+// Removes the first listener matching the user, object and both message and detail callbacks.
 // @retail 0x3a8fac
 void c_client::messages_remove_listener(message_listener on_message, details_listener on_details, dword user, void *object)
 {
@@ -192,6 +183,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 		if (!online_message_key_is_valid(message->type, key))
 			return 0;
 		dword length;
+		// The high byte of the attribute key gives the kind of value and how to measure it.
 		switch ((byte)(key >> 8))
 		{
 		case k_attribute_nothing:
@@ -346,7 +338,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 	return 1;
 }
 
-// Tells the listeners that a message is gone.
+// Notifies listeners registered for this user or all users that a message has been removed.
 // @retail 0x3a9c60
 void c_client::messages_tell_removed(long user, s_message *message)
 {
@@ -379,7 +371,7 @@ void c_client::messages_details_arrived(long user, s_message *message, s_message
 	}
 	if (i < list->count)
 	{
-		long tell = (long)task->internal;
+		long tell = task->internal;
 		if (entry->flags & k_message_details_wanted)
 		{
 			entry->flags &= ~k_message_details_wanted;
@@ -404,7 +396,7 @@ extern "C" HRESULT __stdcall XOnlineMessageDetailsGetResultsProperty(s_message_t
 	return g_online_client->messages_get_attribute(task, key, size, value, value_size, value_flags);
 }
 
-// Starts the download of a file of such a message into memory (public entry).
+// Starts the download of a file that is attached to a message, whose details have come, into memory (public entry).
 // @retail 0x3a9d74
 extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemory(s_message_task *task, word key, void *buffer, dword size,
 	void *event, s_file_task **out)
@@ -412,7 +404,7 @@ extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemory(s_message_
 	return g_online_client->messages_download_file(task, key, buffer, size, event, out);
 }
 
-// Gives address and size of what such a download has brought, and the size of the whole file (public entry).
+// Gives address and size of what the download of an attached file has brought into memory, and the size of the whole file (public entry).
 // @retail 0x3a9d83
 extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total)
 {
@@ -522,7 +514,6 @@ HRESULT c_client::messages_details_step(s_message_task *task)
 			}
 			else
 				task->total_size = 0;
-			// all is good
 			messages_details_arrived(task->user, message, task);
 			result = k_online_done;
 			break;

@@ -149,7 +149,7 @@ __forceinline bool keep_parts(c_stack *stack, const s_tag *service, const s_tag 
 	dword relay_size = relay != 0 ? _byteswap_ushort(relay->size) + sizeof(s_tag) : 0;
 	dword parts_size = service_size + cookie_size + relay_size;
 	stack->heap_free(stack->ppp_offers);
-	stack->ppp_offers = (s_ppp_offers *)stack->heap_allocate(sizeof(stack->ppp_offers->count) + parts_size, k_ppp_offers_tag);
+	stack->ppp_offers = (s_ppp_offers *)stack->heap_allocate(k_ppp_offers_head_size + parts_size, k_ppp_offers_tag);
 	if (stack->ppp_offers == 0)
 		return false;
 	stack->ppp_offers->count = parts_size;
@@ -220,15 +220,15 @@ void c_stack::ppp_next_state(byte state)
 	address_set_state(state, 0);
 }
 
-// Sends the message that looks for a PPP server, or asks the chosen one for a session (k_search_ppp_session). Without memory
-// nothing is sent; the timer of the state sends it again.
+// Sends the message that looks for a PPP server, or asks the chosen one for a session (k_search_ppp_session).
+// A failed allocation stops the loop. The timer retries only while the state has tries left.
 // @retail 0x3d9d1a
 void c_stack::pppoe_send_discovery()
 {
 	long search = search_state == k_search_ppp_server;
 	dword service_size = strlen(ppp_service);
 	dword size = (search ? sizeof(s_tag) + service_size : ppp_offers->count) + sizeof(s_tag) + sizeof(transaction);
-	// from the second try on a search goes out twice, with the official type and with the other one
+	// A repeated search tries the alternate type first, then the usual type unless k_search_other_types selects the alternate again.
 	for (long count = search && state_repeats > 0 ? 2 : 1; count != 0; count--)
 	{
 		s_packet *packet = packet_allocate(k_pppoe_tag, k_packet_has_ethernet | k_packet_from_heap, size + k_pppoe_head_size, 0, 0, 0);
@@ -316,8 +316,8 @@ __forceinline void receive_in_session(c_stack *stack, s_packet *packet, const s_
 }
 
 // Keeps an offer for the program, once for each server: one whose name has the same first half as one of the list (same_name_first_half)
-// counts as known. `first` is the first part of the message, which is read again, now for all of its services; `left` and `tag_size` are only
-// room for the loop. When the list is full, the search ends.
+// counts as known. The loop reads the message again from `first` until the service list fills or the tags end. `left` and
+// `tag_size` are only room for the loop. When the offer list is full, the search ends.
 __forceinline void keep_offer(c_stack *stack, const char *text, dword text_size, s_tag *first, dword total, dword &left, dword &tag_size)
 {
 	s_ppp_offer *offer = stack->ppp_offers->offers;
@@ -412,17 +412,24 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 			dword left = size - k_pppoe_head_size;
 			dword tag_size;
 			dword wanted_size = strlen(ppp_service);
+			// Read tags until the end marker or the last byte. Reject the message if a tag fails.
 			while (left > 0)
 			{
 				const char *content;
 				if (!read_tag(tag, left, tag_size, content))
-					goto bad;
+				{
+					link_state |= k_pppoe_bad_message;
+					return;
+				}
 				if (tag->type == k_tag_end)
 					break;
 				if (tag->type == k_tag_number)
 				{
 					if (tag_size != sizeof(transaction))
-						goto bad;
+					{
+						link_state |= k_pppoe_bad_message;
+						return;
+					}
 					if (number == 0)
 						number = tag;
 				}
@@ -452,12 +459,10 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 				}
 				tag = (s_tag *)((byte *)(tag + 1) + tag_size);
 			}
+			// Match the transaction before considering the server and service in an offer.
 			if (number == 0)
 			{
 				link_state |= k_pppoe_no_number;
-				return;
-bad:
-				link_state |= k_pppoe_bad_message;
 				return;
 			}
 			if (*(dword *)(number + 1) != transaction)
@@ -483,6 +488,7 @@ bad:
 					link_state |= k_pppoe_other_server;
 					return;
 				}
+				// A search for several servers saves the offer without starting a session.
 				if (state_flags & k_search_collects_servers)
 				{
 					keep_offer(this, text, text_size, first, total, left, tag_size);
@@ -497,6 +503,7 @@ bad:
 				return;
 			}
 
+			// A session confirmation starts the link. Offers returned above.
 			begin_session(this, message);
 			return;
 		}
@@ -598,7 +605,7 @@ void c_stack::ppp_send_message(word protocol, byte code, byte id, const void *a,
 }
 
 // Asks the server for the options that we want, of the link or of the addresses by the state, without those that it has refused.
-// Without memory nothing is sent; address_timed_out asks again.
+// Without memory nothing is sent. address_timed_out asks again if there are tries left.
 // @retail 0x3da404
 void c_stack::ppp_send_options()
 {
@@ -673,6 +680,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			dword magic = *(dword *)(option + k_option_head_size);
 			if (code == k_ppp_configure_request)
 			{
+				// if the number is ours, it may be our own message that has come back: the answer then asks for another number
 				if (magic != ppp_magic)
 				{
 					if (apply && out == 0)
@@ -692,6 +700,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			}
 			else if (apply && code != k_ppp_configure_ack)
 			{
+				// the other side does not know the option, or wants another number from us
 				if (code == k_ppp_configure_reject)
 					ppp_option_flags |= k_ppp_without_magic;
 				else
@@ -811,7 +820,7 @@ __forceinline bool check_options(c_stack *stack, const s_ppp_control *message, w
 	return true;
 }
 
-// Agrees to all options that the server asks for. If the server has agreed to ours already, the connection goes on to its next state.
+// Accepts the server's options. Advances from k_ppp_ours_stand. A repeated request in k_ppp_both_stand gets another acknowledgment.
 __forceinline void accept_options(c_stack *stack, s_ppp_control *message, dword size, word protocol, byte *state, byte *&option, dword &left)
 {
 	apply_options(stack, message, size, protocol, option, left);
@@ -907,8 +916,8 @@ __forceinline void take_options_answer(c_stack *stack, s_ppp_control *message, d
 }
 
 // Takes a control message of the link or of the addresses. Most are about options: each side asks for its own and answers those
-// of the other, and when both have agreed, ppp_next_state goes on. The others end the link or ask for an echo. A damaged message
-// is ignored. The steps: the messages that are not about options; a first pass over the options, which only checks them; then the
+// of the other, and when both have agreed, ppp_next_state goes on. Termination and rejection can end the link. LCP echo requests
+// go to answer_echo. An unknown code gets a rejection before k_search_ppp_ready. First comes a check of the options, then the
 // request of the server, which is accepted, or sent back with what we refuse or want to have changed; or its answer to our own.
 // @retail 0x3db524
 void c_stack::ppp_receive_options(s_packet *packet, word protocol)
@@ -1064,17 +1073,17 @@ void c_stack::ppp_receive_password(s_packet *packet, word protocol)
 	else
 	{
 		if (message->code == k_pap_ack)
-		{
-accepted:
-			if (search_state == k_search_ppp_password)
-				ppp_next_state(k_search_ppp_address);
-		}
+			goto accepted;
 		else if (message->code == k_pap_nak)
-		{
-refused:
-			address_failed(k_link_failed | k_ppp_password_refused);
-		}
+			goto refused;
 	}
+	return;
+accepted:
+	if (search_state == k_search_ppp_password)
+		ppp_next_state(k_search_ppp_address);
+	return;
+refused:
+	address_failed(k_link_failed | k_ppp_password_refused);
 }
 
 // Asks a silent server whether it is still there, and ends the connection if it stays silent too long. Called with every tick.

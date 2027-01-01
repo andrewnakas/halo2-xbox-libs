@@ -1,13 +1,14 @@
 // Constructs the objects of Havok, the physics library, other than its type descriptors (havok_classes.cpp): puts the records of its
 // services into a list, prepares the allocator that the game gives it, and constructs five single objects that all bodies or pairs of
 // shapes share. Begin with register_service.
+// _cinit (src/xapilib/startup.cpp) calls the register_havok_ and construct_havok_ functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
 #include "placement_new.h"
 
 // ---- services: objects that the library makes when the game starts it, one of each. Until then a service is only a record in a list, with
-// the function that will make it. The compiler has filled in the records; the functions here put them into the list
+// the function that will make it. The functions here put the records into the list.
 
 struct s_havok_registration             // 0xc bytes
 {
@@ -29,7 +30,7 @@ inline void register_service(s_havok_registration *record)
 	g_havok_service_registrations = record;
 }
 
-// Registers the registry that keeps names for objects.
+// Adds the object name registry to the list of services Havok creates at startup.
 // @retail 0x378ad0
 void register_havok_object_name_registry()
 {
@@ -105,8 +106,8 @@ void destroy_havok_game_allocator()
 	g_havok_game_allocator.methods = g_havok_abstract_allocator_methods;
 }
 
-// Constructs the allocator: gives it 16 KB for its scratch stack, the memory for short use that is given back in reverse order. The
-// compiler has filled in the rest.
+// Gives the allocator 16 KB for its scratch stack, the memory for short use that is given back in reverse order.
+// Registers its destructor.
 // @retail 0x3772d0
 void construct_havok_game_allocator()
 {
@@ -121,7 +122,7 @@ void construct_havok_game_allocator()
 struct c_havok_empty_pair_agent
 {
 	const t_method *methods;        // 0x0
-	long unknown_4;                 // 0x4: nothing here sets it
+	long unused_4;
 	void *contact_manager;          // 0x8: 0, for there are no contacts
 	c_havok_empty_pair_agent();
 	~c_havok_empty_pair_agent();
@@ -131,7 +132,7 @@ CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
 struct s_havok_contact                  // what the three contacts have in common
 {
 	const t_method *methods;        // 0x0: what a real contact uses
-	byte unknown_4[0x10c];          // the two bodies, the points where they touch, and more
+	byte contact_data[0x10c];       // includes the bodies and their points of contact
 };
 CHECK_SIZE(s_havok_contact, 0x110);
 struct c_havok_mass_scaled_contact : s_havok_contact { c_havok_mass_scaled_contact(); ~c_havok_mass_scaled_contact(); };

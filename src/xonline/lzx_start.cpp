@@ -15,7 +15,7 @@ void __stdcall lzx_clear_lengths(s_unpacker *unpacker)
 	memset(unpacker->old_length_lengths, 0, k_length_symbols);
 }
 
-// Goes back to the state before the first block.
+// Resets the LZX window position, recent match distances, block state and error flag for the first block.
 // @retail 0x3c98b8
 void __stdcall lzx_reset_state(s_unpacker *unpacker)
 {

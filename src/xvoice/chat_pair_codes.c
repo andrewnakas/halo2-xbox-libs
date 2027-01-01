@@ -1,6 +1,6 @@
 // Chat codec: a pair of values becomes two numbers (pair_quantize) and comes back (pair_dequantize): vector quantization in two stages.
 // The first number is the place of a near pair in a table, the second one that of a correction in another table. Each pair of the first
-// table has a rotation and a scale of its own for the corrections, so that one table of them does for all. The encoder tries the two nearest
+// table has a rotation and a scale of its own for the corrections, and can use a separate correction table. The encoder tries the two nearest
 // pairs of the first table, each with its best correction, and keeps the two numbers that come closest.
 // @flags /O2 /QIf
 #include "chat_codec.h"

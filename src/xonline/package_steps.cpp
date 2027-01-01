@@ -32,7 +32,7 @@ __forceinline HRESULT c_client::start_file_list(s_package *package, dword size)
 		package->key, sizeof(package->key), size, package->output, sizeof(package->output), &package->head.files_digest, package->event, &package->files);
 }
 
-// Cleans up the package (callback when the request is closed).
+// Closes the package's files and requests and clears its state when the download request closes.
 // @retail 0x3b201f
 void c_client::package_close(s_install *task)
 {
@@ -561,7 +561,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 HRESULT c_client::package_run(s_package *package)
 {
 	HRESULT result = 0;
-	s_install *task = (s_install *)((byte *)package - (dword)&((s_install *)0)->package);   // the download that has this package
+	s_install *task = (s_install *)((byte *)package - offsetof(s_install, package));   // the download that has this package
 	long state = task->package.state;
 	if (task->package.state < k_package_state_done)
 		result = (this->*g_online_package_steps[state])(task);
@@ -587,12 +587,12 @@ HRESULT c_client::package_run(s_package *package)
 // Prepares a package and the download that brings it; the caller starts it with web_download_start. The download runs the package before it
 // starts, after each received part and at the end. `place`, the title and the id of the package, in two halves, name its folder (see
 // online_content_get_folder); with k_place_given the caller sets package.folder_path afterward. `flags` are k_package_.., `timeout` is in ms.
-// wait_task and end_task are task addresses or 0. The package waits for wait_task before the request and for end_task before deleting
+// wait_task and end_task are tasks or 0. The package waits for wait_task before the request and for end_task before deleting
 // the cache file. An unchanged plain package skips the wait for end_task.
 // Returns 0 or the error of web_request_make_event.
 // @retail 0x3b2e89
 HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags,
-	dword timeout, dword wait_task, dword end_task, void *event)
+	dword timeout, void *wait_task, void *end_task, void *event)
 {
 	HRESULT result;
 	memset(task, 0, sizeof(s_install));
@@ -629,8 +629,8 @@ HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dw
 	package->mirror_count = 0;
 	package->next_mirror = 0;
 	package->flags = flags;
-	package->wait_task = (void *)wait_task;
-	package->end_task = (void *)end_task;
+	package->wait_task = wait_task;
+	package->end_task = end_task;
 	if (flags & k_package_fresh)
 		package->state = k_package_state_start;
 	// what the download asks and tells the package

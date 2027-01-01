@@ -16,7 +16,7 @@ __forceinline void pause()
 __forceinline bool chip_reads_at(s_device *device, push_dword *place)
 {
 	dword get = device->channel->get;
-	return (get & k_physical_bits) == ((dword)place & k_physical_bits);
+	return (get & k_physical_bits) == (SHORT_ADDRESS(place) & k_physical_bits);
 }
 
 // Makes an object of a kind (NV.. class) in instance memory and enters it into the table of handles. `mode` is the object's second dword, whose
@@ -76,7 +76,7 @@ struct s_debug_data          // what a debugger wants to know about the device; 
 	dword *swap_count;
 	s_surface *front_buffer;
 	s_miniport *miniport;
-	dword unknown_10;            // the library does not fill it in
+	dword unused_10;             // the debugger supplies this record
 	volatile dword *command;     // `tool_command` of the device
 	dword *arguments;            // `tool_data`
 	void *question;              // d3d_answer_question
@@ -102,12 +102,12 @@ HRESULT __stdcall d3d_create_push_buffer(s_device *device);            // push_b
 // chip has got through it.
 __forceinline void start_reading(s_device *device)
 {
-	*(volatile dword *)k_cached_address = JUMP(device->push_start);
+	*FROM_SHORT_ADDRESS(volatile dword, k_cached_address) = JUMP(SHORT_ADDRESS(device->push_start));
 	__asm wbinvd
 	d3d_kick(device);
 	while (!chip_reads_at(device, device->put))
 		pause();
-	*(volatile dword *)k_cached_address = 0xdeadbeef;      // this value is easy to recognize
+	*FROM_SHORT_ADDRESS(volatile dword, k_cached_address) = 0xdeadbeef;      // this value is easy to recognize
 }
 
 // Gives a debugger the addresses of what it wants to know, if it has left a record for them.
@@ -131,11 +131,11 @@ extern s_registers *g_chip_registers;      // nothing reads it
 
 #define k_notifier_size 32       // bytes
 
-// Starts the device: notifiers and push buffer, the driver with its objects for the chip, buffers, video mode, first states; then clears depth
-// and stencil. Returns 0 or an error code; the caller cleans up after a failure (s_device::close). As in the original the result of
-// s_miniport::start is not looked at: if the driver could not be started, the chip is used all the same. And if the push buffer gets its memory
-// but the list of its segments does not, `put` is set while the chip has not been started: close then waits for a fence through registers that
-// are not there.
+// Opens the device, sets up notifications and the push buffer and starts
+// the graphics driver. Creates the buffers, selects a video mode, sets
+// the initial drawing state and clears depth and stencil if there is a
+// depth buffer. Returns zero or an error from allocation or mode selection.
+// Driver startup failure goes unreported. The caller closes the device on failure.
 // @retail 0x3fbc10
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters)
 {
@@ -165,13 +165,13 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	device->depth_instance = depth.instance;
 	miniport->create_memory_object(_object_copy_target, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &copy_target);
 	device->copy_instance = copy_target.instance;
-	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, (dword)device->notifier, k_notifier_size - 1, &notifier);
-	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, k_notifier_size - 1, &copy_notifier);
+	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, SHORT_ADDRESS(device->notifier), k_notifier_size - 1, &notifier);
+	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, SHORT_ADDRESS(device->copy_notifier), k_notifier_size - 1, &copy_notifier);
 	// as in the original these two reach one byte further than their memory, because the last number is the size - 1
 	miniport->create_memory_object(_object_reports, NV_DMA_IN_MEMORY, k_cached_address, k_physical_bits + 1, &reports);
-	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, (dword)device->gpu_time, k_notifier_size, &fence);
+	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, SHORT_ADDRESS(device->gpu_time), k_notifier_size, &fence);
 	miniport->create_memory_object(_object_push_buffer, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &push_buffer);
-	miniport->open_channel(&push_buffer, &channel);
+	miniport->open_channel(&push_buffer, &channel);      // Register the objects before commands refer to them.
 	miniport->register_object(&push_buffer);
 	miniport->register_object(&reports);
 	miniport->register_object(&notifier);
@@ -198,7 +198,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 		d3d_surface_pitch(device->front_buffer));
 	if (FAILED(hr))
 		return hr;
-	d3d_set_fence(0);
+	d3d_set_fence(0);      // Wait for the channel to go idle before sending the initial drawing state.
 	while (channel_busy())
 		;
 	device->vertex_shader = &g_format_shader;
@@ -216,8 +216,9 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	return 0;
 }
 
-// Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that
-// failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of.
+// Waits for the chip, frees device resources and stops the chip. The caller also
+// uses this to clean up after a failed start. Buffers bound as direct streams keep
+// their references unless the game restores ordinary stream sources before closing.
 // @retail 0x3fc530
 void s_device::close()
 {
@@ -225,7 +226,7 @@ void s_device::close()
 	if (device->put != 0)
 	{
 		d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
-		*device->put = JUMP(device->push_start);      // so that the chip is at the start, not somewhere in memory that is given back
+		*device->put = JUMP(SHORT_ADDRESS(device->push_start));      // so that the chip is at the start, not somewhere in memory that is given back
 		device->put = device->push_start;
 		d3d_kick(device);
 		while (!chip_reads_at(device, device->push_start))
@@ -253,15 +254,15 @@ void s_device::close()
 		if (g_stream_sources[i].buffer != 0)
 			release_internal_reference(g_stream_sources[i].buffer);
 	}
-	for (dword i = 0; i < sizeof(device->reports) / 4; i++)
+	for (dword i = 0; i < sizeof(device->reports) / sizeof(device->reports[0]); i++)
 	{
 		if (device->reports[i] != 0)
 			free_memory(device->reports[i], _memory_report);
 	}
 	if (device->notifiers != 0)
 		free_memory(device->notifiers, _memory_notifier);
-	if (device->field_7a4 != 0)
-		free_memory(device->field_7a4, _memory_header);
+	if (device->unused_header_memory != 0)
+		free_memory(device->unused_header_memory, _memory_header);
 	// at last the chip
 	if (miniport->registers != 0)
 	{
@@ -409,17 +410,16 @@ __forceinline dword back_buffer_format(dword multisample, dword format)
 
 #define k_width_without_tiles 1920      // see below
 
-// Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or uses those that the title
-// brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be
-// missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. As in the original that goes
-// wrong if there is memory for the back buffer but not for the rest: each buffer has only the one reference it was made with then, because a
-// second one, for the title, is added at the end. So d3d_free_buffers gives up the last one and passes their headers, which are part of the
-// device, to XMemFree. There may be two back buffers at most, which is not checked.
+// Creates the front, back and optional depth buffers with their
+// tiles. If the game supplies buffers, the device copies only their
+// headers. The game then supplies the front buffer and all back
+// buffers together and may omit depth. At most two back buffers
+// fit. Returns zero on success or E_OUTOFMEMORY on allocation
+// failure. The caller still has to release partial allocations.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {
-	// how many buffers: the back buffers and the front buffer. If every swap is a copy, only the first is drawn into, and the others are pictures to
-	// be shown
+	// how many buffers, including the front one. With separate pictures the first holds the scene and the others receive copies for display.
 	dword back_buffer_count = parameters->back_buffer_count < 1 ? 1 : parameters->back_buffer_count;
 	dword color_format = d3d_linear_format(parameters->format);
 	dword depth_format = d3d_linear_format(parameters->depth_format);
@@ -459,10 +459,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		dword size = d3d_make_format(full_width, full_height, 1, 1, format, pitch, 0, 0, &surface_format, &surface_size);
 		dword drawn_count = separate_pictures ? 1 : buffer_count;
 		dword total = round_to_tile_size(drawn_count * size, pitch);
-		dword address = (dword)allocate_memory(total, _memory_buffer);
+		dword address = SHORT_ADDRESS(allocate_memory(total, _memory_buffer));
 		if (address == 0)
 			return E_OUTOFMEMORY;
-		device->buffer_memory = (void *)address;
+		device->buffer_memory = FROM_SHORT_ADDRESS(void, address);
 		for (dword i = 0; i < drawn_count; i++)
 		{
 			make_buffer(device, i, address, surface_format, surface_size);
@@ -472,7 +472,7 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		{
 			s_tile tile;
 			memset(&tile, 0, sizeof(tile));
-			tile.memory = (dword)device->buffer_memory;
+			tile.memory = SHORT_ADDRESS(device->buffer_memory);
 			tile.size = total;
 			tile.pitch = d3d_surface_pitch(device->back_buffer);
 			d3d_set_tile(k_tile_color, &tile);
@@ -480,10 +480,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		if (separate_pictures)      // the pictures to be shown, in the size of the display
 		{
 			size = d3d_make_format(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
-			address = (dword)allocate_memory(size * back_buffer_count, _memory_buffer);
+			address = SHORT_ADDRESS(allocate_memory(size * back_buffer_count, _memory_buffer));
 			if (address == 0)
 				return E_OUTOFMEMORY;
-			device->extra_memory = (void *)address;
+			device->extra_memory = FROM_SHORT_ADDRESS(void, address);
 			for (dword i = 1; i <= back_buffer_count; i++)
 			{
 				make_buffer(device, i, address, surface_format, surface_size);
@@ -495,10 +495,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			pitch = d3d_tile_pitch(depth_format, full_width);
 			size = d3d_make_format(full_width, full_height, 1, 1, depth_format, pitch, 0, 0, &surface_format, &surface_size);
 			total = round_to_tile_size(size, pitch);
-			address = (dword)allocate_memory(total, _memory_buffer);
+			address = SHORT_ADDRESS(allocate_memory(total, _memory_buffer));
 			if (address == 0)
 				return E_OUTOFMEMORY;
-			device->depth_memory = (void *)address;
+			device->depth_memory = FROM_SHORT_ADDRESS(void, address);
 			device->own_depth_buffer = &device->depth_header;
 			make_surface(&device->depth_header, address, surface_format, surface_size);
 			if (full_width != k_width_without_tiles)

@@ -1,10 +1,6 @@
-// Multiplication, division, remainder and shifts of 64-bit numbers on a processor that calculates with 32 bits.
-//
-// The C version of src/libcmt/long_integers.cpp. The period's compiler calls these functions where a program has such numbers. Another compiler
-// has its own, so a port writes a * b, a / b, a % b and the shifts. Only where C does not say what comes out does it need these functions: here
-// INT64_MIN / -1 is INT64_MIN and the remainder 0, where a processor may stop the program, and a shift may be by 64 bits or more. Otherwise they are
-// here for how it is done. They use only steps that the processor has: the product of two 32-bit numbers with 64 bits, and a 64-bit number divided by
-// one of 32 bits if the quotient fits into 32 bits.
+// 64-bit arithmetic using 32-bit halves, as in src/libcmt/long_integers.cpp. Start with divide_64.
+// A port can usually use C operators. These routines also define shifts by 64 or more and INT64_MIN divided by -1.
+// All division and remainder functions require a nonzero divisor.
 #include "crt.h"
 
 static uint32_t low_half(uint64_t a)
@@ -26,8 +22,7 @@ uint64_t multiply_64(uint64_t a, uint64_t b)
 	return (uint64_t)low_half(a) * low_half(b) + ((uint64_t)middle << 32);
 }
 
-// Returns a / b without sign, and the remainder. b must not be 0: division by zero is an exception of the processor in the original, and C does not
-// say what happens.
+// Returns the unsigned quotient a / b and stores the remainder in *remainder.
 // Stands for _aulldiv (0x320d00), _aullrem (0x372c70) and _aulldvrm (0x3281a0), which returns both.
 uint64_t divide_64(uint64_t a, uint64_t b, uint64_t *remainder)
 {
@@ -44,8 +39,8 @@ uint64_t divide_64(uint64_t a, uint64_t b, uint64_t *remainder)
 		return (uint64_t)first_digit << 32 | low_half(rest / divisor);
 	}
 
-	// Here the quotient has 32 bits at most. Both numbers are shifted to the right until b fits into 32 bits; what gets lost of b makes the
-	// quotient right or one too high. A multiplication with the whole b tells which.
+	// Shift both operands until the divisor fits in 32 bits. The quotient fits too. Discarding low bits can make it
+	// one too high. Check against the full dividend, including any carry past bit 63 in the product.
 	while (high_half(shifted_b) != 0)
 	{
 		shifted_a >>= 1;
@@ -76,7 +71,7 @@ int64_t divide_signed_64(int64_t a, int64_t b)
 	return (int64_t)((a < 0) != (b < 0) ? 0 - quotient : quotient);
 }
 
-// Returns a % b with sign. The result has the sign of a.
+// Returns the signed remainder. A nonzero remainder has the sign of a. INT64_MIN % -1 gives 0 here.
 // Stands for _allrem (0x373150).
 int64_t remainder_signed_64(int64_t a, int64_t b)
 {
@@ -108,5 +103,6 @@ int64_t shift_right_signed_64(int64_t a, unsigned char bits)
 	{
 		bits = 63;
 	}
+	// For a negative input, invert before and after the unsigned shift to fill with ones.
 	return a < 0 ? (int64_t)~(~(uint64_t)a >> bits) : (int64_t)((uint64_t)a >> bits);
 }

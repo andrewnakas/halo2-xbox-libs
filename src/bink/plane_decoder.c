@@ -18,7 +18,7 @@
 #define k_block_two_colors        8          // * a pattern of two colors
 #define k_block_raw               9          // * 64 colors, row by row
 
-// How many bits it takes to write a number up to x. The executable has the table, but as in the original nothing uses it: x is
+// How many bits it takes to write a number up to x, capped at 15. The table is unused here because x is
 // never less than 511.
 extern const u8 g_bit_counts[129];
 #define BITS_OF(x) \
@@ -26,9 +26,9 @@ extern const u8 g_bit_counts[129];
 	(x) >= 2048 ? ((x) >= 8192 ? ((x) >= 16384 ? 15 : 14) : ((x) >= 4096 ? 13 : 12)) : \
 	(x) >= 512 ? ((x) >= 1024 ? 11 : 10) : ((x) >= 256 ? 9 : 8))
 
-// Prepares a list for a plane that is `width` pixels wide, with up to `values` values for each block, which are packed with `bits` bits
-// each. If one of these is a sign, `sign_bit` is that bit, else 0. `data` is the memory for the values: two bytes for each first
-// coefficient, one for any other.
+// Prepares a list for a plane `width` pixels wide. The count width depends on `values` entries per block and k_list_extra.
+// Only list_read_first_values uses `bits` and `sign_bit`. If `sign_bit` is set, it reads one fewer bit for the first value
+// and a sign only if the value is nonzero. `data` holds two bytes for each first coefficient, one for any other value.
 static __forceinline void start_list(s_list *list, u32 width, u32 values, u32 bits, u32 sign_bit, void *data)
 {
 	list->count_bits = BITS_OF(width / 8 * values + k_list_extra - 1);
@@ -335,7 +335,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	BITS_GET_FROM(stream, value, u32, 4, 15)
 
 // Finds where a moved block is in the last picture: the two lists have the distance in pixels.
-#define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
+#define MOVED(from) ((from) + (s32)(*(s8 *)motion_y.read++ * pitch) + *(s8 *)motion_x.read++)
 
 // Writes a row of eight pixels, two at each place of `in`, each pixel as four.
 #define PUT_DOUBLED_ROW(in) \
@@ -428,7 +428,7 @@ static __forceinline void put_doubled_raw(u8 *to, u32 pitch, s_list *colors)
 	s32 j;
 
 	// if the colors are not at a multiple of 4 they are read one by one
-	if ((u32)colors->read & 3)
+	if (ADDRESS_BITS(colors->read, 3))
 	{
 		for (j = 0; j < 8; j++)
 		{
@@ -453,12 +453,12 @@ static __forceinline void put_doubled_raw(u8 *to, u32 pitch, s_list *colors)
 	}
 }
 
-// Decodes one plane of `width` x `height` pixels, block by block, into the new picture at `to_start`; `from_start` is the same
-// plane of the last picture. Sets the mask for each block that changes. A place of the mask covers 16x16 pixels of the picture:
-// that is 2x2 blocks if `step` is 1 (brightness and transparency), and one block if it is 2 (a color plane). `unchanged_out` gets
-// the number of blocks of the type k_block_same whose place in the mask was not marked when they were decoded. Returns the end of
-// the plane's data. As in the original no length and no distance that the data gives is tested here, so that a damaged file is
-// not noticed.
+// Decodes one plane into the new picture using the corresponding plane
+// of the previous picture for reference. Returns the end of the packed
+// plane data. The change mask has one entry per 16 by 16 picture
+// region. An entry covers four brightness or alpha blocks or one
+// color block. The unchanged count includes a k_block_same block
+// only if its mask entry is still clear when the decoder reaches it.
 // @retail 0x3e6ae0
 static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start, u32 width, u32 height, u32 pitch, u32 step,
 	void *const *lists, const u8 *data, u32 flags, u32 *unchanged_out)
@@ -518,6 +518,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 		list_read_runs(&runs, &stream);
 		for (pixels_left = width; pixels_left != 0; pixels_left -= 8)
 		{
+			// The type tells how to reconstruct this block and which lists to draw from.
 			switch (*types.read++)
 			{
 			case k_block_same:
@@ -532,6 +533,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				// row are marked, and the first is passed over here, the second after the switch like any other block
 				if (!(y & 8))
 				{
+					// The second type tells how to make the pixels that will be doubled.
 					switch (*doubled_types.read++)
 					{
 					case k_block_runs:
@@ -570,6 +572,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				const u8 *order;
 				BITS_LOCALS;
 
+				// Read the path through the block before filling it with runs of color.
 				BITS_LOAD(&stream);
 				BITS_GET(value, u32, 4, 15);
 				order = g_pixel_orders[value];
@@ -580,7 +583,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				break;
 			}
 			case k_block_moved_changed:
-				// `value`: the differences end with change number `value` + 1 at the latest (block_read_differences)
+				// at most `value` + 1 changes, numbered from zero in block_read_differences
 				mask[column >> 1] = 1;
 				moved = MOVED(old_block);
 				GET_PIXELS(moved, pitch);
@@ -620,6 +623,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			}
 			case k_block_moved_transformed:
 				mask[column >> 1] = 1;
+				// Start from the displaced block in the old picture and add the decoded differences.
 				moved = MOVED(old_block);
 				GET_PIXELS(moved, pitch);
 				READ_COEFFICIENTS(first_differences);
@@ -636,6 +640,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				REPEAT_PIXEL(first);
 				REPEAT_PIXEL(second);
 				line = to;
+				// Each pattern selects between the two colors for one row. Fill rows in pairs.
 				for (j = 0; j < 4; j++)
 				{
 					PATTERN_8(line, line_2);
@@ -649,6 +654,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				colors.read += 64;
 				break;
 			}
+			// Advance both pictures together so a later motion offset starts at the matching block.
 			column += step;
 			to += 8;
 			old_block += 8;

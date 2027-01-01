@@ -217,14 +217,14 @@ _TEXT	segment para public 'CODE'
 	nop
 	nop
 
-; Finds the smallest short.
+; Returns the smallest signed short in both halves of the result. The count must be a positive multiple of 16.
 ; @asm 0x366ba2
 	extreme_16s _smallest_short_of_blocks, pminsw
 	align 16
 	nop
 	nop
 
-; Finds the largest short.
+; Returns the largest signed short in both halves of the result. The count must be a positive multiple of 16.
 ; @asm 0x366c12
 	extreme_16s _largest_short_of_blocks, pmaxsw
 	align 16
@@ -261,13 +261,13 @@ _find_short	endp
 	nop
 	nop
 
-; Finds the smallest float.
+; Returns the smallest float in a 16-byte aligned array. The count must be a positive multiple of eight.
 ; @asm 0x366d42
 	extreme_32f _smallest_float_of_blocks, minps
 	align 16
 	nop
 
-; Finds the largest float.
+; Returns the largest float in a 16-byte aligned array. The count must be a positive multiple of eight.
 ; @asm 0x366da1
 	extreme_32f _largest_float_of_blocks, maxps
 	align 16
@@ -301,19 +301,19 @@ depth = 0
 	ret
 _find_dword	endp
 
-; Finds the smallest float.
+; Returns the smallest float in a nonempty vector and writes its first zero-based position to *index.
 ; @asm 0x366eb4
 	index_of_extreme _find_smallest_float_x87, jb, dword, 4, 2
 
-; Finds the largest float.
+; Returns the largest float in a nonempty vector and writes its first zero-based position to *index.
 ; @asm 0x366efd
 	index_of_extreme _find_largest_float_x87, ja, dword, 4, 2
 
-; Finds the smallest double.
+; Returns the smallest double in a nonempty vector and writes its first zero-based position to *index.
 ; @asm 0x366f4d
 	index_of_extreme _find_smallest_double_x87, jb, qword, 8, 3
 
-; Finds the largest double.
+; Returns the largest double in a nonempty vector and writes its first zero-based position to *index.
 ; @asm 0x366f9d
 	index_of_extreme _find_largest_double_x87, ja, qword, 8, 3
 

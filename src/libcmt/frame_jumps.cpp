@@ -124,8 +124,8 @@ extern "C" __declspec(naked) int __cdecl __CxxFrameHandler(EHExceptionRecord *, 
 #pragma optimize("", on)
 
 // The exception handler of the guard of a catch block: looks for a catch block in the same function, inside of the one that runs, and
-// returns what __InternalCxxFrameHandler returns. If the guard's cookie is not g_security_cookie anymore, something has written over the
-// stack: then it sets EXCEPTION_STACK_INVALID and returns _continue_search.
+// returns what __InternalCxxFrameHandler returns. If the guard's cookie differs from g_security_cookie, it sets
+// EXCEPTION_STACK_INVALID and returns _continue_search.
 // @retail 0x3220c9
 int __cdecl catch_guard_handler(EHExceptionRecord *record, s_catch_guard *guard, void *context, void *)
 {

@@ -1,7 +1,7 @@
 // Chat codec: finds the parameters of a frame. Begin with encoder_analyze_frame at the end. It finds the pitch, chooses a window to fit it, and
 // uses its spectrum to find the envelope and voicing of the second half.
 // A voice effect can change the envelope here. The encoder then finds the pitch and voicing of the first half.
-// Finally it applies the effect to the pitch and voicing of the second half and to the gain of the frame.
+// Finally an active effect adjusts the second half's pitch or voicing and the gain of the frame.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -193,7 +193,8 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		half->pitch *= 0.5f;
 }
 
-// Changes voicing or pitch of a half frame as the effect wants. Whispering takes voicing away and leaves the pitch alone. A
+// Changes voicing or pitch of a half frame as the effect wants; the spectrum was changed before, in encoder_find_parameters. Whispering
+// takes voicing away and leaves the pitch alone. A
 // robot always has the same frequency (and a share of the real one, but that is 0 in all effects that chat_effect_settings.c makes),
 // else the frequency is multiplied. A changed one lies between 50 and 1000 Hz. `pitch` is a period in samples, before and
 // after; in between it holds the frequency.

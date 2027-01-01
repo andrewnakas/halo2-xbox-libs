@@ -242,6 +242,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 	header->volume_number = time.LowPart;
 	offset.QuadPart = 0;
 	left = header_size;
+	// Write the header first and fill the rest of its reserved space with zeros.
 	do
 	{
 		status = NtWriteFile(volume, 0, 0, 0, &io, block, block_size, &offset);
@@ -281,9 +282,9 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		offset.QuadPart += block_size;
 		left -= block_size;
 	} while (left != 0);
-done:
+done:               // A table or root write error still leaves the buffer to free.
 	XMemFree(block, k_memory_attributes);
-dismount:
+dismount:           // A header write error arrives here with the buffer already freed.
 	NtFsControlFile(volume, 0, 0, 0, &io, FSCTL_DISMOUNT_VOLUME, 0, 0, 0, 0);
 	NtClose(volume);
 	if (NT_SUCCESS(status))

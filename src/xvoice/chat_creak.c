@@ -119,8 +119,8 @@ short creak_detector_free(s_creak_detector **out)
 	return 0;
 }
 
-// Returns 1 if the voice creaks, else 0: after a steady pitch the period seems to be twice as long, but the sound has not
-// changed. Every second pulse is weak then, and the real pitch is the old one. The better the sound agrees, the shorter is the
+// Returns 1 if the voice seems to creak, else 0. After a steady pitch the period seems to double with
+// little change in sound. The encoder then halves the period. The better the sound agrees, the shorter the
 // time for which the pitch must have been steady. `coefficients` and `order` are the filter of the frame.
 // @retail 0x348ee0
 int creak_detect(s_frame_parameters *params, s_creak_detector *state, const float *coefficients, int order)

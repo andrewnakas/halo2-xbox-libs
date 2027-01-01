@@ -86,6 +86,7 @@ void gain_quantize_pair(float energy, const float *pitch, const float *impulse, 
 	{
 		new_pitch_gain = g_pitch_gains[i];
 		new_code_gain = scale * g_code_gain_factors[i];
+		// what is taken away of the target's energy: the energy of the target less that of target - new_pitch_gain * pitch - new_code_gain * filtered
 		value = (target_code - code_energy * new_code_gain - pitch_code * new_pitch_gain) * new_code_gain
 			+ (target_pitch - new_pitch_gain * energy) * new_pitch_gain;
 		if (value > best)

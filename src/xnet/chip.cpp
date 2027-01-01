@@ -17,7 +17,7 @@ enum
 	k_chip_interrupt_line = 4,
 	k_stop_tries = 500,               // how often chip_disable checks whether the chip has stopped,
 	k_stop_microseconds = 10,         // and after what time it looks again
-	k_flush_tries = 10000,            // the same for chip_flush, which waits until all packets are sent
+	k_flush_tries = 10000,            // how often chip_flush can check for packets still waiting
 	k_flush_microseconds = 50,
 	k_driver_magic = 0x58424436,      // "6DBX"
 	k_driver_more_magic = 0x58424456, // "VDBX"
@@ -57,7 +57,7 @@ __forceinline s_packet *first_packet(const s_packet_list *list)
 	return list->head;
 }
 
-struct s_adapter_address { word unknown_00; s_mac mac; dword address; };       // nothing here sets unknown_00
+struct s_adapter_address { word unused_00; s_mac mac; dword address; };        // get_address leaves the first word alone
 CHECK_SIZE(s_adapter_address, 0xc);
 
 // The header of 8 bytes that is after an Ethernet header with a size in the place of the type (RFC 1042).
@@ -67,7 +67,7 @@ CHECK_SIZE(s_wrapped_type, 0x8);
 // Returns the memory that a block stands for; `physical_offset` turns our addresses into those of the chip.
 __forceinline byte *buffer_of(const s_chip_block *block, dword physical_offset)
 {
-	return (byte *)(block->address - physical_offset);
+	return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);
 }
 
 // Returns the block after this one; after the last one comes the first.
@@ -147,13 +147,13 @@ long c_stack::chip_start(s_start *start)
 		if (blocks == 0)
 			return NET_ERROR(WSAENOBUFS);
 		memset(blocks, 0, PAGE_SIZE);
-		physical_offset = MmGetPhysicalAddress(blocks) - (dword)blocks;
+		physical_offset = MmGetPhysicalAddress(blocks) - SHORT_ADDRESS(blocks);
 		next_send = done_send = first_send = blocks;
 		last_send = blocks + max_send_count - 1;
 		max_send_count--;             // one block is kept back, for a packet that needs two, see chip_send
 		next_receive = first_receive = blocks + k_most_blocks;
 		last_receive = first_receive + receive_count - 1;
-		dword address = (dword)blocks + physical_offset + PAGE_SIZE + k_chip_buffer_start;
+		dword address = SHORT_ADDRESS(blocks) + physical_offset + PAGE_SIZE + k_chip_buffer_start;
 		for (s_chip_block *block = first_receive; block <= last_receive; block++)
 		{
 			block->address = address;
@@ -187,8 +187,8 @@ long c_stack::chip_start(s_start *start)
 		chip[k_chip_random_seed / 4] = seed | 0x7f00;
 		chip[k_chip_setup_a0 / 4] = 0x16070f;
 		chip[k_chip_setup_a4 / 4] = 0x16;
-		chip[k_chip_send_blocks / 4] = (dword)first_send + physical_offset;
-		chip[k_chip_receive_blocks / 4] = *(volatile dword *)&physical_offset + /* volatile only for the order: docs/STEERED.md */ (dword)first_receive;
+		chip[k_chip_send_blocks / 4] = SHORT_ADDRESS(first_send) + physical_offset;
+		chip[k_chip_receive_blocks / 4] = *(volatile dword *)&physical_offset + /* volatile only for the order: docs/STEERED.md */ SHORT_ADDRESS(first_receive);
 		chip[k_chip_block_counts / 4] = ((receive_count << 16) - 0x10000) | max_send_count;
 		chip[k_chip_setup_140 / 4] = 0x300010;
 		chip[k_chip_setup_13c / 4] = 0x300010;
@@ -319,8 +319,8 @@ void c_stack::chip_disable()
 	CHIP(k_chip_command) = 0;
 }
 
-// Switches the interrupts of the chip off and leaves the rest to chip_run, which the kernel calls soon. Always returns true: the
-// interrupt was for us.
+// Masks the chip's interrupts and queues chip_run through chip_routine. Always claims the interrupt
+// without checking its source.
 // @retail 0x3d5f3c
 byte c_stack::chip_interrupt()
 {
@@ -329,16 +329,16 @@ byte c_stack::chip_interrupt()
 	return 1;
 }
 
-// Hands an interrupt of the chip to the stack; the kernel calls this for each one. Returns true if the interrupt was for us, so
-// always.
+// Hands the interrupt to the stack. The kernel gets true for every call, since chip_interrupt always claims the interrupt.
+
 // @retail 0x3d606e
 BOOLEAN __stdcall chip_interrupt_routine(KINTERRUPT *, void *stack)
 {
 	return ((c_stack *)stack)->chip_interrupt();
 }
 
-// Does the work that chip_interrupt has left. The kernel calls this soon after the interrupt, at dispatch level (a deferred
-// procedure call).
+// Handles link changes, incoming packets and completed sends at dispatch level after an Ethernet interrupt. The kernel calls
+// this as a deferred procedure.
 // @retail 0x3d671a
 void __stdcall chip_routine(KDPC *, void *stack, void *, void *)
 {
@@ -526,8 +526,8 @@ void c_stack::chip_finish_sent()
 	}
 }
 
-// Sends what is queued and waits until the chip has sent it, at most half a second. A driver is only asked to do that, and
-// only if its version is new enough (k_driver_flush_version).
+// With the chip running and no driver, runs the output and polls the queue for up to half a second. A driver gets a flush
+// request only if more_magic is k_driver_more_magic and its version is at least k_driver_flush_version.
 // @retail 0x3d64ac
 void c_stack::chip_flush()
 {
@@ -563,7 +563,7 @@ void c_stack::chip_tick()
 }
 
 // Sets the hardware address: the wanted one, or our own if that is 0, all zeros or the address of a group. A driver gets what is
-// wanted as it is, if its version is new enough (k_driver_set_mac_version).
+// wanted as it is if more_magic is k_driver_more_magic and its version is at least k_driver_set_mac_version.
 // @retail 0x3d63fb
 void c_stack::chip_set_mac(const s_mac *wanted)
 {

@@ -106,7 +106,7 @@ extern "C" void __cdecl _lock(int number)
 	RtlEnterCriticalSection(g_locks[number].lock);
 }
 
-// Makes a critical section and returns 1. The kernel has no use for the spin count, so it is dropped.
+// Makes a critical section and returns 1. This wrapper ignores the spin count.
 // @retail 0x32863f
 static int __stdcall initialize_critical_section(void *lock, unsigned long)
 {

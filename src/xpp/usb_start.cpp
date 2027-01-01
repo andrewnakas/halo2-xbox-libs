@@ -45,7 +45,7 @@ __forceinline void raise(byte *most, byte value)
 }
 
 // For `new(tag) type[count]`: the memory comes from usb_allocate_at_start.
-__forceinline void *operator new[](unsigned int size, dword tag) { return usb_allocate_at_start(size, tag); }
+__forceinline void *operator new[](size_t size, dword tag) { return usb_allocate_at_start(size, tag); }
 
 extern "C" void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *);    // usb_enumeration.cpp
 

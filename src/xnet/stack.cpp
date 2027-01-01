@@ -2,27 +2,14 @@
 // stack_base.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
-#include "layout_checks.h"
 
-// Allocates the memory of the stack, all zeros; so the constructor has nothing to set.
-__forceinline void *c_stack::operator new(unsigned int size)
+// Allocates the memory of the stack, all zeros; so the constructor has nothing to set. Returns null if there is none.
+__forceinline void *c_stack::operator new(size_t size) throw()
 {
 	return allocate_zero(size, k_stack_tag);
 }
 
 __forceinline c_stack::c_stack() {}
-
-struct s_version                  // 0x190 bytes: what WSAStartup tells about the library (WSADATA)
-{
-	word version;
-	word highest_version;
-	char description[257];        // 0x4
-	char status[129];             // 0x105
-	word max_sockets;             // 0x186
-	word max_datagram;            // 0x188
-	char *vendor;                 // 0x18c
-};
-CHECK_SIZE(s_version, 0x190);
 
 // Waits until no other thread is starting or stopping the stack.
 __forceinline void lock_stack()
@@ -68,7 +55,7 @@ long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parame
 		s_start start;
 		s_settings settings;
 		start.parameters = parameters;
-		start.field_4 = unused;
+		start.unused_argument = unused;
 		read_performance_counter(&start.counter);
 		stack->disk = open_settings_disk();
 		load_settings(&settings);
@@ -249,7 +236,7 @@ void c_stack::set_flags(dword bits)
 	while (compare_exchange(&flags, old | bits, old) != old);
 }
 
-// Keeps the ticks and all other work of the stack away: raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
+// Keeps deferred calls such as the ticks away. Raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
 // it to PASSIVE_LEVEL again. The level before is not kept, so the first call has to come with PASSIVE_LEVEL; s_irql keeps it.
 // @retail 0x3d0d22
 void c_stack::hold(long raise)

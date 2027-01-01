@@ -32,7 +32,7 @@ void *WINAPI XLoadSectionByHandle(HANDLE section)
 	NTSTATUS status = XeLoadSection((XBE_SECTION_HEADER *)section);
 	if (!win32_result(status))
 		return 0;
-	return (void *)((XBE_SECTION_HEADER *)section)->VirtualAddress;
+	return FROM_SHORT_ADDRESS(void, ((XBE_SECTION_HEADER *)section)->VirtualAddress);
 }
 
 // Gives up one use of a section, as counted by XLoadSectionByHandle; after the last one the section is unloaded. Returns FALSE on failure.
@@ -45,7 +45,7 @@ BOOL WINAPI XFreeSectionByHandle(HANDLE section)
 	return TRUE;
 }
 
-// Loads a section by its name, as XLoadSectionByHandle does. Returns its address, or 0 on failure.
+// Loads an executable section by name and returns its address, or 0 if lookup or loading fails.
 // @retail 0x2d57d3
 extern "C" void *WINAPI section_load(const char *name)
 {

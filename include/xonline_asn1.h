@@ -459,7 +459,7 @@ CHECK_SIZE(s_credentials, 0x20);
 // @symbol __alloca_probe 0x320560
 extern "C"
 {
-	void *__cdecl _alloca(unsigned int);
+	void *__cdecl _alloca(size_t);
 }
 
 // Results of the functions kerberos_... that return a long: 0 = good. Some errors are above 0: test for "not 0", not for "below 0". Only the
@@ -478,8 +478,8 @@ extern "C"
 #define KRB_AP_REP 15                      // the answer of the service,
 #define KRB_CRED 22                        // forwarded tickets,
 #define KRB_ERROR 30                       // and an error in place of an answer
-#define k_application_ticket 1               // tags of what is no message by itself, for APPLICATION(..): a ticket,
-#define k_application_authenticator 2        // the proof that goes with it,
+#define k_application_ticket 1             // tags of what is no message by itself, for APPLICATION(..): a ticket,
+#define k_application_authenticator 2      // the proof that goes with it,
 #define k_application_as_rep_part 25         // and what is encrypted in each of these answers
 #define k_application_tgs_rep_part 26
 #define k_application_ap_rep_part 27
@@ -542,7 +542,7 @@ extern "C"
 // the section began. RESTORE does not check whether there is room: the closed section had at least as much.
 #define KEEP(arena, copy, from, size) \
 	{ \
-		dword block_ = (arena)->spare_size >= (size) ? 0 : (dword)_alloca(size); \
+		size_t block_ = (arena)->spare_size >= (size) ? 0 : (size_t)_alloca(size); \
 		copy = (byte *)block_; \
 	} \
 	if (copy == 0) \
@@ -609,16 +609,16 @@ __forceinline byte *take(s_ticket_memory *arena, dword size)
 }
 
 // Returns a member of an arena, by its offset. Written so only for the compiler, for the code of open_section (docs/STEERED.md).
-__forceinline dword member(const s_ticket_memory *arena, dword offset)
+template <class t_member> __forceinline t_member member(const s_ticket_memory *arena, dword offset)
 {
-	return *(const dword *)((const byte *)arena + offset);
+	return *(const t_member *)((const byte *)arena + offset);
 }
 
 // Opens a section: everything that is taken from here on can be given back at once by close_section.
 __forceinline void open_section(s_ticket_memory *arena)
 {
 	s_ticket_memory *a = arena;
-	a->marks[member(a, 0x14)] = (byte *)member(a, 8);     // marks[depth] = next
+	a->marks[member<dword>(a, offsetof(s_ticket_memory, depth))] = member<byte *>(a, offsetof(s_ticket_memory, next));     // marks[depth] = next
 	a->depth++;
 }
 

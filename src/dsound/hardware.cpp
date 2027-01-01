@@ -4,8 +4,8 @@
 #include "dsound_lib.h"
 #include "layout_checks.h"
 
-// The register 0x3ff10; nothing here shows what its bits do.
-union u_control { dword value; struct { dword field_0_0 : 1; dword field_0_1 : 2; dword field_0_3 : 1; dword rest : 28; }; };
+// Register 0x3ff10. The names describe what init_effects writes. The functions of the bits are unknown.
+union u_control { dword value; struct { dword set_on_init : 1; dword untouched_bits : 2; dword clear_on_init : 1; dword rest : 28; }; };
 CHECK_SIZE(u_control, 0x4);
 
 union u_switch { dword value; struct { dword on : 1; dword rest : 31; }; };   // a register with a switch in bit 0
@@ -163,7 +163,7 @@ HRESULT __stdcall shared_memory_allocate(s_shared_memory *memory, dword alignmen
 	return result;
 }
 
-// Brings the processor's registers to their first values. Never fails.
+// Brings the processor's registers to their first values. Nothing here shows what those registers do that have only an address. Never fails.
 // @retail 0x3847e9
 HRESULT c_hardware::init_registers()
 {
@@ -317,9 +317,9 @@ HRESULT c_hardware::init_effects()
 	}
 	u_control control;
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
-	// only these two bits are set, the others are whatever lies on the stack, in the executable as well
-	control.field_0_3 = 0;
-	control.field_0_0 = 1;
+	// Only bits 0 and 3 are initialized here.
+	control.clear_on_init = 0;
+	control.set_on_init = 1;
 	APU_AT(0x3ff10) = control.value;
 	APU_AT(0x3ff14) = 0xff;
 	// every ring starts at its beginning

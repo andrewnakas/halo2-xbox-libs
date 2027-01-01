@@ -2,7 +2,7 @@
 ; math_x87.cpp. Begin with __ctrandisp1, which math_entries.asm jumps to: it opens the frame, calls the dispatcher (math_dispatch.asm),
 ; which jumps to the code for the class of the argument, and calls _math_finish, where errors are reported.
 ;
-; A label that nothing here jumps to or calls is an entry of a jump table, or nothing uses it; those tables are in math_entries.asm. The
+; Labels with no local calls or jumps may be targets of the external jump tables declared in math_entries.asm. The
 ; arguments are where math_dispatch.asm says: in st and st(1), with their signs in cl and ch. Nothing in this program leads to the code for
 ; log and for a pow of this kind: the program's pow has its own file, math_pow.asm.
 
@@ -27,7 +27,7 @@
 	extern _g_dispatch_scale_up:qword      ; 1536.0
 	extern _g_dispatch_smallest:qword      ; the smallest normal double
 	extern _g_dispatch_zero:qword      ; 0.0
-	extern _g_largest_exponent:tbyte      ; larger exponents are not tried: 32767.5
+	extern _g_largest_exponent:tbyte      ; __ffexpm1 stops when the magnitude of the exponent reaches this limit
 	extern _g_no_matherr:dword      ; do not call matherr
 	extern _g_skip_math_errors:dword      ; leave without a look at the exceptions
 	extern _g_tanh_limit:tbyte      ; beyond it tanh is 1 or -1
@@ -294,12 +294,12 @@ __ctrandisp2	endp
 ; With _g_skip_math_errors it only restores the control word. Else `outcome` says what to do. An error (ERROR_..) that the function has
 ; noted is reported, with the result as it is. TEST_LARGE asks for a test whether the result is too large for a double, TEST_SIZE whether
 ; it is too large or too small. If there is no such error, an inexact result is reported, unless the caller has masked that. In a report
-; of a result that such a test finds too large or too small its exponent is 1536 less or more, as IEEE 754 says, so that it fits.
+; of overflow or underflow the exponent changes by -1536 or +1536, as IEEE 754 says. A result still out of range becomes infinite or 0.
 ; @asm 0x37348f
 	public _math_finish
 _math_finish	proc near
 	and call_flags, 0ffh - FROM_REGISTERS
-look_for_errors::
+look_for_errors::                     ; The outcome selects an error already known or a test still to make on the result.
 	cmp _g_skip_math_errors, 0
 	jne leave_function
 	fst result_copy
@@ -315,7 +315,7 @@ look_for_errors::
 	movsx eax, al
 	mov error_kind, eax
 	jmp report
-look_at_precision:
+look_at_precision:                    ; Check the precision flag only if the caller left that exception unmasked.
 	mov ax, saved_control
 	and ax, PRECISION_LOST
 	jne leave_function
@@ -329,7 +329,7 @@ leave_function:
 	fldcw saved_control
 	wait
 	ret
-look_at_size:
+look_at_size:                         ; The exponent distinguishes underflow and overflow from an ordinary result.
 	mov ax, result_high_word
 	and ax, EXPONENT_WORD
 	or ax, ax
@@ -343,7 +343,7 @@ look_at_large:
 	cmp ax, EXPONENT_WORD
 	je overflow
 	jmp look_at_precision
-underflow:
+underflow:                            ; Scale a tiny result up before testing whether it can be reported as nonzero.
 	mov error_kind, ERROR_UNDERFLOW
 	fld _g_dispatch_scale_up
 	fxch
@@ -358,7 +358,7 @@ underflow:
 	jae report
 	fmul _g_dispatch_zero   ; too small even so: 0
 	jmp report
-overflow:
+overflow:                             ; Scale a large result down before deciding whether it still needs infinity.
 	mov error_kind, ERROR_OVERFLOW
 	fld _g_dispatch_scale_down
 	fxch

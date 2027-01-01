@@ -386,7 +386,7 @@ static __inline s32 unlink_job(s_worker *worker, s_job *job)
 }
 
 // Finishes the removal of a job that was just taken out of the list of its thread, and closes its mutex. If the list is empty now
-// and `end` is 1, ends the thread and returns 1; else only waits until the thread cannot be at work with the job anymore, and
+// and bit 0 of `end` is set, ends the thread and returns 1. Otherwise it waits for the thread to finish with the job and
 // returns 0.
 // @retail 0x3e4310
 static s32 worker_remove_job(s_worker *worker, s_job *job, s32 end)
@@ -423,7 +423,7 @@ static s32 worker_remove_job(s_worker *worker, s_job *job, s32 end)
 	worker_resume(other);
 
 // Takes job `a` from `worker_a` and job `b` from `worker_b`. Does nothing for a worker that is null; any other must have a job, see
-// unlink_job. When it returns, no thread works with the jobs anymore. If `end` is 1, a thread that has lost its last job ends.
+// unlink_job. On return no thread works on the removed jobs. With bit 0 of `end` set, a thread that lost its last job ends.
 // Returns which threads have ended: k_first_worker_ended, k_second_worker_ended, both, or 0.
 // @retail 0x3e4380
 s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b, s32 end)

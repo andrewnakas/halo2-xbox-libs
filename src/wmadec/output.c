@@ -7,8 +7,8 @@
 
 void *__cdecl memmove(void *, const void *, unsigned int);
 
-// Decides how many samples are not heard at the beginning of a stream: as many as the first block has, or two frames if all channels are
-// coded in it but have only zeros. A block that keeps old exponents or filters does not count as silent.
+// Decides how many samples are not heard at the beginning of a stream. It drops two frames if the first block has its own
+// weights, all channels count as coded after stereo restoration and none has values. Otherwise it drops one block's worth.
 // @retail 0x38c440
 void __stdcall codec_drop_first_samples(s_codec *codec)
 {
@@ -30,13 +30,13 @@ void __stdcall codec_drop_first_samples(s_codec *codec)
 				is_silent = 0;
 		}
 	}
-	codec->field_4c = 0;
+	codec->single_block_drop = 0;
 	if (is_silent)
 		codec->samples_to_drop = codec->double_frame;
 	else
 	{
 		codec->samples_to_drop = codec->block_size;
-		codec->field_4c = 1;
+		codec->single_block_drop = 1;
 	}
 }
 
@@ -424,15 +424,15 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	short *signs_to = channel->overlap_signs;
 	short *to = channel->overlap;
 	long n = codec->half_block * 3 - position;    // samples for which the output is read downward
-	long i, rest, sample;
+	long i, groups, rest, sample;
 	float value;
 
 	// the first half: 16 samples at a time, so that their signs fill a word, then those that are left
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
-	n >>= 4;
-	for (i = 0; i < n; i++)
+	groups = n >> 4;
+	for (i = 0; i < groups; i++)
 	{
 		TIMES_16(SAVE_BACKWARD)
 		position += 16;
@@ -456,8 +456,8 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
-	n >>= 4;
-	for (i = n; i > 0; i--)
+	groups = n >> 4;
+	for (i = groups; i > 0; i--)
 	{
 		TIMES_16(SAVE_FORWARD)
 		position++;                               // as in the original 1, not 16; the caller sets the position anew at once

@@ -62,7 +62,7 @@ CHECK_SIZE(s_team_create, 0x18);
 #define k_tag_create        0x808d         // the task with both steps
 
 // Give how many bytes of an s_team_body are in front of a field, from its start and from the id on, as s_team_body.size counts.
-#define BODY_UP_TO(field) ((dword)&((s_team_body *)0)->field)
+#define BODY_UP_TO(field) ((dword)offsetof(s_team_body, field))
 #define SIZE_UP_TO(field) (BODY_UP_TO(field) - BODY_UP_TO(id))
 
 // For a text that the server does not allow: name, description, motto, URL.
@@ -116,7 +116,7 @@ HRESULT c_client::service_task_run_with_result(s_service_task *task)
 	return result_in_reply(task, service_task_run(task));
 }
 
-// Frees the body of a request.
+// Frees the team request body and clears its pointer.
 // @retail 0x3ae699
 void c_client::teams_request_free_body(s_service_task *task)
 {
@@ -316,7 +316,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 		goto done;
 	teams_forget_info(user);
 	*out = create;
-done:
+done:               // An error at either step closes any task already created.
 	if (FAILED(result) && create != 0)
 		teams_create_close(create);
 	return result;
@@ -379,7 +379,7 @@ done:
 	return result;
 }
 
-// Starts to change the privileges and the data of a member. Returns the same errors as teams_delete_start.
+// Requests a change to a team member's privileges and optional data, returning k_online_not_started without a client.
 // @retail 0x3af139
 HRESULT c_client::teams_set_member_start(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_service_task **out)
 {
@@ -466,8 +466,8 @@ __forceinline void set_owners(s_team_body *body, const s_user_id *owners, dword 
 		body->owners[i] = owners[i].id;
 }
 
-// Starts to list the teams of a user, who need not be the one that asks. The task is an s_team_list, for teams_get_list. Returns the same
-// errors as teams_delete_start.
+// Requests a player's team list, allowing the caller to look up another player.
+// Returns k_online_not_started without a client. The result is an s_team_list for teams_get_list.
 // @retail 0x3af467
 HRESULT c_client::teams_list_start(long user, s_user_id owner, void *event, s_service_task **out)
 {
@@ -484,11 +484,7 @@ HRESULT c_client::teams_list_start(long user, s_user_id owner, void *event, s_se
 		task->body_size = BODY_UP_TO(owners[1]);
 		task->body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		if (task->body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
+			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::service_task_run_with_result;
 		task->close = &c_client::teams_request_free_body;
@@ -509,6 +505,9 @@ no_memory:
 		task->reply = &task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
 		*out = task;
+	goto done;
+no_memory:
+	result = E_OUTOFMEMORY;
 done:
 		if (FAILED(result) && task != 0)
 			teams_request_free_body(task);
@@ -548,7 +547,7 @@ done:
 	return result;
 }
 
-// Starts to make a team (public entry).
+// Starts checking the proposed team's text before requesting creation with the caller as owner.
 // @retail 0x3afb80
 extern "C" HRESULT __stdcall XOnlineTeamCreate(long user, s_team_properties *team, s_member_properties *properties, long member_limit,
 	void *event, s_team_create **out)
@@ -556,14 +555,14 @@ extern "C" HRESULT __stdcall XOnlineTeamCreate(long user, s_team_properties *tea
 	return g_online_client->teams_create_start(user, team, properties, member_limit, event, out);
 }
 
-// Starts to delete a team (public entry).
+// Requests deletion of a team and marks the user's cached team information stale.
 // @retail 0x3afb8f
 extern "C" HRESULT __stdcall XOnlineTeamDelete(long user, s_user_id team, void *event, s_service_task **out)
 {
 	return g_online_client->teams_delete_start(user, team, event, out);
 }
 
-// Starts to change what a member of a team may do and its data (public entry).
+// Requests a change to a team member's privileges and optional data, returning k_online_not_started without a client.
 // @retail 0x3afbb9
 extern "C" HRESULT __stdcall XOnlineTeamMemberSetProperties(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event,
 	s_service_task **out)
@@ -571,21 +570,21 @@ extern "C" HRESULT __stdcall XOnlineTeamMemberSetProperties(long user, s_user_id
 	return g_online_client->teams_set_member_start(user, team, member, properties, event, out);
 }
 
-// Starts to remove a member from a team (public entry).
+// Requests removal of a member and marks a local member's cached team information stale.
 // @retail 0x3afbf1
 extern "C" HRESULT __stdcall XOnlineTeamMemberRemove(long user, s_user_id team, s_user_id member, void *event, s_service_task **out)
 {
 	return g_online_client->teams_remove_member_start(user, team, member, event, out);
 }
 
-// Starts to list the teams of a user (public entry).
+// Requests a user's team list, allowing the caller to name another player.
 // @retail 0x3afc26
 extern "C" HRESULT __stdcall XOnlineTeamEnumerateByUserXUID(long user, s_user_id owner, void *event, s_service_task **out)
 {
 	return g_online_client->teams_list_start(user, owner, event, out);
 }
 
-// Starts to list the members of a team (public entry).
+// Requests the team's member list, passing only the low bit of the supplied flags.
 // @retail 0x3afc76
 extern "C" HRESULT __stdcall XOnlineTeamMembersEnumerate(long user, s_user_id team, dword flags, void *event, s_service_task **out)
 {

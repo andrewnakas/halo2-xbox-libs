@@ -33,8 +33,8 @@
 		list->count++
 
 // Compares two friends for their order: negative if `a` comes first, positive if `b` does. In front are those who invite the user, then those
-// who have accepted an invitation, were invited and have not refused, ask to be a friend, were asked, are online and not hidden, and play this
-// title; then it goes by name. Those with k_friend_no_version (being removed, or known only from news about their state) come last.
+// who have accepted an invitation, were invited and have not refused, ask to be a friend, were asked, and are online and visible. Among
+// visible online friends this title comes first. Names break ties. Those with k_friend_no_version (being removed, or known only from news about their state) come last.
 // @retail 0x3b6262
 long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 {

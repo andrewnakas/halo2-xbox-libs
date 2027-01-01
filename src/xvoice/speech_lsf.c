@@ -70,7 +70,8 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 }
 
 // Multiplies the factors 1 - 2 * cosine * z + z * z over `count` cosines, which gives one of the two polynomials of
-// lsf_to_lpc. The product is symmetric, so only its lower half is written, without the leading 1.
+// lsf_to_lpc. The product is symmetric, so only its lower half is written, without the leading 1. One factor more makes each coefficient
+// c[j] into c[j] - 2 * cosine * c[j - 1] + c[j - 2]; for the middle one c[j] is the same as c[j - 2], hence twice that.
 // @retail 0x3431d5
 static void lsf_expand_polynomial(const float *cosines, float *coefficients, int count)
 {
@@ -130,7 +131,19 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 }
 
 // Computes the value of one of the two polynomials of lpc_to_lsf at an angle a, whose cosine is `x`: cos(n * a) + polynomial[0] * cos((n - 1) * a)
-// + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials.
+// + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials. In C:
+//
+//	sum = polynomial[n - 1];
+//	before = 1;                         // cos(0)
+//	cosine = x;                         // cos(a)
+//	for (i = n - 2; i >= 0; i--)
+//	{
+//		sum += cosine * polynomial[i];
+//		next = 2 * x * cosine - before;
+//		before = cosine;
+//		cosine = next;
+//	}
+//	return sum + cosine;
 // @asm 0x34f788
 // @retail 0x34f788
 float chebyshev_value(float x, const float *polynomial, int order)
@@ -145,21 +158,21 @@ float chebyshev_value(float x, const float *polynomial, int order)
 		fld dword ptr [ebx]
 		sub ebx, 4
 		fld1
-		fld x
+		fld x                   // on the stack of floats now, the top first: cosine, before, sum
 	next:
 		fld st(0)
 		fmul dword ptr [ebx]
 		sub ebx, 4
 		dec ecx
-		faddp st(3), st
+		faddp st(3), st         // sum += cosine * polynomial[i]
 		fxch st(1)
 		fld x
 		fmul st, st(2)
 		fadd st, st(0)
 		fsubp st(1), st
-		fchs
+		fchs                    // the top is 2 * x * cosine - before, and cosine is the second
 		jne next
-		faddp st(2), st
+		faddp st(2), st         // sum += cosine; the rest goes, and the sum is the result
 		fstp st(0)
 	}
 }
@@ -189,6 +202,32 @@ float chebyshev_value(float x, const float *polynomial, int order)
 			angle = (((step - distance_back) * before_magnitude) / (middle_magnitude + before_magnitude)) + (i - 2) * step; \
 		} \
 	}
+
+// ---- pieces of the assembly in lpc_to_lsf: the value of a polynomial at a step. esi is the step's row in the table of cosines, edi the polynomial
+
+// Lead to the row of step number eax, for order 10 and for order 16.
+#define FIND_ROW_10 \
+	__asm mov ecx, 20 \
+	__asm mul ecx \
+	__asm lea ebx, g_cosines_10 \
+	__asm lea esi, [ebx + eax] \
+	__asm mov edi, polynomial
+#define FIND_ROW_16 \
+	__asm shl eax, 5 \
+	__asm lea ebx, g_cosines_16 \
+	__asm lea esi, [ebx + eax] \
+	__asm mov edi, polynomial
+
+// The value is cosine 0, whose coefficient is 1, plus the products of cosine n and coefficient n - 1, plus the last coefficient. PRODUCT puts such a
+// product on the stack of floats, ADD_PRODUCT adds it to what is there.
+#define PRODUCT(n) \
+	__asm fld dword ptr [esi + n * 4] \
+	__asm fmul dword ptr [edi + n * 4 - 4]
+#define ADD_PRODUCT(n) \
+	PRODUCT(n) \
+	__asm faddp st(1), st
+
+// ----
 
 // Turns a prediction filter into its line spectral frequencies, as fractions of the sample rate. They are the angles at which
 // one of two polynomials is 0, taken in turn; the search goes over a table of cosines in small steps. If not all of them are
@@ -227,10 +266,9 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	distance_back = k_pi;
 	step = distance_back / steps;
 	// 2. Step by step from angle 0 to the last step in front of pi. `before` is the value at the last step, `here` at this one, `reference` the
-	// one where the search for this root began: if the sign of `here` differs from it, the root lies between the last two steps. The next root
-	// belongs to the other polynomial, whose search begins at the last step. Each step has a row of the table: the cosines of the angle's
-	// multiples, 5 floats (20 bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16.
-	// The two branches do the same, one for each order; the assembly has no loop over the row.
+	// one where the search for this root began. A change of sign or a zero product starts the search within this interval. The next root
+	// belongs to the other polynomial. Its search begins at this step. Each step has a row of the table: the cosines of the angle's
+	// multiples, 5 floats (20 bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16. The two branches do the same, one for each order.
 	if (order == 10)
 	{
 		reference = before = chebyshev_value(1.0f, polynomial, order);
@@ -240,27 +278,18 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 			__asm
 			{
 				mov eax, i
-				mov ecx, 20
-				mul ecx
-				lea ebx, g_cosines_10
-				lea esi, [ebx + eax]
-				mov edi, polynomial
+				FIND_ROW_10
 				fld dword ptr [esi]
-				fld dword ptr [esi + 4]
-				fmul dword ptr [edi]
+				PRODUCT(1)
 				mov eax, i
 				faddp st(1), st
-				fld dword ptr [esi + 8]
-				fmul dword ptr [edi + 4]
+				PRODUCT(2)
 				inc eax
 				faddp st(1), st
-				fld dword ptr [esi + 12]
-				fmul dword ptr [edi + 8]
+				PRODUCT(3)
 				mov i, eax
 				faddp st(1), st
-				fld dword ptr [esi + 16]
-				fmul dword ptr [edi + 12]
-				faddp st(1), st
+				ADD_PRODUCT(4)
 				fadd dword ptr [edi + 16]
 				fstp here
 			}
@@ -278,24 +307,12 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				{
 					mov eax, i
 					dec eax
-					mov ecx, 20
-					mul ecx
-					lea ebx, g_cosines_10
-					lea esi, [ebx + eax]
-					mov edi, polynomial
+					FIND_ROW_10
 					fld dword ptr [esi]
-					fld dword ptr [esi + 4]
-					fmul dword ptr [edi]
-					faddp st(1), st
-					fld dword ptr [esi + 8]
-					fmul dword ptr [edi + 4]
-					faddp st(1), st
-					fld dword ptr [esi + 12]
-					fmul dword ptr [edi + 8]
-					faddp st(1), st
-					fld dword ptr [esi + 16]
-					fmul dword ptr [edi + 12]
-					faddp st(1), st
+					ADD_PRODUCT(1)
+					ADD_PRODUCT(2)
+					ADD_PRODUCT(3)
+					ADD_PRODUCT(4)
 					fadd dword ptr [edi + 16]
 					fst reference
 					fstp before
@@ -312,35 +329,21 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 			__asm
 			{
 				mov eax, i
-				shl eax, 5
-				lea ebx, g_cosines_16
-				lea esi, [ebx + eax]
-				mov edi, polynomial
+				FIND_ROW_16
 				fld dword ptr [esi]
-				fld dword ptr [esi + 4]
-				fmul dword ptr [edi]
+				PRODUCT(1)
 				mov eax, i
 				faddp st(1), st
-				fld dword ptr [esi + 8]
-				fmul dword ptr [edi + 4]
+				PRODUCT(2)
 				inc eax
 				faddp st(1), st
-				fld dword ptr [esi + 12]
-				fmul dword ptr [edi + 8]
+				PRODUCT(3)
 				mov i, eax
 				faddp st(1), st
-				fld dword ptr [esi + 16]
-				fmul dword ptr [edi + 12]
-				faddp st(1), st
-				fld dword ptr [esi + 20]
-				fmul dword ptr [edi + 16]
-				faddp st(1), st
-				fld dword ptr [esi + 24]
-				fmul dword ptr [edi + 20]
-				faddp st(1), st
-				fld dword ptr [esi + 28]
-				fmul dword ptr [edi + 24]
-				faddp st(1), st
+				ADD_PRODUCT(4)
+				ADD_PRODUCT(5)
+				ADD_PRODUCT(6)
+				ADD_PRODUCT(7)
 				fadd dword ptr [edi + 28]
 				fstp here
 			}
@@ -358,32 +361,15 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				{
 					mov eax, i
 					dec eax
-					shl eax, 5
-					lea ebx, g_cosines_16
-					lea esi, [ebx + eax]
-					mov edi, polynomial
+					FIND_ROW_16
 					fld dword ptr [esi]
-					fld dword ptr [esi + 4]
-					fmul dword ptr [edi]
-					faddp st(1), st
-					fld dword ptr [esi + 8]
-					fmul dword ptr [edi + 4]
-					faddp st(1), st
-					fld dword ptr [esi + 12]
-					fmul dword ptr [edi + 8]
-					faddp st(1), st
-					fld dword ptr [esi + 16]
-					fmul dword ptr [edi + 12]
-					faddp st(1), st
-					fld dword ptr [esi + 20]
-					fmul dword ptr [edi + 16]
-					faddp st(1), st
-					fld dword ptr [esi + 24]
-					fmul dword ptr [edi + 20]
-					faddp st(1), st
-					fld dword ptr [esi + 28]
-					fmul dword ptr [edi + 24]
-					faddp st(1), st
+					ADD_PRODUCT(1)
+					ADD_PRODUCT(2)
+					ADD_PRODUCT(3)
+					ADD_PRODUCT(4)
+					ADD_PRODUCT(5)
+					ADD_PRODUCT(6)
+					ADD_PRODUCT(7)
 					fadd dword ptr [edi + 28]
 					fst reference
 					fstp before
@@ -450,7 +436,7 @@ HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
 }
 
-// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. Errors as in encoder_quantize_lsf.
+// Resets the previous spectral frequencies to the mean for this sample rate, rejecting mismatched tables or order.
 // @retail 0x3437f1
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 {

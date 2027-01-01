@@ -28,7 +28,7 @@ short pitch_finder_create(s_pitch_finder **state)
 	return 0;
 }
 
-// Frees the state of pitch_find. Returns 0.
+// Releases the saved pitch and score if present, leaving the caller's pointer unchanged.
 // @retail 0x349070
 short pitch_finder_free(s_pitch_finder **state)
 {
@@ -43,14 +43,14 @@ short pitch_finder_free(s_pitch_finder **state)
 // @retail 0x349090
 static int spectrum_find_bandwidth(const float *energies, int count)
 {
-	float sum = 0.0f;
-	float limit;
+	float total = 0.0f;
+	float sum, limit;
 	int last = count - 1;
 	int i;
 
 	for (i = last; i >= 0; i--)
-		sum += energies[i];
-	limit = sum * 0.05f;
+		total += energies[i];
+	limit = total * 0.05f;
 	sum = 0.0f;
 	for (i = last; i >= 0; i--)
 	{
@@ -64,14 +64,12 @@ static int spectrum_find_bandwidth(const float *energies, int count)
 
 // Finds the pitch of a frame in its spectrum: at most three candidates are compared by how well they explain the lower harmonics.
 // `spectrum` has complex values, those of a transform of 512 samples. Returns a period in samples; the state keeps it for the
-// next frame, with its score. As in the original `peaks` has one place too few for the most that peaks_select could give,
-// k_max_low_peaks peaks and four times k_no_peak; that would take a peak at every second place of the spectrum, which one of 291
-// samples hardly has.
+// next frame, with its score. The previous period and score help choose the candidates before the comparison.
 // @retail 0x349170
 float pitch_find(const float *spectrum, s_pitch_finder *state)
 {
 	float levels[k_peak_levels];           // first energies, then the eighth roots of these
-	int peaks[k_max_low_peaks + 3];        // one too few, see above
+	int peaks[k_max_low_peaks + 3];        // positions from peaks_select
 	float scores[3];
 	float pitches[3];
 	float voicing[3];

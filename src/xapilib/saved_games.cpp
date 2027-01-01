@@ -9,8 +9,8 @@
 extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
-	unsigned int __cdecl wcslen(const WCHAR *);
-	WCHAR *__cdecl wcsncpy(WCHAR *, const WCHAR *, unsigned int);
+	size_t __cdecl wcslen(const WCHAR *);
+	WCHAR *__cdecl wcsncpy(WCHAR *, const WCHAR *, size_t);
 	int __cdecl wcscmp(const WCHAR *, const WCHAR *);
 	WCHAR *__cdecl wcsstr(const WCHAR *, const WCHAR *);
 
@@ -22,7 +22,7 @@ extern "C"
 #define k_hash_prime 0xffffffffffc5            // the largest prime number below 2^48
 #define k_hash_radix 0x10000                   // the hash takes the name as one long number, whose digits are the characters
 
-#define k_kernel_path_size (k_path_size + 64)  // characters of a path with "\??\" in front, which needs only 4 of the 64
+#define k_kernel_path_size (MAX_PATH + 64)     // characters of a path with "\??\" in front, which needs only 4 of the 64
 #define k_save_text_size 152                   // characters of the file with the name of a saved game
 #define k_save_no_copy 1                       // flag of XCreateSaveGame: the file gets a line that forbids copies
 
@@ -31,7 +31,7 @@ struct s_find_save                           // 0x110 bytes
 	DWORD magic;                             // k_find_save
 	HANDLE find;                             // 0x4
 	DWORD directory_length;                  // 0x8
-	char directory[k_path_size];               // 0xc
+	char directory[MAX_PATH];                // 0xc
 };
 CHECK_SIZE(s_find_save, 0x110);
 
@@ -61,9 +61,9 @@ extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWO
 	text[k_hash_digits] = 0;
 }
 
-// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Returns TRUE if two bytes could be read, whatever
-// they are, and FALSE if not. As in the original the mark is only compared if the reading fails, and then with what is in `signature`
-// by chance: so even then the result can be TRUE.
+// Reads a two-byte Unicode marker, seeking to the start first if `rewind` is set.
+// A complete read returns TRUE for any two bytes. Only a failed or short read compares the value with 0xfeff,
+// so even an incomplete read can return TRUE.
 // @retail 0x330a4a
 extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rewind)
 {
@@ -179,13 +179,13 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 	strcpy(data->directory, directory);
 	strcpy(data->directory + directory_length, data->file.name);
 	length = name_length + directory_length;
-	if ((DWORD)length < k_path_size - 1)
+	if ((DWORD)length < MAX_PATH - 1)
 	{
 		data->directory[name_length + directory_length] = '\\';
 		data->directory[name_length + directory_length + 1] = 0;
 	}
 	// the name, from the file in the folder; the path has the file's name at its end meanwhile
-	if (length < k_path_size - k_metadata_name_length)
+	if (length < MAX_PATH - k_metadata_name_length)
 	{
 		strcpy(data->directory + name_length + directory_length, g_saved_game_metadata_name);
 		file = CreateFileA(data->directory, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -311,7 +311,7 @@ __forceinline void give_path(const char *path, DWORD length, char *result, UINT 
 extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size)
 {
 	WCHAR text[k_save_text_size];
-	char path[k_path_size];
+	char path[MAX_PATH];
 	HANDLE file;
 	DWORD length, left;
 	NTSTATUS status;
@@ -319,7 +319,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 
 	strcpy(path, root);
 	length = strlen(path);
-	XapiSaveGameHashEncode(name, path + length, k_path_size - k_metadata_name_length - length);
+	XapiSaveGameHashEncode(name, path + length, MAX_PATH - k_metadata_name_length - length);
 	length = strlen(path);
 	// opens a saved game, makes the folder of a new one, or finds that there is one already
 	if (disposition == OPEN_EXISTING)
@@ -422,7 +422,7 @@ __forceinline BOOL find_next_usable(const HANDLE &find, s_find_save_data *data, 
 // @retail 0x331125
 extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *data)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	DWORD length;
 	HANDLE find;
 	s_find_save *save;
@@ -453,7 +453,7 @@ extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *
 				save->magic = k_find_save;
 				save->find = find;
 				save->directory_length = length;
-				lstrcpynA(save->directory, root, k_path_size);
+				lstrcpynA(save->directory, root, MAX_PATH);
 				find = save;
 			}
 			else

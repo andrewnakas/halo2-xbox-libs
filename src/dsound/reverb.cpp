@@ -16,7 +16,7 @@ extern "C"
 struct s_reflection
 {
 	float volume;
-	float unknown_04;             // nothing reads it
+	float unused_04;
 	float delay;                  // as a part of the delay of the late reverb
 	float line_delay;             // of its tap in the lines 4 to 7, in seconds: this,
 	float line_delay_slope;       // and this much more for each second of the late reverb's delay
@@ -30,6 +30,8 @@ extern float g_diffusion_signs[k_reverb_mix_lines][2];            // with which 
 extern float g_echo_times[2][k_reverb_echo_lines];                // the two taps of each echo line, in seconds at the largest spacing
 
 // c_reverb_converter::set_echo_delays: how the spacing of the echoes, a number without a unit, becomes a factor from 0 to 1
+#define k_least_spacing     1.0f          // the limits that convert sets
+#define k_most_spacing      60.0f
 #define k_silent_factor 1e-05f            // counts as silence; its logarithm is not taken
 #define k_no_spacing        0.8f          // this one gives 0,
 #define k_largest_spacing   2.5f          // this one and all above it 1
@@ -55,7 +57,9 @@ float __stdcall volume_to_factor(long volume)
 	float one = 1.0f;
 	float whole;
 	float result;
-	float rest;
+	float unused;
+	// 10 ^ exponent is 2 ^ (base * exponent). The processor calculates powers of two only for exponents from -1 to 1, so this one is split:
+	// result = 2 ^ whole * 2 ^ (base * exponent - whole), where `whole` is base * exponent rounded
 	__asm
 	{
 		fld base
@@ -64,13 +68,13 @@ float __stdcall volume_to_factor(long volume)
 		fst whole
 		fwait
 		fld1
-		fscale
+		fscale              // 2 ^ whole
 		fxch st(1)
-		fstp rest
+		fstp unused
 		fld base
 		fmul exponent
 		fsub whole
-		f2xm1
+		f2xm1               // 2 ^ that, minus 1
 		fadd one
 		fmulp st(1), st
 		fstp result
@@ -174,7 +178,7 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 }
 
 // Prepares the parameters that came from the effect: turns the ends of the delay lines from bytes into samples, four bytes each,
-// clears field_0 of the filters, and sets field_1a4. Must run only once for the same parameters, because it changes the ends in
+// sets reserved_1a4 and clears reserved_0 of the filters. Must run only once for the same parameters, because it changes the ends in
 // place.
 // @retail 0x3833e9
 void c_reverb_converter::prepare()
@@ -186,9 +190,9 @@ void c_reverb_converter::prepare()
 		program->lines[i].end >>= 2;
 		program->lines[i].end++;
 	}
-	program->field_1a4 = 4;
+	program->reserved_1a4 = 4;
 	for (i = 0; i < k_reverb_filters; i++)
-		program->filters[i].field_0 = 0;
+		program->filters[i].reserved_0 = 0;
 }
 
 // Sets the low-pass filter in front of the reverb: `volume` is that of the sound at `frequency`, 0 at 0 Hz.
@@ -209,7 +213,7 @@ void c_reverb_converter::set_reflections_volume(float factor)
 		program->reflections_volumes[i] = float_to_long(factor * g_reflections[i].volume * g_fraction_16);
 }
 
-// Sets when the first reflection comes.
+// Sets the first reflection delay in seconds, truncating to whole samples at the reverb rate.
 // @retail 0x38327c
 void c_reverb_converter::set_reflections_delay(float seconds)
 {
@@ -255,8 +259,8 @@ void c_reverb_converter::set_echo_delays(float spacing)
 void c_reverb_converter::compute_decay_filter(s_reverb_filter *out, dword samples, float decay, float ratio, float frequency)
 {
 	float pole, gain;
-	float seconds = samples * (1.0f / k_reverb_rate);
-	float volume = seconds / decay * -6000.0f;     // `decay` is the time in which the reverb falls by 60 decibels
+	// the delay in seconds; `decay` is the time in which the reverb falls by 60 decibels
+	float volume = (samples * RECIPROCAL(k_reverb_rate)) / decay * -6000.0f;
 	long low = float_to_long(volume);
 	if (ratio < 1.0f)
 		volume /= ratio;
@@ -314,11 +318,13 @@ void c_reverb_converter::convert(const s_reverb *reverb, s_reverb_program *to)
 	program = to;
 	// 1. Filters, volumes and delays, each by a function of its own
 	float diffusion = reverb->values.diffusion * 0.01f;
+	// How far apart the echoes are: further in a room that sounds longer, closer in a dense one. For set_echo_delays all from k_largest_spacing on
+	// is equal, so rooms with a decay time of 1.5 s or more get the same echoes, and the density only counts between 1.1 and 1.5 s
 	float spacing = (2.0f - reverb->values.density * 0.01f) * ((reverb->values.decay_time - 1.0f) * 5.0f);
-	if (spacing < 1.0f)
-		spacing = 1.0f;
-	if (spacing > 60.0f)
-		spacing = 60.0f;
+	if (spacing < k_least_spacing)
+		spacing = k_least_spacing;
+	if (spacing > k_most_spacing)
+		spacing = k_most_spacing;
 	prepare();
 	set_input_filter(reverb->values.room_hf, reverb->values.hf_reference);
 	set_reflections_volume(volume_to_factor(reverb->values.reflections + reverb->values.room));
@@ -386,10 +392,10 @@ void c_reverb_converter::convert(const s_reverb *reverb, s_reverb_program *to)
 		program->late_tap = program->lines[k_reverb_line_late_tap].end;
 	for (i = 0; i < k_reverb_mix_factors; i++)
 	{
-		if (program->mix_factors[0][i] > k_fraction_24_largest)
-			program->mix_factors[0][i] = k_fraction_24_largest;
-		else if (program->mix_factors[0][i] < -k_fraction_24_largest)
-			program->mix_factors[0][i] = -k_fraction_24_largest;
+		if (program->all_mix_factors[i] > k_fraction_24_largest)
+			program->all_mix_factors[i] = k_fraction_24_largest;
+		else if (program->all_mix_factors[i] < -k_fraction_24_largest)
+			program->all_mix_factors[i] = -k_fraction_24_largest;
 	}
 
 	// 6. All taps become bytes, four for each sample, because the effect counts in bytes

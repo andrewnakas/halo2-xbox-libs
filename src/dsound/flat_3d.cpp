@@ -146,6 +146,8 @@ void __stdcall flat_3d_cone_angle(const s_vector *cone_axis, const s_vector *lis
 	v.y = listener_to_voice->y + cone_axis->y;
 	v.z = listener_to_voice->z + cone_axis->z;
 	float sum = vector_length(&v);
+	// If a is the angle between the axis and the way from the voice to the listener, `sum` is 2 sin(a / 2) and `difference` 2 cos(a / 2). So
+	// the full angle, 2a, is 4 times the arc tangent of sum / difference
 	if (sum < difference)
 		*angle = 4.0f * (sum / difference * 45.0f);
 	else
@@ -228,8 +230,8 @@ void __stdcall flat_3d_cone_volume(dword inside, dword outside, long outside_vol
 }
 
 // Shares a voice between the front and the rear speakers. Within half a meter around the listener both come closer to one half.
-// As in the original that begins with a jump: as soon as a voice straight behind the listener is nearer than that, its rear share drops
-// from 1 to 5/8, and its front share rises from 0 to 3/8. Without `surround` all goes to the front.
+// As in the original a voice straight behind the listener with surround sound jumps from all rear at half a meter to
+// just under 5/8 rear and just over 3/8 front just inside that distance. Without `surround` all goes to the front.
 // @retail 0x37dfe1
 void __stdcall flat_3d_front_and_rear(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
@@ -237,10 +239,9 @@ void __stdcall flat_3d_front_and_rear(float distance_factor, float distance, flo
 	{
 		float meters = distance_factor * distance;
 		float angle = (float)fabs(azimuth);
-		// in three steps: all is front up to 45 degrees, and rear from 135 on
-		float side = angle / 90.0f - 1.0f;             // -1 is ahead, 1 behind
-		float share = (side + 1.0f) * 0.5f;            // the same from 0 to 1
-		share = share * 2.0f - 0.5f;                   // twice as steep, so it goes beyond both ends
+		// All is front up to 45 degrees, and rear from 135 on. From the inside out: -1 is ahead and 1 behind; the same from 0 to 1; twice as steep,
+		// so that it goes beyond both ends. It is one expression because the original rounds only the result to a float
+		float share = 2.0f * ((angle * RECIPROCAL(90.0f) - 1.0f + 1.0f) * 0.5f) - 0.5f;
 		if (share > 1.0f)
 			share = 1.0f;
 		else if (share < 0.0f)
@@ -279,7 +280,7 @@ void __stdcall flat_3d_doppler(float distance_factor, float doppler_factor, floa
 	else if (value <= -k_speed_of_sound)
 		*pitch = k_pitch_octave;
 	else
-		*pitch = factor_to_pitch(1.0f - value * (1.0f / k_speed_of_sound));
+		*pitch = factor_to_pitch(1.0f - value * RECIPROCAL(k_speed_of_sound));
 }
 
 // Chooses the two head filters of a direction, for the left and for the right ear, by the nearest multiple of three degrees. With
@@ -306,7 +307,7 @@ void __stdcall flat_3d_head_filters(float azimuth, float elevation, dword surrou
 	}
 }
 
-// Chooses the 3-D functions of this file.
+// Installs the functions for flat 3-D sound. The direction calculation sets elevation to zero.
 // @retail 0x37e126
 void flat_3d_install()
 {

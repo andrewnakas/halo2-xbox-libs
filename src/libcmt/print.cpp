@@ -47,14 +47,14 @@ extern "C" int __cdecl sprintf(char *buffer, const char *format, ...)
 	return print_into(buffer, k_unlimited, format, arguments);
 }
 
-// Does the same as _snprintf with a list of arguments.
+// Formats up to count bytes or just counts with a null buffer. Truncation returns a negative value. An exact fit lacks a terminator.
 // @retail 0x321980
 extern "C" int __cdecl _vsnprintf(char *buffer, size_t count, const char *format, va_list arguments)
 {
 	return print_into(buffer, count, format, arguments);
 }
 
-// Does the same as sprintf with a list of arguments.
+// Formats an argument list with k_unlimited as the size. Returns the length or a negative error. A null buffer only counts.
 // @retail 0x322b81
 extern "C" int __cdecl vsprintf(char *buffer, const char *format, va_list arguments)
 {
@@ -99,7 +99,7 @@ extern "C" int __cdecl swprintf(wchar_t *buffer, const wchar_t *format, ...)
 	return print_wide_into(buffer, k_unlimited, format, arguments);
 }
 
-// Does the same as _snwprintf with a list of arguments.
+// Formats up to count wide characters. An exact fit lacks a terminator. Truncation returns a negative value. Null requires count 0.
 // @retail 0x321ef9
 extern "C" int __cdecl _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format, va_list arguments)
 {

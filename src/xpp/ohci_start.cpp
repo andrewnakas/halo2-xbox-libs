@@ -30,9 +30,9 @@ void __stdcall ohci_take_over_controller(s_host *host);
 #define k_frame_periodic_start 10793      // nine tenths: when only this much of the frame is left, interrupt and isochronous endpoints come first
 #define k_frame_periodic_limit 9071       // the most that these endpoints may use of a frame together
 
-// The memory that the drivers and the controller share. An s_shared and what is empty after it take as much as eight descriptors.
+// The memory that the drivers and the controller share: an s_shared and what is empty after it, as much as eight descriptors of the console.
 #define k_shared_bytes 0x100
-#define k_shared_descriptors (k_shared_bytes / sizeof(s_transfer_descriptor))
+#define k_shared_descriptors ((k_shared_bytes + sizeof(s_transfer_descriptor) - 1) / sizeof(s_transfer_descriptor))
 #define k_spare_bytes_per_page 16         // what they are for does not show here
 
 union u_control                   // the register `control`
@@ -49,7 +49,7 @@ union u_control                   // the register `control`
 };
 CHECK_SIZE(u_control, 0x4);
 
-// Allocates the memory that the drivers need, see s_pool_need::allocate_memory.
+// Reserves contiguous memory for USB controller data, endpoint records, isochronous rings and transfer descriptors.
 // @retail 0x40917e
 void __stdcall ohci_allocate_memory(s_pool_need *pool)
 {
@@ -81,7 +81,7 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 	index--;                              // the caller counts from 1
 	host->index = index;
 	host->registers_size = resources->length;
-	host->registers = (volatile s_registers *)resources->address;
+	host->registers = (volatile s_registers *)(size_t)resources->address;
 	ohci_read_revision(host);
 	ohci_take_over_controller(host);
 	volatile s_registers *registers = host->registers;
@@ -158,7 +158,7 @@ void s_pool_need::allocate_memory()
 	size = pages << PAGE_SHIFT;
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
-	g_host_memory.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
+	g_host_memory.to_physical = SHORT_ADDRESS(memory) - MmGetPhysicalAddress(memory);
 	memset(memory, 0, size);
 	// the shared area
 	g_host_memory.areas[0] = memory;
@@ -197,10 +197,10 @@ void s_pool_need::allocate_memory()
 	}
 	g_host_memory.last_descriptor = last;
 	// nothing here reads these two
-	g_host_memory.field_18 = 0;
-	g_host_memory.field_1c = 1000;
+	g_host_memory.unused_18 = 0;
+	g_host_memory.unused_1c = 1000;
 	// How many descriptors each kind of request may use. Those that the last page has beyond the number needed go to bulk and control
-	// requests, half and half, or all to control requests if no driver has bulk requests.
+	// requests. Bulk gets half rounded down if any driver needs bulk requests. Control gets the rest.
 	g_host_memory.control_limit = control_descriptors;
 	g_host_memory.bulk_limit = bulk_descriptors;
 	if (count > descriptors)

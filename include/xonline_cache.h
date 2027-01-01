@@ -57,11 +57,11 @@ struct c_cache;
 
 struct s_cache_kind               // what the files of one kind look like
 {
-	word entries;
+	word entries;                 // number of places in the table, including empty ones
 	word latest;                  // 0x2: 1 when the latest entry is kept in the first blocks, too
-	word key_size;                // 0x4
+	word key_size;                // 0x4: bytes per key, without mark or age
 	word compared;                // 0x6: bytes of the key that must agree, if the cache has no function to compare
-	word data_size;               // 0x8: 0 = the records have no data
+	word data_size;               // 0x8: bytes per record, 0 = the records have no data
 };
 CHECK_SIZE(s_cache_kind, 0xa);
 
@@ -72,7 +72,7 @@ struct s_cache_head               // at the start of the first block; must agree
 	dword key_size;               // 0x8
 	dword compared;               // 0xc
 	dword data_size;              // 0x10
-	dword next_age;               // 0x14: for the next entry that is written; the smallest age is the oldest
+	dword next_age;               // 0x14: age to assign next. A low age normally goes first, but find_key also checks for a stale head
 };
 CHECK_SIZE(s_cache_head, 0x18);
 
@@ -81,7 +81,7 @@ struct c_range                    // 0x18 bytes: a piece of the content of a fil
 	dword index;                  // of the entry that it belongs to
 	dword size;                   // 0x4: bytes of content
 	dword first_block;            // 0x8
-	dword first_offset;           // 0xc: in the first block
+	dword first_offset;           // 0xc: byte within the first block's content, counted from 0
 	dword last_block;             // 0x10
 	dword last_offset;            // 0x14: of the last byte that belongs to it
 
@@ -111,7 +111,7 @@ struct c_cache_task               // 0x38 bytes: an operation on a cache file. A
 	HRESULT (c_client::*run)(c_cache_task *);
 	void (c_client::*cleanup)(c_cache_task *);
 	void *event;                  // 0x8
-	dword kind;                   // 0xc: k_task_...
+	dword kind;                   // 0xc: k_task_ values in cache_tasks.cpp
 	struct c_cache *cache;        // 0x10
 	long state;                   // 0x14: 0 not begun, else k_state_...
 	s_transfer *transfer;         // 0x18: what the task waits for; of k_task_store the task for the part, 0 = nothing
@@ -153,11 +153,11 @@ CHECK_SIZE(c_cache_task, 0x38);
 
 struct c_cache                    // 0x8c8 bytes
 {
-	dword kind;
+	dword kind;                   // index in g_online_cache_kinds
 	void *file;                   // 0x4
 	long busy;                    // 0x8: a task uses the file
 	byte *blocks;                 // 0xc: the head and the table in memory
-	dword block_count;            // 0x10: of them
+	dword block_count;            // 0x10: blocks in memory for the head, table and any latest entry
 	s_cache_head *head;           // 0x14: is the same address as blocks
 	dword table;                  // 0x18: where the table of keys starts, in the content
 	dword contents;               // 0x1c: where the data starts, in the content
@@ -166,14 +166,14 @@ struct c_cache                    // 0x8c8 bytes
 	c_range range;                // 0x824: of the entry or its data; what is still to be written begins at first_block
 	byte mark;                    // 0x83c: goes before and after a record, see put_first_mark
 	long first_write;             // 0x840: the first mark has still to be put in front of the data
-	dword entry;                  // 0x844: the one at work: found, or the place for a new one
+	dword entry;                  // 0x844: table index found or chosen for a new record. After removal it equals head->entries
 	long is_latest;               // 0x848: the last find_latest found its key there; cache_find_next, which skips it, leaves this as it was
 	s_transfer transfer;          // 0x84c
 	c_cache_task task;            // 0x880: for the parts of k_task_store
 	void *event;                  // 0x8b8: is set when a transfer ends
 	c_client *client;             // 0x8bc
 	long pooled;                  // 0x8c0: from the heap of the client
-	c_cache_task *open_task;      // 0x8c4
+	c_cache_task *open_task;      // 0x8c4: the caller can reuse this task after opening the file
 
 	void close();
 	long find_latest_place(dword index);

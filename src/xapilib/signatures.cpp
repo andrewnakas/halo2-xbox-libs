@@ -92,15 +92,13 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD kind, DWORD 
 {
 	s_certificate *certificate = EXECUTABLE->certificate;
 	s_signature_context *context;
-	HANDLE result;
 	DWORD i;
 
 	context = (s_signature_context *)XMemAlloc(sizeof(*context), k_memory_attributes);
 	if (context == 0)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		result = INVALID_HANDLE_VALUE;
-		goto done;
+		goto failed;
 	}
 	context->kind = kind;
 	if (certificate->title_id != title_id)
@@ -115,20 +113,17 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD kind, DWORD 
 		// as in the original this test is never true, because it compares with the 64 bytes of the list and not with its 16 titles: if the
 		// list is full, any other title is not refused, but gets a key from past the end of the table
 		if (i >= sizeof(certificate->alternate_title_ids))
-		{
-denied:
-			SetLastError(ERROR_ACCESS_DENIED);                 // as in the original the context is not freed
-			result = INVALID_HANDLE_VALUE;
-			goto done;
-		}
+			goto denied;
 		context->key = XboxAlternateSignatureKeys[i];
 	}
 	else
 		context->key = XboxSignatureKey;
 	XShaHmacInitialize(context->key, k_key_size, context->sha);
 	return context;
-done:
-	return result;
+denied:
+	SetLastError(ERROR_ACCESS_DENIED);                 // as in the original the context is not freed
+failed:
+	return INVALID_HANDLE_VALUE;
 }
 
 // Ends the signature of a saved game and frees the context. With `signature` 0 it only frees. Returns 0, because nothing here fails.

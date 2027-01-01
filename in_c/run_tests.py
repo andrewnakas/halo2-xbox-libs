@@ -4,15 +4,15 @@
   python in_c/run_tests.py             all libraries, about ten seconds
   python in_c/run_tests.py NAME..      only the test files (in_c/tests) or groups in them whose names contain one of these
   python in_c/run_tests.py write       all, also on the other processors below, and writes the list of all functions, docs/IN_C.tsv
-  python in_c/run_tests.py --on arm64  the same on another processor, too: each call of a C function is also made in a program for that
-                                       processor, on the same numbers, and the results are compared with those of this computer. Names:
-                                       arm64, for which it needs lld and the emulator qemu-aarch64, and x86-32
+  python in_c/run_tests.py --on arm64  also compare C calls on this computer with the same calls on another processor,
+                                       using the same inputs. The choices are arm64 (needs lld and qemu-aarch64)
+                                       and x86-32.
 
-Needs RETAIL_XBE (see README.md), clang and the Python package unicorn, and an x86, whose coprocessor does a few instructions that the emulator does
-not do exactly enough. If one of the first three is missing, or what another processor needs, it says NOT RUN and why. Prints a line for each original
-function: its address, the C function beside it, how many comparisons there were and what holds: equal, or the largest difference; or why there is no C
-version. Ends with 1 if anything differs that should not or was not run, or if a function that is marked as assembly in src/ is missing. IN_C_FLAGS are
-more options for clang, for example -fsanitize=undefined, and CLANG is its name if that is not clang."""
+Needs RETAIL_XBE (see README.md), clang and the Python package unicorn. Some tests need an x86 coprocessor for instructions the emulator
+does not reproduce exactly. It reports NOT RUN if the game file, clang or Unicorn is missing or a processor probe fails.
+With no filter, prints each original's address, the C function, the comparison count and the result, or why there is no C version.
+Ends with 1 on failure, including missing assembly entries in a full run. IN_C_FLAGS supplies extra clang options such as
+-fsanitize=undefined. CLANG names the compiler."""
 import concurrent.futures
 import importlib
 import importlib.util
@@ -33,14 +33,16 @@ LONG = ('real', 'crt_pow', 'fragments', 'strings', 'crt_fmod', 'products_and_quo
 
 
 def lacking():
-    """What this computer lacks for any of the tests, or an empty string."""
+    """First missing prerequisite among Unicorn, the game file and clang, or an empty string."""
     clang = os.environ.get('CLANG', 'clang')
     if importlib.util.find_spec('unicorn') is None:
-        return 'the Python package unicorn is not installed (pip install unicorn)'
-    if not os.path.exists(os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')):        # as in tools/image.py
-        return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
+        return 'the Python package unicorn is not installed (pip install -r requirements.txt, see docs/NATIVE.md)'
+    named = os.environ.get('RETAIL_XBE')
+    if not os.path.exists(named or os.path.join(os.path.dirname(ROOT), 'default.xbe')):        # as in tools/image.py
+        return (f'there is no file {named}, which the variable RETAIL_XBE names' if named
+                else 'the executable of the game is not there: set the variable RETAIL_XBE of the environment to the path of default.xbe from your own copy')
     if not shutil.which(clang):
-        return f'{clang} is not installed, which builds the C versions; the variable CLANG can name another one'
+        return f'{clang} is not installed, which builds the C versions (on Debian or Ubuntu the package clang); the variable CLANG can name another one'
     return ''
 
 

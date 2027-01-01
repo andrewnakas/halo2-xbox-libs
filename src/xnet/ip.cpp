@@ -14,10 +14,9 @@ enum
 {
 	k_longest_ip_header = 0x3c,
 	k_piece_unit = 8,             // bytes: each piece but the last one is a multiple of this
-	k_reassembly_header_size = 0x44,
 };
 
-struct s_reassembly               // a packet that is put together: 0x44 bytes and the bits, in front of the packet's data
+struct s_reassembly               // a packet that is put together: these fields and the bits, in front of the packet's data
 {
 	byte packet[k_packet_header_size];    // the start of s_packet
 	s_timer timer;                // 0x14
@@ -32,6 +31,7 @@ struct s_reassembly               // a packet that is put together: 0x44 bytes a
 	byte bits[1];                 // 0x44: one for each unit that has come
 };
 CHECK_SIZE(s_reassembly, 0x48);
+#define k_reassembly_header_size OFFSET_OF(s_reassembly, bits)
 
 // Checks a packet's IP header and hands the packet to its protocol: UDP, TCP or ICMP. Pieces are put together first. What is
 // damaged or not for us is dropped.
@@ -64,8 +64,8 @@ void c_stack::ip_receive_packet(s_packet *packet)
 		return;
 	if (source == k_address_everybody)
 		return;
-	// is it for us? The address must be ours or that of everybody. Two kinds of UDP packets pass without that, since we may not have an address
-	// yet: those to the DHCP client port, and those to k_address_no_ip, from consoles on this network
+	// Outside loopback, the destination must be ours or everybody's. PPP requires our address and a broadcast requires everybody's.
+	// For other packets two UDP destinations also pass, the DHCP client port and k_address_no_ip.
 	if (!(packet->flags & k_packet_loopback))
 	{
 		if ((byte)destination == k_loopback_network || (byte)source == k_loopback_network)
@@ -193,7 +193,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	if (PART->header_size == 0 || PART->size == 0 || PART->received_units != PART->expected_units)
 		return;
 	{
-		// everything is there: makes the header that the whole packet had
+		// uses the first piece's header, clears the fragment field and updates the size and checksum
 		whole->data += k_longest_ip_header - PART->header_size;
 		s_ip_header *result = (s_ip_header *)whole->data;
 		dword total = PART->header_size + PART->size;
@@ -205,7 +205,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		result->checksum = ~checksum_add_3dfe90(0, result, PART->header_size);
 		ip_receive_packet(whole);
 	}
-free_whole:
+free_whole:         // Discard the saved pieces after delivery or on the first conflict.
 	reassembly_free(whole);
 }
 

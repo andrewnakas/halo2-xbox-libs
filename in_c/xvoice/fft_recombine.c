@@ -16,13 +16,13 @@ static s_real_factor factor_of(const s_real_factor *factors, int count, int k)
 	return factors[count > 4 ? k - 1 : k];
 }
 
-// Makes the spectrum of real numbers from their complex transform of half the length, in place; direction is forward for that.
+// Builds the real signal's spectrum in place from its half-length complex transform. Use _forward for this step.
 // With a = Z[k], b = Z[m - k], d = a - conj(b) and the factors p = cos(2*pi*k/n) / 2 and q = 1/2 - sin(2*pi*k/n) / 2 the formula above becomes
 //   X[k] = conj(b) + (q - j*p) * d,  X[m - k] = conj(a - (q - j*p) * d),  X[m/2] = conj(Z[m/2])
-// In the other direction the two are a - (q + j*p) * d and conj(conj(b) + (q + j*p) * d), and the middle one stays; nothing calls that.
+// In the other direction the two are a - (q + j*p) * d and conj(conj(b) + (q + j*p) * d), and the middle one stays.
 // factors: from fft_make_real_factors. Fewer than 2 elements stay as they are.
 // Stands for fft_recombine_real (0x3659b0). For 4 elements that one calculates with 53 bits on the coprocessor, here it is a float's 24 bits
-// as for all others, so the last bits differ. No transform here has 4.
+// as for all others, so the last bits can differ. The real FFT uses a separate eight-sample routine for that length.
 void fft_recombine_real(s_complex *vector, int count, int direction, const s_real_factor *factors)
 {
 	int k;
@@ -62,11 +62,11 @@ void fft_recombine_real(s_complex *vector, int count, int direction, const s_rea
 	}
 }
 
-// Makes 2 * Z, twice the transform of the pairs z, from the spectrum of real numbers: the complex inverse transform of it gives the numbers back, n
-// times as large. direction is inverse for that. `dest` may be the source.
+// Prepares the real spectrum for the inverse complex transform. With _inverse, write 2 * Z so the unscaled inverse
+// returns n times the original samples. The destination may be the source.
 // With a = X[k], b = X[m - k], d = a - conj(b) and the factors p = cos(2*pi*k/n) and q = -sin(2*pi*k/n) it is
 //   2*Z[k] = a + conj(b) + j*(p - j*q) * d,  2*Z[m - k] = conj(a + conj(b) - j*(p - j*q) * d),  2*Z[m/2] = 2 * conj(X[m/2])
-// In the other direction q has the opposite sign and the middle one is not conjugated; nothing calls that.
+// In the other direction q has the opposite sign and the middle one is not conjugated.
 // factors: from fft_make_spectrum_factors. Fewer than 2 elements write nothing.
 // Stands for fft_recombine_real_to (0x365c20), with the same difference for 4 elements.
 void fft_recombine_real_to(const s_complex *source, s_complex *dest, int count, int direction, const s_real_factor *factors)

@@ -100,7 +100,7 @@ _fmod	proc near
 	jmp __ctrandisp2
 _fmod	endp
 
-; Does the same as fmod for x in st(1) and y in st.
+; Returns the remainder of st(1) divided by st. An infinite divisor causes a domain error.
 ; @asm 0x373b6a
 	public __CIfmod
 __CIfmod	proc near

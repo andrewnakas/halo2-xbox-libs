@@ -54,7 +54,7 @@ CHECK_SIZE(s_vector, 0xc);
 // s_voice_3d_result::dirty
 #define k_result_distance_volume        0x01
 #define k_result_cone_volume            0x02
-#define k_result_pan                    0x04
+#define k_result_front_and_rear         0x04
 #define k_result_center                 0x08
 #define k_result_reverb                 0x10
 #define k_result_volumes                0x1f            // all of these
@@ -79,7 +79,7 @@ struct s_listener_values          // 0x3c bytes; distances in units of the title
 	s_vector front;               // 0x18
 	s_vector top;                 // 0x24
 	float distance_factor;        // 0x30: meters in a unit of the title's space
-	float rolloff_factor;         // 0x34: how fast voices get quieter, 1 = by six decibels with each doubling of the distance
+	float rolloff_factor;         // 0x34: 1 gives about 6 dB less per doubling on the usual curve when the voice factor is also 1
 	float doppler_factor;         // 0x38: how strong the Doppler effect is, 1 = as in nature
 };
 CHECK_SIZE(s_listener_values, 0x3c);
@@ -93,7 +93,7 @@ struct s_listener                 // 0x50 bytes
 	dword dirty;                  // k_changed_ bits
 	dword known;                  // k_changed_ bits of the calculated values that were calculated at least once
 	s_listener_values values;     // 0x8
-	s_vector right;               // 0x44: follows from front and top
+	s_vector right;               // 0x44: top crossed with front
 };
 CHECK_SIZE(s_listener, 0x50);
 
@@ -103,7 +103,7 @@ struct s_reverb_values            // 0x30 bytes: the room around the listener
 {
 	long room;                    // volume of the whole effect
 	long room_hf;                 // volume of its high frequencies
-	float room_rolloff_factor;
+	float room_rolloff_factor;    // multiplied by the voice's room_rolloff_factor and its distance for the reverb level
 	float decay_time;             // seconds
 	float decay_hf_ratio;         // of high frequencies, relative to decay_time
 	long reflections;             // volume of the early reflections
@@ -124,12 +124,12 @@ struct s_voice_reverb_values      // 0x24 bytes: a voice in that room
 	long direct;                  // volume of the direct sound
 	long direct_hf;               // volume of its high frequencies
 	long room;                    // volume of what goes to the reverb
-	long room_hf;                 // volume of its high frequencies; the library only stores it, see sound_3d_reverb
-	float room_rolloff_factor;
+	long room_hf;                 // volume of its high frequencies. The library stores it but leaves it out of the calculation
+	float room_rolloff_factor;    // the voice's multiplier for the listener's room rolloff
 	long obstruction;             // something between voice and listener: volume of the high frequencies
 	float obstruction_lf_ratio;   // the part of it that also holds for low frequencies
 	long occlusion;               // a wall between them: the same, but the reverb is also dampened
-	float occlusion_lf_ratio;
+	float occlusion_lf_ratio;     // fraction of the occlusion applied to low frequencies, also in the reverb
 };
 CHECK_SIZE(s_voice_reverb_values, 0x24);
 
@@ -138,14 +138,14 @@ CHECK_SIZE(s_voice_reverb, 0x28);
 
 struct s_voice_3d_values          // 0x48 bytes
 {
-	s_vector position;            // 0x0
-	s_vector velocity;            // 0xc
+	s_vector position;            // 0x0: in the title's units, relative to the listener in DS3DMODE_HEADRELATIVE
+	s_vector velocity;            // 0xc: in those units per second
 	dword inside_cone;            // 0x18: the full angles of the two cones around cone_orientation, in degrees
 	dword outside_cone;           // 0x1c
 	s_vector cone_orientation;    // 0x20
-	long cone_outside_volume;     // 0x2c
-	float min_distance;           // 0x30
-	float max_distance;           // 0x34
+	long cone_outside_volume;     // 0x2c: hundredths of a decibel
+	float min_distance;           // 0x30: full volume up to this distance in the title's units
+	float max_distance;           // 0x34: volume stops falling here. k_space_mute_far silences the voice at this distance
 	dword mode;                   // 0x38, a DS3DMODE_ number
 	float distance_factor;        // 0x3c: these three are multiplied by those of the listener
 	float rolloff_factor;         // 0x40
@@ -161,15 +161,15 @@ struct s_voice_3d                 // 0x7c bytes
 	dword dirty;                  // k_changed_ bits
 	dword known;                  // k_changed_ bits of the calculated values that were calculated at least once
 	s_voice_3d_values values;     // 0x8
-	float *rolloff_points;        // 0x50: a curve of the title's own, 0 = none
-	dword rolloff_count;          // 0x54
+	float *rolloff_points;        // 0x50: amplitude factors at equal steps from min_distance to max_distance. Null or zero count selects the usual curve
+	dword rolloff_count;          // 0x54: number of steps. The starting factor of 1 is implicit
 	dword flags;                  // 0x58: k_space_ bits
 	s_vector offset;              // 0x5c: the direction from the listener to the voice, of length 1 (flat_3d_offset names the exceptions)
-	float distance;               // 0x68
-	float speed;                  // how fast it moves away from the listener
+	float distance;               // 0x68: in the title's units, ignoring height in flat_3d_offset
+	float speed;                  // 0x6c: relative speed in those units per second, positive away from the listener
 	float cone_angle;             // 0x70: the full angle of the cone on whose rim the listener stands, in degrees
-	float azimuth;                // 0x74: the direction in which the listener hears the voice, in degrees: 0 = ahead, 90 = right,
-	float elevation;              // 0x78: and the height of that direction
+	float azimuth;                // 0x74: direction in degrees, 0 ahead and 90 to the right
+	float elevation;              // 0x78: height in degrees, always 0 in flat_3d_angles
 };
 CHECK_SIZE(s_voice_3d, 0x7c);
 
@@ -190,9 +190,9 @@ struct s_voice_3d_result          // 0x38 bytes: what the parameters come to. Th
 	long center_volume;
 	long direct_volume;           // what the reverb values leave of the direct sound
 	long reverb_volume;           // of what goes to the reverb
-	long doppler_pitch;           // 0x24
-	float azimuth;                // 0x28
-	float elevation;              // 0x2c
+	long doppler_pitch;           // 0x24: pitch change in units of 1/4096 octave
+	float azimuth;                // 0x28: degrees, positive to the right
+	float elevation;              // 0x2c: degrees above the listener's horizontal plane
 	long direct_filter;           // low-pass filter of the direct sound, which dampens the high frequencies: see low_pass_pole
 	long reverb_filter;           // and of what goes to the reverb
 };
@@ -271,7 +271,7 @@ extern s_mixbins g_space_mixbins;               // those that a voice in space p
 struct s_effect_map               // which effects of the title's image have a purpose for the library
 {
 	dword reverb;                 // number of the effect that is the listener's reverb, or k_effect_none
-	dword unknown_4;              // the title gives it, k_effect_none without a map; nothing here reads it
+	dword unused_4;               // copied with the map, k_effect_none without one
 };
 CHECK_SIZE(s_effect_map, 0x8);
 #define k_effect_none 0xffffffff
@@ -281,9 +281,9 @@ CHECK_SIZE(s_effect_map, 0x8);
 #define WAVE_FORMAT_PACKED     0x69           // the console's compressed format: ADPCM, four bits a sample in blocks of 64
 #define k_packed_block_samples   64
 
-struct s_wave_format              // the public wave format header
+struct s_wave_format              // the public wave format (WAVEFORMATEX), and the first two that WAVEFORMATEXTENSIBLE adds
 {
-	word tag;
+	word tag;                     // WAVE_FORMAT_PCM, WAVE_FORMAT_PACKED or WAVE_FORMAT_EXTENSIBLE
 	word channels;
 	dword rate;                   // 0x4: samples per second
 	dword bytes_per_second;       // 0x8
@@ -291,24 +291,24 @@ struct s_wave_format              // the public wave format header
 	word bits;                    // 0xe: of a sample
 	word extra_size;              // 0x10: bytes that follow
 	word samples_per_block;       // 0x12: from here on only with WAVE_FORMAT_EXTENSIBLE
-	dword channel_mask;           // 0x14: which speakers the channels are for
+	dword channel_mask;           // 0x14: speaker bits in channel order, low bit first
 };
 CHECK_SIZE(s_wave_format, 0x18);
 
 struct s_voice_format             // 0xc bytes
 {
-	word tag;
-	byte channels;
-	byte bits;
-	dword rate;
-	dword block_size;             // bytes in a block: one sample of all channels, or 64 samples of compressed data
+	word tag;                     // WAVE_FORMAT_PCM or WAVE_FORMAT_PACKED, also for an extensible input
+	byte channels;               // low byte of the channel count
+	byte bits;                    // 8, 16, 24 or 32 bits per PCM sample, 4 for WAVE_FORMAT_PACKED
+	dword rate;                   // samples per channel per second
+	dword block_size;             // bytes for all channels, one sample each or 64 compressed. Only the low byte is copied
 };
 CHECK_SIZE(s_voice_format, 0xc);
 
 struct s_position_event           // the library signals `event` when a buffer passes this position
 {
-	dword position;               // in bytes, or k_dsbpn_offsetstop
-	dword event;
+	dword position;               // bytes from the play start, or k_dsbpn_offsetstop
+	void *event;
 };
 CHECK_SIZE(s_position_event, 0x8);
 #define k_dsbpn_offsetstop 0xffffffff           // signals when the buffer stops (public name of DirectSound)
@@ -323,9 +323,9 @@ CHECK_SIZE(s_position_event, 0x8);
 struct s_oscillator
 {
 	dword index;                  // 0 or 1
-	dword delay;                  // before it starts
-	dword delta;                  // how fast it goes
-	long pitch;                   // how much it moves the three
+	dword delay;                  // low 15 bits. Any nonzero delay sets the restart bit
+	dword delta;                  // low 10 bits
+	long pitch;                   // low byte of each amount
 	long filter;
 	long volume;
 };
@@ -336,14 +336,14 @@ CHECK_SIZE(s_oscillator, 0x18);
 struct s_envelope
 {
 	dword index;                  // 0 or 1
-	dword mode;
+	dword mode;                   // low four bits go to the start register
 	dword delay;
 	dword attack;
 	dword hold;
 	dword decay;
 	dword release;                // the last part: it begins when the title asks for it
 	dword sustain;                // the level at which the envelope stays until then
-	long pitch;
+	long pitch;                   // low byte of each amount
 	long filter;
 };
 CHECK_SIZE(s_envelope, 0x28);
@@ -355,14 +355,14 @@ CHECK_SIZE(s_filter, 0x18);
 #define k_filter_off        0                   // s_filter::mode; other numbers than these two come from the title
 #define k_filter_for_reverb 3                   // what the library sets for the first 64 processor voices in place of k_filter_off
 
-struct s_voice_levels             // 0x5c bytes: what the processor uses at the moment
+struct s_voice_levels             // 0x5c bytes. The first processor voice supplies bin levels and pitch. Volumes are in hundredths of a decibel
 {
 	dword mixbin_count;
-	s_mixbin_volume volumes[k_mixbins_per_voice];
-	long pitch;                   // 0x44
+	s_mixbin_volume volumes[k_mixbins_per_voice]; // unused slots have k_mixbin_none. The eighth level takes four bits from the seventh
+	long pitch;                   // 0x44: signed, 4096 per octave above or below 48 kHz
 	long distance_volume;         // 0x48: from here on what the voice's place comes to, 0 for others
 	long cone_volume;
-	long doppler_pitch;
+	long doppler_pitch;           // change in the same units as pitch
 	long direct_volume;
 	long reverb_volume;
 };
@@ -431,17 +431,17 @@ CHECK_SIZE(c_device_settings, 0xb4);
 class c_voice_settings : public c_object       // 0xbc bytes
 {
 public:
-	dword flags;                  // 0x8
+	dword flags;                  // 0x8: k_voice_ bits, including those the library adds
 	s_voice_format format;        // 0xc
-	long pitch;                   // 0x18
-	long volume;                  // 0x1c, the headroom is taken off already
+	long pitch;                   // 0x18: 0 at 48 kHz, 4096 more per octave before Doppler and output buffer adjustments
+	long volume;                  // 0x1c: hundredths of a decibel with headroom already subtracted
 	long headroom;                // 0x20: how far the voice always stays below its volume, in hundredths of a decibel
 	dword mixbin_count;           // 0x24
-	byte mixbins[k_mixbins_per_voice];   // 0x28
-	long volumes[k_mixbin_count];   // 0x30
+	byte mixbins[k_mixbins_per_voice];   // 0x28: up to eight slots split among processor voices in order. Bin numbers can repeat
+	long volumes[k_mixbin_count]; // 0x30: hundredths of a decibel indexed by bin number, shared by repeated entries
 	c_buffer *output;             // 0xb0, the buffer that it plays into
-	s_voice_space *voice_3d;      // 0xb4
-	s_voice_3d_result *result_3d; // 0xb8
+	s_voice_space *voice_3d;      // 0xb4: allocated for k_voice_3d
+	s_voice_3d_result *result_3d; // 0xb8: requested by k_voice_3d or k_voice_wants_result
 
 	virtual ~c_voice_settings();
 	// The bytes of one sample of all channels, rounded down: 0 for one channel of the compressed format, which has 4 bits.
@@ -460,7 +460,7 @@ struct s_buffer_description       // 0x18 bytes, what the title gives
 {
 	dword size;                   // of this structure
 	dword flags;                  // k_voice_ bits
-	dword bytes;                  // of the samples, 0 = IDirectSoundBuffer_SetBufferData comes later
+	dword bytes;                  // sample bytes to allocate now. With 0 the title or the effects can supply data later
 	const s_wave_format *format;  // not used if the buffer reads a mix bin
 	const s_mixbins *mixbins;     // 0 = the usual ones
 	dword input_mixbin;           // which one it reads, with k_voice_plays_returns
@@ -480,8 +480,8 @@ public:
 	dword play_length;            // 0xc8
 	dword loop_start;             // 0xcc
 	dword loop_length;            // 0xd0
-	dword input_mixbin;           // 0xd4
-	s_position_event *position_events;   // 0xd8
+	dword input_mixbin;           // 0xd4: _mixbin_mixing for a mixer, the title's bin for a return
+	s_position_event *position_events;   // 0xd8: sorted copy of the title's positions, stop events last
 	dword position_event_count;   // 0xdc
 
 	c_buffer_settings() {}
@@ -498,9 +498,9 @@ struct s_stream_description       // 0x18 bytes, what the title gives
 	dword flags;                  // k_voice_ bits
 	dword packet_count;           // how many packets may wait at the same time
 	const s_wave_format *format;
-	dword callback;
-	dword callback_context;
-	const s_mixbins *mixbins;
+	packet_function callback;     // called for each finished packet. Without it the packet context is an event if set
+	void *callback_context;       // is handed to it
+	const s_mixbins *mixbins;     // null lets the format or the usual routing choose the bins
 };
 CHECK_SIZE(s_stream_description, 0x18);
 
@@ -510,9 +510,9 @@ CHECK_SIZE(s_stream_description, 0x18);
 class c_stream_settings : public c_voice_settings   // 0xc8 bytes
 {
 public:
-	dword packet_count;           // 0xbc
-	dword callback;               // the title's function for finished packets, 0 = none
-	dword callback_context;       // is handed to it
+	dword packet_count;           // 0xbc: number of packet records allocated when the stream opens
+	packet_function callback;     // the title's function for finished packets, 0 = none
+	void *callback_context;       // is handed to it
 
 	c_stream_settings() {}
 	virtual ~c_stream_settings() {}

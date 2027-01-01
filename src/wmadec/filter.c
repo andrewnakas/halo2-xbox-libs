@@ -14,7 +14,7 @@
 double __cdecl sqrt(double);
 #pragma intrinsic(sqrt)
 
-// A row for each of the ten frequencies, with -2 * cos(frequency) for each number that the block can have; rows 0, 8 and 9 have only 8.
+// A row for each of the ten frequencies, with -2 * cos(frequency) for each code. Rows 0, 8 and 9 use only the first 8 entries.
 extern const float g_line_spectrum[k_filter_order][16];
 
 // Stretches or shrinks the weights of the block before to the size of the current one, by repeating or leaving out some. Must not be

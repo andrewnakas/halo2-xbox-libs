@@ -265,8 +265,8 @@ done:
 }
 
 // Starts to write columns: packs title, player, board and columns of each row into the request. Only two types of columns are right:
-// numbers, and the name of the player as text. Whether a name is longer than the 32 characters it has room for is not checked. Returns
-// E_OUTOFMEMORY without memory.
+// numbers, and the name of the player as text. The write uses the full name length without checking it against the space reserved
+// for the column. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3bb567
 HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {
@@ -286,7 +286,8 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 	result = stats_create_task(k_stats_write, size, k_write_reply_size, event, &task);
 	if (FAILED(result))
 		goto done;
-	dword at = 0;
+	dword at;
+	at = 0;
 	row = rows;
 	for (i = 0; i < count; i++, row++)
 	{
@@ -367,7 +368,8 @@ HRESULT c_client::stats_read_start(dword count, s_stats_row *rows, void *event, 
 		goto done;
 	// the request; nothing reads row_count, stats_read_get_result gets the number from its caller
 	task->row_count = count;
-	dword at = 0;
+	dword at;
+	at = 0;
 	for (i = 0; i < count; i++)
 	{
 		s_stats_packed_request *request = (s_stats_packed_request *)(task->body + at);

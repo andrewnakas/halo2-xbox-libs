@@ -169,14 +169,14 @@ result	textequ <[esp]>
 	je use_buffer
 	test edi, 0fh
 	je power_of_4
-use_buffer:
+use_buffer:                           ;; Shared input and output or an unaligned destination need a separate work buffer.
 	mov edi, buffer
 	mov work, edi
 power_of_4:
 	test eax, 0aaaaaaaah
 	je by_16
 	quarters_of_source
-loop_8:
+loop_8:                               ;; Gather groups of eight in table order until the next index is zero.
 	load_ordered xmm0, xmm1
 	mov eax, [ebx + 4]
 	load_ordered xmm3, xmm4
@@ -194,7 +194,7 @@ loop_8:
 
 by_16:
 	quarters_of_source
-loop_16:
+loop_16:                              ;; A power of four takes sixteen inputs at a time for two radix-4 passes.
 	load_ordered xmm0, xmm1
 	mov eax, [ebx + 4]
 	load_ordered xmm3, xmm4
@@ -218,7 +218,7 @@ loop_16:
 	shr eax, 4
 	passes_after_16
 
-finish:
+finish:                               ;; Interleave the real and imaginary parts in the destination.
 	mov ebx, count
 	mov esi, work
 	mov edi, result
@@ -273,7 +273,7 @@ power_of_4:
 	mov esi, vector
 	mov edi, work
 	align 16
-loop_8:
+loop_8:                               ;; Start with groups of eight when the number of radix-2 stages is odd.
 	load_straight xmm3, xmm4, 32
 	half_step xmm3, xmm4, xmm5
 	load_straight xmm0, xmm1, 0
@@ -292,7 +292,7 @@ by_16:
 	mov esi, vector
 	mov edi, work
 	align 16
-loop_16:
+loop_16:                              ;; A power of four starts with two radix-4 passes on each group of sixteen.
 	load_straight xmm0, xmm1, 0
 	half_step xmm0, xmm1, xmm2
 	load_straight xmm3, xmm4, 32
@@ -309,7 +309,7 @@ loop_16:
 	jg loop_16
 	passes_after_16
 
-finish:
+finish:                               ;; The caller chooses between grouped components and interleaved pairs.
 	mov ebx, interleaved
 	cmp ebx, 1
 	je pairs
@@ -343,7 +343,7 @@ _TEXT	segment para public 'CODE'
 	cfft_ordered _fft_radix4_forward_to
 
 	align 16
-; Transforms a vector forward, in place.
+; Computes an unscaled forward FFT of complex pairs in place from bit-reversed input.
 ; @asm 0x360710
 	cfft_in_place _fft_radix4_forward
 
@@ -354,7 +354,7 @@ _TEXT	segment para public 'CODE'
 	cfft_ordered _fft_radix4_inverse_to
 
 	align 16
-; Transforms a vector back, in place.
+; Computes an unscaled inverse FFT of complex pairs in place from bit-reversed input.
 ; @asm 0x361e30
 	cfft_in_place _fft_radix4_inverse
 

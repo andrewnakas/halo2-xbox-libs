@@ -464,8 +464,8 @@ def real(o, c):
         same(INVERSE_, 'ippsFFTInv_CCSToR_32f', signed(o.call(INVERSE_, a, b, spec, 0, pops=16)).value,
              inverse(mine if a else None, mine if b else None, ctypes.byref(my_spec), None))
 
-    # The last four have another table of column orders, on both sides: with the true one the rows of a matrix are halved, or a matrix
-    # themselves, only from 2^21 numbers on.
+    # Change the column orders on both sides for the last four cases. This lets us test rows split in half
+    # and rows treated as matrices with smaller vectors.
     ways = [(order_, {}) for order_ in range(0, 17)] + [(15, {14: 3}), (15, {14: 4}), (16, {15: 4}), (17, {16: 3, 13: 5})]
     for order_, changed in ways:
         for flag in (1, 2, 4, 8) if order_ < 13 else (r.choice((1, 2, 4)), 8):
@@ -554,7 +554,7 @@ def pass_bytes(order_):
 
 
 def compare_tables(o, c, words, spec, order_, column_orders, with_real=True):
-    """All tables of a description. order_: of the real numbers, so the complex transform has one less."""
+    """Compare complex tables. Include real factors if with_real is set. The complex order is one less than order_."""
     half = order_ - 1
 
     def table(address, name, theirs, ours, size, arrange, number=4):
@@ -625,8 +625,8 @@ def long_transforms(o, c, r, theirs, words, ours, half, column_orders):
 
 
 def without_memory(o, c):
-    """Refuses the first allocation of a function, then the second and so on: a version that asks for it has to return the error for no memory, and to
-    keep nothing. At the end also the work space of a transform."""
+    """Fail successive allocations during setup. Check the error, result pointer and outstanding blocks on failure.
+    Also compare return codes and output when a transform cannot allocate workspace."""
     allocated = with_allocation(o)
     blocks, refuse = c.variable('g_memory_blocks', c_int), c.variable('g_memory_refuse', c_int)
     blocks.value = refuse.value = 0        # an earlier group in the same process may have kept some
@@ -653,7 +653,7 @@ def without_memory(o, c):
             still, refuse.value = refuse.value, 0
             if {theirs, mine} - {0, no_memory} or refused == 1 and theirs == 0:
                 raise Different(f'{what}: the results are {theirs} in the original and {mine} in C')
-            # a success without the allocation that failed would mean that nobody looked at its result
+
             if theirs == 0 and 'refuse' not in kept or mine == 0 and still == 0:
                 raise Different(f'{what}, and nobody notices')
             if theirs and (allocated or o.read(result, 4) != b'\x77' * 4) or mine and (blocks.value or ours.value != 0x77777777):

@@ -12,7 +12,7 @@ extern s_service_name g_online_query_service;      // no other part uses this se
 #define k_tag_query_task  0x8055
 
 #define k_least_reply_size 0x200           // bytes
-#define k_query_head_room 300               // bytes, for the head of the answer
+#define k_query_head_room 300              // bytes, for the head of the answer
 #define k_reply_head (3 * sizeof(dword))   // bytes of an s_search_reply in front of its rows
 #define k_value_head (2 * sizeof(dword))   // bytes of a value in a message in front of its contents: number and length
 
@@ -239,7 +239,7 @@ HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *ro
 	return task->result;
 }
 
-// Starts a search (public entry).
+// Starts a search. The server gets the first three arguments unchanged. See query_start.
 // @retail 0x3b0254
 extern "C" HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count,
 	const s_query_column *columns,

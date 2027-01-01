@@ -3,14 +3,14 @@
 //                                package_steps.cpp)
 //   storage_download_to_memory   brings one block of memory; storage_download_get_result copies it to the caller
 // Both return a task that the title lets go on; the entries for the title are in storage_calls.cpp. The two forms are not
-// interchangeable: a file of the other form gives k_storage_wrong_packing. The rest of the file are callbacks: package_check_plain_head,
+// interchangeable: a file of the other form gives k_storage_wrong_packing. The callbacks include package_check_plain_head,
 // storage_limit_run and storage_download_close for the installation, storage_check_block_head for the block.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
 
 #define k_limited_folders 20               // the most folders of k_facility_limited
-#define k_storage_head_room 500               // bytes, for the head of a request or an answer
+#define k_storage_head_room 500            // bytes, for the head of a request or an answer
 #define k_check_method 1                   // of k_service_signatures: checks a signature
 #define k_check_timeout 10000              // ms, for this check
 #define k_check_reply_size 0x817d          // bytes asked for; whether s_package.check_reply has that much room is not tested here
@@ -41,14 +41,14 @@ CHECK_SIZE(s_storage_install, 0x2a2fc);
 #pragma pack(push, 1)
 struct s_file_head                // 0x94 bytes: what the server puts in front of a file
 {
-	byte unknown_00[8];           // nothing here looks at it
-	s_time field_8;               // 0x8: the title gets this one and field_86; the game does not look at them
-	byte unknown_10[9];           // nothing here looks at it
-	byte field_19;                // 0x19: must be 0 for a package; it seems to be s_upload_head.field_9, which is in front of the packing, too
+	byte unused_00[8];
+	s_time first_detail;          // 0x8: first of two eight-byte outputs. The game reads neither.
+	byte unused_10[9];
+	byte field_19;                // 0x19, must be 0 for a cabinet. The block check ignores this byte.
 	long packing;                 // 0x1a: k_packing_..
-	byte unknown_1e[0x86 - 0x1e]; // nothing here looks at it
-	s_time field_86;              // 0x86: see field_8
-	byte unknown_8e[6];           // nothing here looks at it
+	byte unused_1e[0x86 - 0x1e];
+	s_time second_detail;         // 0x86: second eight-byte output of storage_download_get_result
+	byte unused_8e[6];
 };
 CHECK_SIZE(s_file_head, 0x94);
 #pragma pack(pop)
@@ -71,14 +71,14 @@ HRESULT c_client::storage_limit_run(s_limit_task *task)
 	return k_online_done;
 }
 
-// Cleans up the package (callback when the request of an installation is closed).
+// Closes package files and requests and clears installation state when the download request closes.
 // @retail 0x3c6b0b
 void c_client::storage_download_close(s_install *task)
 {
 	package_close(task);
 }
 
-// Ends the two tasks that complete a request (cleanup function of storage_file_request_run).
+// Closes the server lookup and team lookup tasks that prepare a storage request.
 // @retail 0x3c6b10
 void c_client::storage_file_request_close(s_file_request *task)
 {
@@ -135,11 +135,9 @@ void __stdcall online_storage_get_folder_time(dword facility, const char *path, 
 // Returns k_storage_bad_text if the name cannot be converted or the path is too long, E_OUTOFMEMORY, or the error of a step; then nothing
 // runs.
 //
-// The caller's flags are not used. As in the original the clean-up after an error does not test whether there is a task: without
-// memory for it, the four bytes at 0x29fb0, which are code of the game, are taken for task->file_request, a task that has to be ended.
-// As in the original an error between package_init and web_download_start frees the task without package_clean_up, and the event that
-// package_init has made for a caller without one stays open. As in the original a folder of 511 characters without a backslash at its
-// end is one too long for `path`: what follows it overwrites the zero at its end.
+// The caller's flags are not used. A supplied folder must fit in `path` with a trailing backslash and a zero.
+// An error between package_init and web_download_start frees the task without package_clean_up, and the event that
+// package_init has made for a caller without one stays open.
 // @retail 0x3c6c13
 HRESULT c_client::storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
 {
@@ -163,7 +161,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		wait->run = &c_client::storage_limit_run;
 		wait->cleanup = 0;
 		wait->facility = facility;
-		result = package_init(task, 0, storage_title_id, 0, 0, k_place_given, k_package_plain, k_request_timeout, (dword)wait, 0, event);
+		result = package_init(task, 0, storage_title_id, 0, 0, k_place_given, k_package_plain, k_request_timeout, wait, 0, event);
 		if (FAILED(result))
 			goto failed;
 		task->download.close = (download_step)&c_client::storage_download_close;
@@ -177,15 +175,17 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		char *path = names->path;
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, names->name, sizeof(names->name), 0, 0);
 		if (length == 0)
-			goto bad_name;
-		task->package.id = (long)names->name;
+		{
+			result = k_storage_bad_text;
+			goto failed;
+		}
+		task->package.id = (long)LOWER_HALF(names->name);    // as in the original, though nothing asks for the id where the folder is given
 		if (folder != 0)
 			length = strlen(folder);
 		else
 			length = 0;
 		if (length >= sizeof(names->path))
 		{
-bad_name:
 			result = k_storage_bad_text;
 			goto failed;
 		}
@@ -291,18 +291,19 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		char *body = (char *)buffer + size;
 		result = service_get_info(k_service_storage, (s_service_info *)&task->request.address);
 		if (FAILED(result))
-			goto failed;
+			goto started;
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
 		if (length == 0)
 		{
 			result = k_storage_bad_text;
-			goto failed;
+			goto started;
 		}
 		length = k_storage_name_most;
 		result = storage_write_name(facility, k_action_read, user, text, 0, 0, 0, 0, 0, 0, (byte *)body, &length);
 		if (FAILED(result))
-			goto failed;
-		dword space = k_storage_name_most;
+			goto started;
+		dword space;
+		space = k_storage_name_most;
 		if (team)
 			space += k_teams_of_one_size;
 		result = storage_block_start(facility, user, task, name,
@@ -312,11 +313,9 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 			0, 0,                                                         // no data of a file to send
 			flags, k_long_timeout, event, file_request,
 			&c_client::storage_file_request_run, &c_client::storage_block_close, &c_client::storage_check_block_head);
+started:
 		if (FAILED(result))
-		{
-failed:
 			memory_free_untagged(task);
-		}
 		else
 			*out = task;
 	}
@@ -324,12 +323,12 @@ done:
 	return result;
 }
 
-// Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
-// block, and two values of 8 bytes from its head (0 as long as the whole head has not come); each of them only if it is asked for.
-// Returns k_e_insufficient_buffer if the block is larger than what was copied, because the memory is too small or not all has come yet. After a
-// failed request its error, and k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
+// Copies a block to the buffer supplied at the start. The caller can ask for its address, the number of bytes copied, the total size
+// and two eight-byte values from the header. Each output is optional. An incomplete header gives two zeros.
+// Returns k_e_insufficient_buffer if only part of the block fits or has arrived. A failed request returns its error. A package
+// in place of a block gives k_storage_wrong_packing. Neither of these last two cases copies data.
 // @retail 0x3c70c5
-HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
+HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *first_detail, s_time *second_detail)
 {
 	HRESULT result = 0;
 	if (FAILED(task->request.result))
@@ -346,27 +345,29 @@ HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dw
 			result = k_storage_wrong_packing;
 			goto done;
 		}
-		if (out_8 != 0)
-			*out_8 = head->field_8;
-		if (out_86 != 0)
-			*out_86 = head->field_86;
+		if (first_detail != 0)
+			*first_detail = head->first_detail;
+		if (second_detail != 0)
+			*second_detail = head->second_detail;
 	}
 	else
 	{
-		if (out_8 != 0)
+		if (first_detail != 0)
 		{
-			out_8->low = 0;
-			out_8->high = 0;
+			first_detail->low = 0;
+			first_detail->high = 0;
 		}
-		if (out_86 != 0)
+		if (second_detail != 0)
 		{
-			out_86->low = 0;
-			out_86->high = 0;
+			second_detail->low = 0;
+			second_detail->high = 0;
 		}
 	}
 	// the bytes
-	dword whole = (dword)task->request.total;
-	dword copied = (dword)task->request.done;
+	dword whole;
+	dword copied;
+	whole = (dword)task->request.total;
+	copied = (dword)task->request.done;
 	if (copied > task->file_request.out_size)
 		copied = task->file_request.out_size;
 	memcpy(task->file_request.out, task->request.buffer, copied);

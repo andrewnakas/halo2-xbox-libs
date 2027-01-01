@@ -3,8 +3,8 @@
 // The C version of the assembly in src/xvoice/speech_vectors.c.
 #include "codecs.h"
 
-// Returns the sum of the products a[i] * b[i]. It is made with the 53 bits of a double, from the last product to the first, so that the rounding is
-// that of the original. More than 4 products first go to three partial sums, in turn; two wait until these are joined, and up to two are left over.
+// Returns the dot product, accumulating backward in double precision. For five or more terms, sum triples in three lanes.
+// Fold two reserved products into the lanes as shown below to match the original rounding. Add any leading terms last.
 // Stands for float_dot_product (0x3476eb).
 float float_dot_product(const float *a, const float *b, short count)
 {
@@ -14,7 +14,7 @@ float float_dot_product(const float *a, const float *b, short count)
 	if (count > 4)
 	{
 		double partial[3];
-		int end = (count - 2) % 3 + 1, k;        // the two that wait are products `end` and end - 1
+		int end = (count - 2) % 3 + 1, k;        // Reserve indices end and end - 1 after taking complete triples.
 
 		for (k = 0; k < 3; k++, i--)
 		{

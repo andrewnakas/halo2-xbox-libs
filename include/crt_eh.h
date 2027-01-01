@@ -10,7 +10,7 @@
 //                    the handler, runs if the filter takes an exception out of the first
 //   a filter         the expression in __except, with constants from excpt.h: EXCEPTION_EXECUTE_HANDLER (1) takes the exception,
 //                    EXCEPTION_CONTINUE_SEARCH (0) leaves it to somebody further outward, and with EXCEPTION_CONTINUE_EXECUTION (-1)
-//                    the program goes on where the exception happened
+//                    the program can resume there if the exception allows it
 //   a handler frame  a record on the stack with the address of a handler. fs:[0] points to the newest one, and each one to the one
 //                    before it. A function with catch blocks, with objects to destroy or with __try has one in its frame
 //   to unwind        to leave functions before their end. The system calls the handlers of their frames once more, with a flag in the
@@ -24,8 +24,8 @@
 //   a guard          a handler frame that is put in front of the function's own while a catch block or a translator runs
 //   the marker       the guard in front of which an exception was thrown: frames are unwound only up to there. Null: up to the
 //                    function's own handler frame
-//   a translator     a function of the program that gets each exception of the system that is not from C++, except a breakpoint, and may
-//                    throw one of C++ in its place. Each thread can have one
+//   a translator     a function that can turn a system exception into a C++ exception during the search for a catch block.
+//                    The search skips breakpoints and does not call the translator recursively. Each thread can have one
 #pragma once
 #include "crt_lib.h"
 #include "layout_checks.h"
@@ -47,7 +47,7 @@ CHECK_SIZE(_s_TryBlockMapEntry, 0x14);
 struct _s_FuncInfo                // the tables of a function
 {
 	unsigned long magic;          // 0x0: the low 29 bits are k_cxx_magic
-	int state_count;              // 0x4
+	int state_count;              // 0x4: number of entries in unwind_map
 	const void *unwind_map;       // 0x8: s_unwind_entry for each state
 	unsigned int try_count;       // 0xc
 	const _s_TryBlockMapEntry *tries;   // 0x10
@@ -60,14 +60,14 @@ struct EHRegistrationNode         // the handler frame of a C++ function. The fu
 {
 	EHRegistrationNode *next;
 	void *handler;
-	int state;                    // of the function
+	int state;                    // index into unwind_map, or -1 outside all states
 };
 CHECK_SIZE(EHRegistrationNode, 0xc);
 
 struct EHExceptionRecord          // the exception record of the system, with what C++ adds
 {
-	unsigned long code;           // 0x0
-	unsigned long flags;          // 0x4: EXCEPTION_
+	unsigned long code;           // 0x0: k_cxx_exception for a C++ throw
+	unsigned long flags;          // 0x4: EXCEPTION_ bits. Any bit in k_exception_any_unwind selects unwinding
 	EHExceptionRecord *nested;    // 0x8
 	void *address;                // 0xc: where it happened
 	unsigned long count;          // 0x10: of the arguments, which follow; C++ has three
@@ -133,7 +133,7 @@ enum                              // what a handler returns
 enum                              // what a debugger is told that a jump out of a block leads to (g_unwind_notice)
 {
 	_notice_except = 1,           // the handler of a __try
-	_notice_after_catch = 2,     // where the function goes on after a catch block
+	_notice_after_catch = 2,      // where the function goes on after a catch block
 	_notice_catch = 0x100,
 	_notice_finally = 0x101,
 	_notice_unwind = 0x103        // the call of a destructor
@@ -147,7 +147,7 @@ enum { k_frame_offset = 12 };       // from an EHRegistrationNode to ebp of its 
 
 extern "C"
 {
-	extern unsigned long g_security_cookie;        // a secret number, by which a frame shows that nothing has overwritten it
+	extern unsigned long g_security_cookie;        // left out on purpose: a secret number, by which a frame shows that nothing has overwritten it
 
 	void *__cdecl _exception_info();
 	int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *, EHRegistrationNode *, void *context, void *dispatcher,

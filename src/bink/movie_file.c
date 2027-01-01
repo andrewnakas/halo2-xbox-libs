@@ -1,8 +1,8 @@
 // The movie player's own file system. The movie is read through a ring: the reader fills it ahead (movie_file_read_ahead), the
 // player empties it (movie_file_read_frame). Begin with movie_file_open, at the end: it fills in the functions of s_movie_io.
-// Whoever reads the file itself, or goes to another place in the movie, has the lock of `io`. The player takes the next bytes out
-// of the ring without it, and takes the lock only when these are not enough. Until movie_open starts the helpers there are no lock
-// functions, and no other thread to keep away.
+// Once lock functions are installed the player locks the file to seek or read from disk. For sequential reads it takes bytes
+// from the ring without the lock. If it needs more it takes the lock and checks the ring again. Before movie_open starts the
+// helpers there are no lock functions and no other thread to keep away.
 // @flags /O2
 #include "bink_lib.h"
 #include "win32_functions.h"
@@ -22,7 +22,7 @@ typedef struct s_file
 	volatile u32 player_position;  // 0x54: what the player gets next; what lies between the two is in the ring
 	u8 *volatile read;             // 0x58: where the player reads in the ring
 	volatile u32 free;             // 0x5c: free bytes in the ring
-	u32 unknown_60;                // 0x60: nothing uses it
+	u32 unused_60;
 	u8 *volatile start;            // 0x64: the ring
 	u8 *volatile end;              // 0x68
 	u8 *volatile write;            // 0x6c: where the next part goes
@@ -123,7 +123,7 @@ static u32 __stdcall movie_file_read_frame(s_movie_io *io, u32 frame, u32 offset
 			FILE(io)->write = FILE(io)->start;
 		}
 	}
-again:
+again:      // Check the ring on entry and again after taking the lock.
 	// what is in the ring, in two pieces where it ends
 	part = io->used;
 	if (part != 0)
@@ -152,6 +152,7 @@ again:
 		add_to(&FILE(io)->free, part);
 	}
 copied:
+	// A copy ending at the ring boundary skips the second piece and checks for bytes still needed.
 	if (size != 0)
 	{
 		if (!locked)
@@ -178,6 +179,7 @@ copied:
 	}
 	else
 		io->frame_time += movie_get_time() - start;
+	// Limit future read-ahead to the bytes left in the movie.
 	bytes = FILE(io)->size - FILE(io)->player_position;
 	io->capacity = bytes < io->ring_size ? bytes : io->ring_size;
 	// no room or no data for another whole part: the ring does not get fuller than it is
@@ -235,7 +237,7 @@ static void __stdcall movie_file_close(s_movie_io *io)
 // @retail 0x3e9000
 static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 {
-	u32 rest, time;
+	u32 rest, start, time;
 	u32 got = 0;
 	s32 player_works = io->player_works;
 
@@ -246,7 +248,7 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 		rest = FILE(io)->size - FILE(io)->file_position;
 		if (FILE(io)->free >= k_part_size && rest >= k_part_size)
 		{
-			time = movie_get_time();
+			start = movie_get_time();
 			io->reads_ahead = 1;
 			ReadFile(FILE(io)->handle, FILE(io)->write, k_part_size, &got, 0);
 			io->reads_ahead = 0;
@@ -262,8 +264,8 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 			if (io->used > io->most_used)
 				io->most_used = io->used;
 			if (FILE(io)->rate != 0)
-				movie_file_slow_down(io, got, time);
-			time = movie_get_time() - time;
+				movie_file_slow_down(io, got, start);
+			time = movie_get_time() - start;
 			io->drive_time += time;
 			// whether the player worked at the start or works now
 			if (!player_works && !io->player_works)
@@ -304,7 +306,7 @@ s32 __stdcall movie_file_open(s_movie_io *io, const char *name, u32 flags)
 			FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
 		if (FILE(io)->handle == INVALID_HANDLE_VALUE)
 		{
-			// once more, for a file that somebody has open for writing
+			// retry after any open failure, this time allowing other writers
 			FILE(io)->handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
 				FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
 			if (FILE(io)->handle == INVALID_HANDLE_VALUE)

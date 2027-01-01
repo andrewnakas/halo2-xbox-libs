@@ -28,7 +28,7 @@ void *c_client::memory_allocate_cleared(dword size, dword tag)
 	return memory;
 }
 
-// Gives memory back to the title.
+// Returns a tagged allocation to the title's memory allocator.
 // @retail 0x3c20d2
 void c_client::memory_free(void *memory, dword tag)
 {
@@ -49,7 +49,7 @@ void *c_client::heap_allocate(dword size, dword)
 	return RtlAllocateHeap(heap, 0, size);
 }
 
-// Allocates memory from the library's own heap, filled with zeros. The tag is not used here either.
+// Allocates zeroed memory from the library's heap, ignoring the tag and returning 0 on failure.
 // @retail 0x3c20f9
 void *c_client::heap_allocate_cleared(dword size, dword)
 {

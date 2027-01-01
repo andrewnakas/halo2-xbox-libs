@@ -1,4 +1,5 @@
 // The converters of the movie player for surfaces with 4 bits for each of transparency, red, green and blue.
+// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and transparency was decoded.
 //
 // Most of them lose the transparency, as in the original: only the fast converters with colors that do not double the width bring
 // it along. The other fast ones are shared with rgb16 and write 0, which is fully transparent. The slow ones look it up in
@@ -17,112 +18,112 @@
 
 #pragma code_seg("BINK4444")
 
-// Converts one row without colors, doubled in height.
+// Writes one gray row at double height without source alpha.
 // @retail 0x3f0820
 static void rgba4444_gray_row_high(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows without colors, doubled in height.
+// Writes two gray rows at double height without source alpha.
 // @retail 0x3f0890
 static u32 rgba4444_gray_rows_high(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row without colors, doubled in width.
+// Writes one gray row at double width without source alpha.
 // @retail 0x3f0970
 static void rgba4444_gray_row_wide(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows without colors, doubled in width.
+// Writes two gray rows at double width without source alpha.
 // @retail 0x3f09e0
 static u32 rgba4444_gray_rows_wide(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row without colors, doubled in width and height.
+// Writes one gray row at twice the width and height without source alpha.
 // @retail 0x3f0ab0
 static void rgba4444_gray_row_both(u32 x, u32 count)
 {
 	GRAY_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows without colors, doubled in width and height.
+// Writes two gray rows at twice the width and height without source alpha.
 // @retail 0x3f0b40
 static u32 rgba4444_gray_rows_both(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row with colors, doubled in height.
+// Writes one color row at double height with zero luma and no source alpha.
 // @retail 0x3f0c50
 static void rgba4444_color_row_high(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_HIGH, 1)
 }
 
-// Converts two rows with colors, doubled in height.
+// Writes two color rows at double height with zero luma and no source alpha.
 // @retail 0x3f0d40
 static u32 rgba4444_color_rows_high(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_HIGH, 1)
 }
 
-// Converts one row with colors, doubled in width.
+// Writes one color row at double width with zero luma and no source alpha.
 // @retail 0x3f0ea0
 static void rgba4444_color_row_wide(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_WIDE, 2)
 }
 
-// Converts two rows with colors, doubled in width.
+// Writes two color rows at double width with zero luma and no source alpha.
 // @retail 0x3f0f90
 static u32 rgba4444_color_rows_wide(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_WIDE, 2)
 }
 
-// Converts one row with colors, doubled in width and height.
+// Writes one color row at twice the width and height with zero luma and no source alpha.
 // @retail 0x3f10f0
 static void rgba4444_color_row_both(u32 x, u32 count)
 {
 	COLOR_ROW(PUT_BOTH, 2)
 }
 
-// Converts two rows with colors, doubled in width and height.
+// Writes two color rows at twice the width and height with zero luma and no source alpha.
 // @retail 0x3f1200
 static u32 rgba4444_color_rows_both(u32 count, u32 x)
 {
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row without colors.
+// Writes one gray row without source alpha.
 // @retail 0x3f13a0
 static void rgba4444_gray_row(u32 x, u32 count)
 {
 	GRAY_ROW(PUT, 1)
 }
 
-// Converts two rows without colors.
+// Writes two gray rows without source alpha.
 // @retail 0x3f1400
 static u32 rgba4444_gray_rows(u32 count, u32 x)
 {
 	GRAY_ROWS(PUT, 1)
 }
 
-// Converts one row with colors.
+// Writes one color row with zero luma and no source alpha.
 // @retail 0x3f14c0
 static void rgba4444_color_row(u32 x, u32 count)
 {
 	COLOR_ROW_ONCE
 }
 
-// Converts two rows with colors.
+// Writes two color rows with zero luma and no source alpha.
 // @retail 0x3f15b0
 static u32 rgba4444_color_rows(u32 count, u32 x)
 {
@@ -158,15 +159,15 @@ static s_converter g_rgba4444_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format.
+// Copies a rectangle to RGBA4444, retaining source alpha only in MMX color conversions at normal width.
 // @retail 0x3f1700
 void __stdcall movie_copy_picture_rgba4444(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgba4444_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
-// see convert_blocks.
+// Copies changed blocks and edges to RGBA4444, retaining
+// source alpha only in MMX color conversions at normal width.
 // @retail 0x3f1750
 void __stdcall movie_copy_blocks_rgba4444(BLOCKS_PARAMETERS)
 {

@@ -20,11 +20,11 @@ extern "C"
 struct s_signature { byte certificate[0x50]; byte digest[k_digest_size]; };   // the first part is that of the key, see s_signing_key
 CHECK_SIZE(s_signature, 0x64);
 
-struct s_signature_context        // 0x7c bytes: a signature that is being made
+struct s_signature_context        // 0x7c bytes: a signature that is being made; the record of XCalculateSignatureBegin in src/xapilib
 {
 	dword kind;                   // a k_signature_ number
 	const byte *key;              // 0x4
-	byte context[sizeof(s_sha)];  // 0x8
+	byte sha[sizeof(s_sha)];      // 0x8
 };
 CHECK_SIZE(s_signature_context, 0x7c);
 #pragma pack(pop)
@@ -128,14 +128,14 @@ HRESULT c_client::content_hash_get_rest(const s_hash *hash, dword *left)
 // @retail 0x3c99e5
 HRESULT c_client::package_get_signature_results(s_request *request, HRESULT **results, dword *count)
 {
+	dword size;       // bytes of the answer
 	qword total;
 	if (this == 0)
 		return k_online_not_started;
-	// `results` takes the size of the answer when it has done its work as an address
-	HRESULT result = web_request_get_results(request, (byte **)results, (dword *)&results, 0, &total, 0, 0);
+	HRESULT result = web_request_get_results(request, (byte **)results, &size, 0, &total, 0, 0);
 	if (FAILED(result))
 		return result;
-	*count = (dword)results >> 2;      // bytes to results
+	*count = size / sizeof(HRESULT);
 	return 0;
 }
 
@@ -159,7 +159,7 @@ void *__stdcall online_signature_begin(dword kind)
 	}
 	hash->kind = kind;
 	hash->key = key->key;
-	XcSHAInit_2d6f90(hash->context);
+	XcSHAInit_2d6f90(hash->sha);
 	return hash;
 failed:
 	return INVALID_HANDLE_VALUE;
@@ -171,7 +171,7 @@ dword __stdcall online_signature_add(s_signature_context *hash, const void *data
 {
 	if (!has_signing_key())
 		return ERROR_NOT_READY;
-	XcSHAUpdate_2d6f8a(hash->context, data, size);
+	XcSHAUpdate_2d6f8a(hash->sha, data, size);
 	return 0;
 }
 
@@ -190,10 +190,10 @@ dword __stdcall online_signature_end(s_signature_context *hash, s_signature *sig
 	if (signature != 0)
 	{
 		memcpy(signature, key, sizeof(*signature));     // the key itself is overwritten by the digest below
-		XcSHAFinal_2d6f84(hash->context, digest);
-		XShaHmacInitialize(hash->key, k_signing_key_size, hash->context);
-		sha_hmac_update(hash->context, digest, sizeof(digest));
-		XShaHmacComputeFinal(hash->context, hash->key, k_signing_key_size, signature->digest);
+		XcSHAFinal_2d6f84(hash->sha, digest);
+		XShaHmacInitialize(hash->key, k_signing_key_size, hash->sha);
+		sha_hmac_update(hash->sha, digest, sizeof(digest));
+		XShaHmacComputeFinal(hash->sha, hash->key, k_signing_key_size, signature->digest);
 	}
 	LocalFree(hash);
 	return 0;
@@ -204,7 +204,7 @@ dword __stdcall online_signature_end(s_signature_context *hash, s_signature *sig
 HRESULT __stdcall online_signature_install()
 {
 	g_online_signature_begin_call = online_signature_begin;
-	*(void **)&g_online_signature_add_call = online_signature_add;
-	*(void **)&g_online_signature_end_call = online_signature_end;
+	*(void **)&g_online_signature_add_call = (void *)online_signature_add;
+	*(void **)&g_online_signature_end_call = (void *)online_signature_end;
 	return 0;
 }

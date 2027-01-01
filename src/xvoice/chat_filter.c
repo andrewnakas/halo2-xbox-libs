@@ -48,7 +48,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 	float work[k_max_filter_order + 1];
 	float left = correlation[0];
 	float *now, *before, *swap;
-	float sum;
+	float sum, reflection;
 	int i, k, j;
 
 	if (left == 0.0f)
@@ -71,17 +71,18 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 		j = i + 1;                       // not used, is here for the compiler only
 		for (k = 0; k <= i; k++)
 			sum += now[k] * correlation[i + 1 - k];
-		sum /= left;
-		if (sum > 0.999899983f)
-			sum = 0.999899983f;
-		else if (sum < -0.999899983f)
-			sum = -0.999899983f;
-		*reflections++ = sum;
+		// a stable filter has reflection coefficients between -1 and 1
+		reflection = sum / left;
+		if (reflection > 0.999899983f)
+			reflection = 0.999899983f;
+		else if (reflection < -0.999899983f)
+			reflection = -0.999899983f;
+		*reflections++ = reflection;
 		swap = now;
 		now = before;
 		before = swap;
-		ADD_REFLECTION(now, before, sum, i, k, j)
-		left *= 1.0f - sum * sum;
+		ADD_REFLECTION(now, before, reflection, i, k, j)
+		left *= 1.0f - reflection * reflection;
 	}
 	*error = left;
 }

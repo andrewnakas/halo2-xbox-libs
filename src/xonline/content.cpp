@@ -41,7 +41,7 @@ struct s_content_record           // 0x1c bytes: an earlier answer
 {
 	dword title_id;
 	byte country;                 // 0x4
-	dword unknown_8;              // 0x8: stays 0
+	dword reserved_8;             // 0x8: set_record_key clears the entire record
 	qword since;                  // 0xc: what the next question starts from
 	qword not_before;             // 0x14: no question before this time
 };
@@ -169,7 +169,7 @@ HRESULT c_client::content_run(s_content_task *task)
 		while (again);
 	}
 	result = task->result;
-done:
+done:               // Only a nonzero result ends the task, including an early error.
 	if (result != 0)
 	{
 		task->result = result;
@@ -253,11 +253,12 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 			memset(users, 0, sizeof(users));
 			result = logon_start(users, &service, 1, task->event, (s_logon_task **)&task->logon);
 			if (FAILED(result))
-				goto failed;
+				goto opened;
 		}
 	}
 	// the file with the last answer
 	result = cache_open(k_cache_kind_content, 0, event, k_from_title, &task->file, &task->file_task);
+opened:
 	if (SUCCEEDED(result))
 	{
 		task->file_state = k_cache_opening;
@@ -266,7 +267,6 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	}
 	else
 	{
-failed:
 		content_end(task);
 		*out = 0;
 	}

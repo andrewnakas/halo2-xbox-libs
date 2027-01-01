@@ -1,5 +1,5 @@
-// The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues
-// the work every 20 ms, and do_work, in the title's thread, does it.
+// Voice mail. Begin with record_mail and play_mail. Every 20 ms process_frame can queue work for do_work.
+// The stream asks c_remote_talker::mail_packet_done for playback samples.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -19,7 +19,7 @@ void c_mail_mode::release_talker(c_local_talker *talker)
 	talker->shut_down_mail();
 }
 
-// Returns true if the same work is queued already.
+// Checks whether the mail queue already contains the same work type and talker or port.
 // @retail 0x3340f3
 BOOL c_mail_mode::is_queued(DWORD type, void *value)
 {
@@ -30,7 +30,7 @@ BOOL c_mail_mode::is_queued(DWORD type, void *value)
 	return i != work_count;
 }
 
-// Queues work that must not be in the queue twice. The caller has looked whether there is room. A macro, since each use reads `value` again.
+// Queues work only once. The caller checks for room. The macro evaluates `what` again when it adds the entry.
 #define QUEUE_ONCE(kind, what) \
 	if (!is_queued(kind, what)) \
 	{ \
@@ -77,7 +77,7 @@ void c_mail_mode::do_work()
 	for (DWORD i = 0; i < count; i++)
 	{
 		c_local_talker *talker = (c_local_talker *)done[i].value;
-		DWORD port = (DWORD)done[i].value;
+		DWORD port = (DWORD)(size_t)done[i].value;
 		switch (done[i].type)
 		{
 		case _mail_work_frame:
@@ -97,7 +97,7 @@ void c_mail_mode::do_work()
 	}
 }
 
-// Returns the number of this mode.
+
 // @retail 0x334304
 DWORD c_mail_mode::get_id()
 {
@@ -157,7 +157,7 @@ void c_mail_mode::queue_playback_end(DWORD port)
 {
 	if (work_count < k_max_mail_work)
 	{
-		QUEUE_ONCE(_mail_work_played, (void *)port)
+		QUEUE_ONCE(_mail_work_played, (void *)(size_t)port)
 	}
 }
 
@@ -192,9 +192,9 @@ HRESULT c_mail_mode::open()
 	return result;
 }
 
-// Counts a frame of a mail and queues it for encoding. The first one beyond the mail's duration ends the recording instead, unless
-// encode_mail has done so before. If the queue is full the frame is dropped, but it counts for the duration. Frames that are still in the
-// queue at the end are not encoded anymore.
+// Counts a frame of a mail and queues it for encoding. The first frame beyond a positive time limit
+// ends the recording instead, unless encode_mail has done so before. If the queue is full the frame
+// is dropped, but it counts for the duration. Frames still queued when recording ends are skipped.
 // @retail 0x334476
 void c_mail_mode::queue_frame(c_local_talker *talker)
 {
@@ -214,10 +214,10 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 	}
 }
 
-// Queues what is to be done when the title ends a mail, or a talker leaves the mode who has recorded one. If the talker records, the title
-// is told that the mail was stopped, and then the recording is finished; else the title hears that a played mail has ended, whether there
-// was one or not. If the queue is full nothing of this happens. The two steps of a recording are two entries: if the queue has room for
-// one only, the recording is never finished.
+// Queues a stop. For a recording it queues notification first, then
+// completion if there is room. Otherwise it queues the end of
+// playback even if no mail was playing. A full queue takes neither.
+// remove_talker clears the recording state before calling this.
 // @retail 0x3344bc
 void c_mail_mode::queue_stop(c_local_talker *talker)
 {
@@ -230,14 +230,14 @@ void c_mail_mode::queue_stop(c_local_talker *talker)
 		}
 		else
 		{
-			QUEUE_ONCE(_mail_work_played, (void *)talker->port)
+			QUEUE_ONCE(_mail_work_played, (void *)(size_t)talker->port)
 		}
 	}
 }
 
-// Takes a local talker out of the mode; a mail that is being recorded ends. As in the original mail_state is cleared before
-// queue_stop looks at it, which then takes the recording for a mail that was played: if a headset is pulled out while a mail is
-// recorded, the title only hears that it was stopped; what was recorded is not finished, and its header still has the size 0.
+// Takes a local talker out of the mode. As in the original mail_state is cleared before
+// queue_stop looks at it. If a headset is pulled out while recording, queue_stop asks for the end
+// of playback instead, and only if there is room. It does not queue completion of the recording.
 // @retail 0x334531
 void c_mail_mode::remove_talker(c_local_talker *talker)
 {

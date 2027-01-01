@@ -104,7 +104,7 @@ LONG_ENDS = [n & (1 << 64) - 1 for n in (0, 1, -1, 2, -2, 3, 0xffffffff, -0xffff
 
 
 def products_and_quotients(o, c, multiples=False):
-    """First each of LONG_ENDS with each, among them the lowest number by -1, then random numbers. Division by 0 stops the original."""
+    """Try all pairs in LONG_ENDS before random inputs, except in the multiples test. Skip division by zero."""
     r = generator(f'products and quotients {multiples}')
     ends = [] if multiples else [(a, b) for a in LONG_ENDS for b in LONG_ENDS]
     multiply = c.function('multiply_64', c_uint64, c_uint64, c_uint64)
@@ -124,7 +124,7 @@ def products_and_quotients(o, c, multiples=False):
             same(0x320d00, 'divide_64', result(o), divide(a, b, ctypes.byref(rest)), what)
             o.call(0x372c70, halves(a), halves(b), pops=16)
             same(0x372c70, 'divide_64', result(o), rest.value, what)
-            # this one gives the remainder in ebx, too, which the others keep
+            # this one gives the remainder in ebx:ecx and the quotient in edx:eax
             o.call(0x3281a0, halves(a), halves(b), pops=16, registers={})
             same(0x3281a0, 'divide_64', (result(o), o.register('ebx') << 32 | o.register('ecx')),
                  (divide(a, b, ctypes.byref(rest)), rest.value), what)

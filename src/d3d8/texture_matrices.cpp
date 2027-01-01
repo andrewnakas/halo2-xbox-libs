@@ -33,6 +33,7 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 {
 	if (!uses_fixed_pipeline(device))
 		return;
+	// Visit every stage. A disabled transform needs only the command that turns its matrix off.
 	for (dword i = 0; i < k_stage_count; i++)
 	{
 		dword transform = g_stage_states[i][_ts_transform];
@@ -43,6 +44,7 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 			device->put = start + 2;
 			continue;
 		}
+		// Count the input coordinates from their source before choosing which rows the chip needs.
 		dword index = g_stage_states[i][_ts_coordinates];
 		dword inputs;
 		dword generated = index & k_coordinates_generated;

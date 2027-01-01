@@ -4,7 +4,7 @@
 //
 // A package is a cabinet that comes with one download (s_install is the download with the package after it). While it is installed,
 // cache.xcd in its folder keeps the front of the cabinet and how far the installation has come, for another attempt that asks only for the
-// rest; storage_download deletes it before each start, though. The package is the task that the download runs before the request, after each
+// rest. For a stored folder, storage_download first tries to delete it. The package is the task that the download runs before the request, after each
 // received part, and at the end:
 //   before   0 waits for the server list or the request for a plain package. 1 looks for a cache file.
 //            With a usable cache, 2 reads it, 15 checks the file list and 5 finds the first file of the unfinished folder.
@@ -161,10 +161,11 @@ HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 		goto done;
 	task->package.size = task->package.folders[0].offset;
 	if (task->package.size < task->package.head.files_offset)
+		goto bad;
+	result = 0;
+	goto done;
 bad:
-		result = k_e_invalid_data;
-	else
-		result = 0;
+	result = k_e_invalid_data;
 done:
 	return result;
 }
@@ -376,14 +377,13 @@ __forceinline bool install_signatures(s_package *package, char *path, HRESULT &r
 		if (FAILED(result))
 			return 0;
 		if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, k_signatures_unsigned | k_signatures_complete))
-		{
-not_installed:
-			HRESULT error = HRESULT_FROM_WIN32(GetLastError());
-			result = error;
-			return 0;
-		}
+			goto not_installed;
 	}
 	return 1;
+not_installed:
+	HRESULT error = HRESULT_FROM_WIN32(GetLastError());
+	result = error;
+	return 0;
 }
 
 // Ends the package after its last file: checks the hash of its last folder and closes the file. The result, k_online_done or an
@@ -422,7 +422,8 @@ HRESULT c_client::package_unpack(s_install *task)
 	HRESULT result = 0;
 	s_package *package = &task->package;
 	dword size;
-	dword folder;                    // also takes the number of the entry, which is not needed, and at the end the size of the window
+	// Only for the compiler it also takes the number of the entry, which is not needed, and at the end the size of the window
+	dword folder;
 	const byte *data;
 	char path[k_path_room];
 
@@ -636,12 +637,13 @@ HRESULT c_client::package_check_file_list(s_install *task)
 	dword size;
 	HRESULT result = cabinet_files_check(&package->files);
 	if (FAILED(result))
-		goto failed;
+		goto started;
 	if (result != 0)
-		goto done;
+		return 0;
 	size = package->size - package->head.files_offset;
 	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? k_list_plain : 0,
 		package->key, sizeof(package->key), size, 0, 0, &package->head.files_digest, package->event, &package->files);
+started:
 	if (SUCCEEDED(result))
 	{
 		if (package->flags & k_package_resumed)
@@ -650,11 +652,7 @@ HRESULT c_client::package_check_file_list(s_install *task)
 			package->state = package->flags & k_package_plain ? k_package_state_wait_signature : k_package_state_unpack;
 	}
 	else
-	{
-failed:
 		package_start_over(package);
-	}
-done:
 	return 0;
 }
 

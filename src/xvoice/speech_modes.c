@@ -16,7 +16,7 @@ double fabs(double);
 
 #define k_unused_pick 9999                                // never tried, because the count says how many are valid
 
-extern const word g_mode_codes[k_mode_tree_entries]; // three codes for each length, 00, 01 or 10 behind a row of ones, and the fourth of the longest
+extern const word g_mode_codes[k_mode_tree_entries]; // three codes for each length, four for the longest
 extern const word g_encoder_mode_count;                   // rows of g_encoder_modes
 extern const s_wmav_speech_mode g_encoder_modes[];
 
@@ -284,7 +284,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			}
 			encoder->enough_signal_to_noise = 6.0f;
 		}
-		// One in between: the richest mode that frame_bits allows
+		// One in between. Take at least the row of _mode_8k_line_windows even if frame_bits allows less.
 		else if (level < 0.7f)
 		{
 			FIND_RICHEST(encoder->frame_bits[frame] < bits[i].bits)
@@ -295,7 +295,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 		}
 		else
 		{
-			// A loud frame: if most_frame_bits is enough for one of these modes, all or a part of what it has more than frame_bits
+			// A loud frame can use extra bits. At 500 bytes a second a pitch jump lets it use all of most_frame_bits.
 			wanted_bits = encoder->frame_bits[frame];
 			if (encoder->most_frame_bits[frame] >= bits[_mode_8k_lags_4x7].bits)
 				wanted_bits = encoder->most_frame_bits[frame];
@@ -318,7 +318,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			FIND_RICHEST(wanted_bits < (int)bits[i].bits)
 			if (best < _mode_8k_line_windows)
 				best = _mode_8k_line_windows;
-			// A pitch that jumps needs more parts, or a lag for each of them
+			// At 625 bytes a second a jump can raise the choice to more parts, separate lags or more pulses.
 			if (pitch_jumps == 1 && at_625)
 			{
 				if (best < _mode_8k_lags_4x5 && bits[_mode_8k_lags_4x5].bits < (dword)encoder->frame_bit_limits[frame])
@@ -333,8 +333,8 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			TAKE_ROW(table[best])
 			encoder->enough_signal_to_noise = enough_high;
 		}
-		// 4. The limit of the frame. If the buffer is nearly full, only the modes of the list within it stay, or if there are none the richest one
-		// of the table that fits. Else the list stays, unless `best`, whose row it is, is above the limit
+		// 4. If the buffer is nearly full, keep the modes within the limit, or take the richest that fits if none do.
+		// Otherwise check only `best` against the limit. A quiet frame gets its list directly, without a table lookup.
 		if (encoder->is_tight == 1)
 		{
 			count = 0;

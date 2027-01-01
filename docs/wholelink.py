@@ -97,8 +97,8 @@ class Tree:
         return self.referee[r].address(name)
 
     def order(self):
-        """the objects as the linker gets them. The thread variables of xapilib come first in the original. Link-time code is compiled in
-        the order of the main source's list"""
+        """the objects in link order. Ordinary xapilib objects come first, then the other ordinary objects.
+        Each link-time group begins with its main object and follows the @with list."""
         out = sorted(self.plain, key=lambda r: (not r.startswith('src/xapilib/'), r))
         for m in sorted(set(self.main.values())):
             out += [m] + [rel(os.path.join(os.path.dirname(m), f)) for f in ltcg.WITH.findall(self.text[m])]
@@ -119,7 +119,7 @@ def symbols(tree):
 
 
 def stand_in(places):
-    """the bytes of an object with an entry and one section without contents, in which each name lies at its address less LOW"""
+    """an entry, a stand-in section and four bytes of thread storage. Use offsets from LOW for addresses, starting at HIGH for unknowns. Numbers are absolute."""
     strings, table = b'', []
 
     def symbol(name, value, section, kind):
@@ -146,7 +146,7 @@ def stand_in(places):
 
 
 def link(tree, defined, asked):
-    """links; returns the image and {name: address} of the stand-in"""
+    """the linked image and a map from unresolved names to original addresses or None"""
     where = lambda *f: os.path.join(OUT, *f)
     places = {n: next((a for a in (tree.address(n, r) for r in l) if a is not None), None) for n, l in asked.items() if n not in defined}
     open(where('objects.rsp'), 'w').write(''.join(f'"{cc.win(o)}"\n' for o in tree.order()))
@@ -259,7 +259,7 @@ class Check(ltcg.LtcgReferee):
         return None if same else super().target(ours, theirs, size_hint, depth)
 
     def clean_ups(self, ours, theirs, depth):
-        """compares the table of a function with exceptions and its list of clean-ups"""
+        """compares the numbers of states and try blocks, then the states and targets in the cleanup list"""
         a, b = struct.unpack('<7I', self.i.rd(ours, 28)), struct.unpack('<7I', xbe.rd(theirs, 28))
         if (a[1], a[3]) != (b[1], b[3]):
             return 'another table of exceptions'
@@ -295,7 +295,7 @@ def functions(check):
 
 
 def is_variable(name, a):
-    """no function, no place inside one, no number"""
+    """a known address at or above LOW outside the listed functions, excluding import names"""
     if a is None or a < LOW or name.startswith('__imp_'):
         return False
     k = bisect.bisect_right(xbe.ORDER, a) - 1
@@ -324,7 +324,7 @@ def variables(check, defined, asked, places):
     known = sorted(set(xbe.ORDER) | set(missing.values()) | {x[0] for x in here if x[0]})
     ends = [v + n for _, v, n, *_ in xbe.SECS]
     room = lambda a: min(q for q in known[bisect.bisect_right(known, a):][:1] + ends if q > a) - a      # up to the next name or the section's end
-    # an object has zeros behind a variable up to the start of the next one; where they do not fit, the compiler is asked for the size
+    # Ask for sizeof if the space is too short or trailing zeros disagree. Skip assembly and names without a base name.
     doubtful = collections.defaultdict(list)
     for a, n, r, size, ours_at, s, start in here:
         end = (s['data'][start:start + size] if s else image.rd(ours_at, size))[-15:]

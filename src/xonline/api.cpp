@@ -6,7 +6,6 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// The title calls them as C functions.
 extern "C"
 {
 
@@ -20,7 +19,7 @@ HRESULT __stdcall XOnlineTaskContinue(void *task)
 	return g_online_client->task_continue(task);
 }
 
-// Ends a task, also one that is not finished, and frees it.
+// Runs cleanup even for unfinished tasks, leaving the cleanup routine to decide whether to free the task.
 // @retail 0x3a062b
 HRESULT __stdcall XOnlineTaskClose(void *task)
 {
@@ -86,8 +85,8 @@ HRESULT __stdcall XOnlineSaveLogonState(s_logon_record *record)
 	return g_online_client->logon_save(record);
 }
 
-// Leaves the title and starts its update program. Returns 0 if that fails. `number` is passed on to the program; what it means is not
-// visible here.
+// Leaves the title and starts its update program. Returns k_online_not_started without a client or 0 if the launch fails.
+// `number` is passed on to the program. Its meaning is not visible here.
 // @retail 0x3a0692
 HRESULT __stdcall XOnlineTitleUpdate(dword number)
 {
@@ -164,8 +163,8 @@ HRESULT __stdcall XOnlineMatchSearchParse(s_match_row *row, long unused_size, co
 	return g_online_client->match_search_parse(row, unused_size, columns, out);
 }
 
-// Returns how large the answer to a search can get, in bytes, for a number of rows with these columns. The size of a column with a text counts
-// characters here, not bytes as in XOnlineMatchSearchParse.
+// Estimates the bytes to reserve for a search answer. Text column sizes count characters here and bytes in XOnlineMatchSearchParse.
+// The estimate allows two bytes per character. A UTF-8 character can take more.
 // @retail 0x3a0753
 long __stdcall XOnlineMatchSearchResultsLen(dword rows, dword count, const s_query_column *columns)
 {
@@ -193,8 +192,8 @@ HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword se
 	return g_online_client->notification_set_state(player, state, session, size, data);
 }
 
-// Takes the next notice for a user out of the queue, see notification_get. Returns 1 if it has given one, else 0: there is none, or it has to
-// wait for the list of messages.
+// Takes the next notice for a user out of the queue, see notification_get. Returns 1 if it has given one. Returns 0 without a client,
+// with an empty queue or while waiting for the list of messages.
 // @retail 0x3a0798
 long __stdcall XOnlineGetNotificationEx(long player, s_notice *out, dword *flags)
 {
@@ -215,7 +214,7 @@ HRESULT __stdcall XOnlineFriendsEnumerate(long player, void *event, s_friends_ta
 	return g_online_client->friends_enumerate_start(player, event, out);
 }
 
-// Asks that task to end. It must run on until the list is in the file.
+// Asks to end a player's friends enumeration, which must keep running until the list is saved.
 // @retail 0x3a07b9
 HRESULT __stdcall XOnlineFriendsEnumerateFinish(s_friends_task *task)
 {
@@ -295,14 +294,14 @@ HRESULT __stdcall XOnlineMutelistStartup(void *event, s_friends_task **out)
 	return g_online_client->blocked_start(event, out);
 }
 
-// Blocks a user: tells the server, and has the change written into the file.
+// Queues the change to the player's blocked list before telling the server. The change stays queued if sending fails.
 // @retail 0x3a084c
 HRESULT __stdcall XOnlineMutelistAdd(long player, s_user_id who)
 {
 	return g_online_client->blocked_block_user(player, who);
 }
 
-// Unblocks a user again, the opposite of XOnlineMutelistAdd.
+// Queues removal from the player's blocked list and keeps the change even if the server request fails to send.
 // @retail 0x3a086e
 HRESULT __stdcall XOnlineMutelistRemove(long player, s_user_id who)
 {

@@ -7,19 +7,33 @@ uses the library, here the game.
 
 ## Where to start
 
-Who has a question begins with [README.md](README.md) in this folder: it names the function that decides, and leads to the pages of the
-libraries. Such a page, `src/<library>/README.md`, says in plain words how the library works and what each of its files is for.
+Start with [the question index](README.md). It points to the function that decides each question and to the library's
+`src/<library>/README.md`. That page explains the library and lists its files.
 
-Each library has a folder in `src/` and, but for the two small ones `imports` and `zlib`, at least one header in `include/`. The way in is always
-the same: read the head of the header, which explains the words that all files of the library use; then the file named below, whose first lines
-say what is in it and with which function to begin. `docs/files/<library>.txt` lists all files of a library with their subjects,
-`docs/words/<library>.txt` all functions with a sentence for each; xvoice has two of either, for the engine with the chat codec and for the speech
-codec.
+Each library has a folder in `src/`. All except `imports` and `zlib` have headers in `include/`. Read the opening comment
+in the header for common terms. Then open the source file named below. Its first lines tell you where to begin.
+
+Look up a file by subject in `docs/files/<library>.txt`. The numbers give function addresses or ranges of addresses. Look up an address
+in `docs/words/<library>.txt` for the function name and what it does. Several names can share one address. The lists use one name per
+address and shorten `operator new` and `operator delete` to `new` and `delete`. Use `@symbol` to find names beginning with
+`??` or `_$`.
+
+For xvoice, use `xvoice_engine.txt` for the engine and chat, and `xvoice_speech.txt` for voice mail compression. The lists for three libraries continue
+in separate files. See [Bink support files](files/bink_parts.txt), [heap objects](words/other_objects.txt) and the zlib
+[files](files/zlib_orig.txt) and [functions](words/zlib_orig.txt) in `orig/`.
 
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
 
-308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
-say, such as a jump to the kernel: [IN_C.md](IN_C.md).
+`src/` has 5,057 functions. The 5,687 of the [README](../README.md) are those that `./xl all` counts: 649 of them are compiled from the sources of
+[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled), and 19 of `src/` are missing in it, because that project counts them as its own: 11 of
+zlib, and 8 in `register_objects.cpp`.
+
+Of the 308 assembly functions in `src/`, 268 also have C versions in `in_c/` for reading and porting. [IN_C.md](IN_C.md) explains why the other 40
+need assembly, for example to jump to the kernel.
+
+[NATIVE.md](NATIVE.md#what-to-type) shows how to build a library on a PC. The builder adapts copies of the sources. [Its table](NATIVE.md#what-runs)
+lists the supported parts and targets. The kernel jumps in `imports` have no native target. [NATIVE_TITLE.md](NATIVE_TITLE.md) shows a program
+that uses four libraries. To check the sources with clang without the game, see [SECOND_COMPILER.md](SECOND_COMPILER.md).
 
 ### What a game sees of the console
 
@@ -80,27 +94,36 @@ say, such as a jump to the kernel: [IN_C.md](IN_C.md).
 | `signatures.h` | the kinds of signature, and the functions that write signature files |
 | `network_values.h` | numbers with which the network and the online library talk to each other, among them the services of the online service |
 | `network_functions.h` | the public functions of the network library, for the title and the online library: the sockets, addresses, probes, settings on the disk |
+| `network_records.h` | the records that the network library shares with a program and with the online library |
 | `console_records.h` | the header of the running program, and the kernel's record of the processor |
 | `title_memory.h` | the functions of the game from which the libraries take their memory |
 | `device_types.h` | the kinds of USB devices, as a title names them |
+| `critical_sections.h` | a lock that is free from the start of the program |
 | `guid.h` | the number by which Windows and its files name a kind of thing, for the sound library, the audio decoder and the online library |
 | `voice_modes.h` | the modes of the voice engine, for the voice library and the game |
 | `speech_codec_values.h` | what the speech codec says to the voice engine, which keeps voice mails with it |
 | `controller_ports.h` | the ports for controllers, and the sockets of a gamepad, by number |
 | `media_objects.h` | what sound streams, headsets and the audio decoder have in common, and what the voice library needs of the sound library |
+| `short_addresses.h` | words for the places where an address has to fit into 32 bits, because a chip or a file has it, or a program as a handle: for the network, the online, the sound, the graphics and the USB library, and the voice engine |
 | `atomic_numbers.h` | counting in one instruction, for numbers that a thread and an interrupt change |
 | `xl.h`, `layout_checks.h`, `placement_new.h` | short names of types, `MIN` and `MAX`; the check of record sizes; `new` in memory that is there already |
 | `xboxkrnl/` | the public header of the kernel, from nxdk |
 
 ### Where the values of the tables are
 
-Most tables and first values are only declared: the source says what they hold, the values are in the executable.
-`config/globals.csv` has the address of each variable, but for some that only one function sees: a line `// @symbol` in the source has these.
+Most tables and initial values are declared here. The executable holds the numbers. At startup a native program
+[reads them](NATIVE.md#what-comes-from-your-executable) or calculates them when a formula reproduces every bit.
+Look for names, addresses and sizes in `native/<library>/from_executable.c` or `from_executable.cpp`.
+Keys, the first values of ciphers, a secret number of the C
+runtime and the programs for the two signal processors of the audio chip are on no list: the source declares them and says `left out on purpose`.
+
+Look up variable addresses in [globals.csv](../config/globals.csv). Some variables local to one function have only a `// @symbol` line.
 
 ### Finding one thing
 
 To find a function by its address, search for `@retail 0x40e92b`, or look it up in [RENAMES.tsv](RENAMES.tsv), which also has the file it
-stood in before the files were sorted by subject (`-` if it had no line of its own then). Named globals are in [config/globals.csv](../config/globals.csv).
+stood in before the files were sorted by subject. A dash means it had no separate entry. Fields and parameters have no retail address. Look for
+`record.member` or `function.parameter` at `0x000000`.
 
 The names were chosen here from what the code does, or are public ones. They are not the original developers' names, except where a public
 interface has them (`CreateFileA`, `XNetStartup`). [PROVENANCE.md](../PROVENANCE.md) has the rules.
@@ -117,9 +140,10 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | `NAME` | a constant of a public document (Win32, NT, the chip's registers), or a macro that stands for code |
 | `g_name` | a global variable |
 | `g_<address>` | a global whose purpose is unclear |
-| `data_<address>` | a global that the title uses, too, under its own name; `d3d8_lib.h` gives it a name for the sources here |
-| `field_1c` | a member of unclear purpose at that byte offset in hex, which some code or table sets or reads; the remark beside it says what is known |
-| `unknown_40` | a member at that offset that nothing here names: at most it is copied or cleared together with the whole record |
+| `data_<address>` | a global of Direct3D that the title uses, too, and that a linker knows by its address only; `d3d8_lib.h` gives it a name for the sources here |
+| `field_1c`, `unknown_20` | a member whose purpose is unclear. The number gives its byte offset in hex. The comment says what is known. |
+| `unused_40` | the libraries never use the value at this offset or call this virtual method. They may still initialize the field or copy the record. |
+| `reserved_22` | the library writes a fixed value here. The comment gives the value. |
 | `format_field_24` | a copy of `field_24` of another record, here of the format |
 | `pad_3a` | a gap at that offset: it only brings the next member, or the end of the record, to a multiple of its size |
 
@@ -130,7 +154,7 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | `// @asm 0x342966` | this function was hand-written assembly in retail too (with `intel` after the address: made by another compiler) |
 | `// @flags /O1 /Oi` | compiler options of this file |
 | `// @ltcg`, `// @with FILE`, `// @nopin` | this file is linked with those files, and the linker makes the machine code of all of them at once (`tools/ltcg.py`) |
-| `// 0x14` after a member | its byte offset; `tools/layout.py check` compares it with the compiler's |
+| `// 0x14` after a member | its byte offset, with addresses of 32 bits; `tools/layout.py check` compares it with the compiler's |
 
 `CHECK_SIZE(s_name, 0x1c);` stops compilation if the record has another size.
 
@@ -140,3 +164,6 @@ Reordering two statements or combining two variables can change the machine code
 [STEERED.md](STEERED.md) lists the places that are worded only for the compiler (such as `0 == data`, where a constant stands first),
 [IDIOMS.md](IDIOMS.md) what the compiler makes of which spelling. Mistakes of the original stay in, with a remark;
 [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) has all these remarks together. They come from reading the code; hardly any was tried out.
+
+Here and there a variable is declared on one line and gets its first value on the next. A `goto` above jumps past it there, and compilers of today
+do not allow a jump past a declaration that gives a value.

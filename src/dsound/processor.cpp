@@ -21,7 +21,7 @@ __forceinline bool take_ended_voice(c_processor *processor, c_hardware_voice **v
 }
 
 extern dword g_encoder_restarts;      // how often the encoder was started again after an error; nothing reads it
-extern "C" dword g_sound_processor_restart_count;      // how often both signal processors were; the game looks at it, because they lose their effects then
+extern "C" dword g_sound_processor_restart_count;      // how often both signal processors restarted. The game checks this to reload the effects.
 
 // Returns how many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample.
 static inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }
@@ -253,6 +253,7 @@ void c_processor::restart_signal_processors()
 	output.channels[_output_digital]->reset();
 	output.channels[_output_analog]->reset();
 	set_run_mode(_run_stop);
+	// the effects processor, then the encoder. Here 0x3ff10 gets 1. init_effects sets only bits 0 and 3 explicitly.
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
 	APU_AT(0x3ff10) = 1;
 	APU_AT(0x3ff14) = 0xff;
@@ -262,6 +263,7 @@ void c_processor::restart_signal_processors()
 	APU_AT(0x5ff10) = 1;
 	APU_AT(0x5ff14) = 0xffffffff;
 	APU(ENCODER_RESET) = k_signal_processor_runs;
+	// the output rings: some of the registers that init_ring_registers sets
 	static dword size = ring_samples();       // a static that shares its address with others, see c_hardware::init_ring_registers
 	APU_AT(0x2008) = size;
 	APU_AT(0x200c) = 0;
@@ -332,12 +334,12 @@ void c_processor::leave_group(c_hardware_voice *voice)
 	group_count -= voice->voice_count;
 }
 
-// Starts all voices that wait for each other, at the same sample. Those that have another reason for a pause go on waiting for
-// that. Fails if there is no memory for the list of their numbers; then all go on waiting. The list has places for the voices
-// that join_group has counted. As in the original a voice that join_group has refused waits all the same
-// (c_hardware_voice::set_pause). If no other voice was counted, nothing starts and it goes on waiting. Otherwise its numbers go into the
-// list, too, and can go past the end of it; and if there are more than k_group_limit of them in all, the function waits forever for more
-// room than the queue has.
+// Resumes voices that have started and are paused only for the group on the same
+// sample. Voices paused for other reasons keep waiting. The
+// number of voices counted by join_group determines the
+// space requested for the list. With no counted voices the
+// function starts none. If the list allocation fails, the
+// function returns an error and all voices keep waiting.
 // @retail 0x37ed47
 HRESULT c_processor::start_group()
 {
@@ -386,7 +388,7 @@ HRESULT c_processor::start_group()
 	return result;
 }
 
-// Loads the title's effects, and notes whether that has worked. On success `description` gets the table of the effects, see
+// Loads the title's effects and notes whether that worked. On success a non-null `description` gets the table of effects, see
 // c_effects::load_image.
 // @retail 0x379ebc
 HRESULT c_processor::load_effects_image(void *image, dword size, void **description)
@@ -400,7 +402,8 @@ HRESULT c_processor::load_effects_image(void *image, dword size, void **descript
 }
 
 // Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. That also has the processor take over
-// all other changes that were made with k_effect_deferred, see c_effects::commit. If the effect's state cannot be read nothing happens.
+// all other changes that were made with k_effect_deferred, see c_effects::commit. If the effect's state cannot be read nothing happens. In this
+// executable no function sets the listener's reverb, so this brings g_default_reverb at most, once; the title sets its rooms with XAudioSetEffectData.
 // @retail 0x37ee86
 void c_processor::update_reverb()
 {
