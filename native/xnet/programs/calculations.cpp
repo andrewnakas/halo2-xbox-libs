@@ -396,6 +396,14 @@ static void keys()
 		*(dword *)number = k_prime_end + i;
 		add(is_weak_number(number));
 	}
+	// and the prime itself with a little more or less at each place
+	for (dword i = 0; i < k_exchange_size / sizeof(dword); i++)
+		for (long more = -1; more <= 1; more += 2)
+		{
+			memcpy(number, g_exchange_prime, sizeof(number));
+			((dword *)number)[i] += more;
+			add(is_weak_number(number));
+		}
 	tell("keys", 4);
 }
 

@@ -6,7 +6,7 @@ begins with [NATIVE.md](NATIVE.md).
 The same calls go to the original and to the library that a compiler of today has built, and all that comes out is compared. The original's code is read in
 place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. Two words come back on the whole page. A *run*
 is a small made-up program with all that is around it, such as a server or a gamepad, or a row of cases with made-up input. A *planted fault* is a mistake
-that the tests put into a copy of a library on purpose, to see that some run notices it.
+that the tests put into a copy of a library on purpose, to see that some run notices it; [NATIVE_FAULTS.md](NATIVE_FAULTS.md) says which mistakes none notices.
 
 - [What to type](#what-to-type), [how a run is added](#a-run-of-your-own), and [builds that only run if asked](#builds-that-only-run-if-asked)
 - [Two made-up consoles](#two-made-up-consoles) on which the libraries run, and [how rounding is told from a fault](#is-it-rounding)
@@ -24,6 +24,7 @@ python native/run_tests.py zlib secure           # one library, and the runs of 
 python native/run_tests.py bink --on x86-32-gcc  # one build
 python native/run_tests.py --asked               # the builds that only run if somebody asks: see below
 python native/run_tests.py --faults zlib         # puts faults into copies of the library, one after the other, and says which tests find each
+python native/run_tests.py --random-faults zlib  # the same with faults that a program thinks of: see NATIVE_FAULTS.md
 python native/run_tests.py --reach zlib          # says how many functions of the original have run meanwhile, and names the others
 ```
 
@@ -104,36 +105,36 @@ native libraries differ nowhere.
 
 ## What no run reaches
 
-Of the 5,057 functions in these folders 4,672 have run beside the original. No run reaches the other 385: 188 of them make objects of the game or records of
+Of the 5,057 functions in these folders 4,683 have run beside the original. No run reaches the other 374: 188 of them make objects of the game or records of
 the physics library, which a port that builds the game gets from its own compiler; 129 belong to exceptions of C++, which each compiler throws, catches and
-cleans up after in its own way; and 13 to music in the codec for speech, for which this executable has no tables. The other 55 are mostly code that nothing
+cleans up after in its own way; and 13 to music in the codec for speech, for which this executable has no tables. The other 44 are mostly code that nothing
 calls here. [not_reached.py](../native/tests/not_reached.py) names them all, with a reason for each. `--reach` tells these from a function that only waits for
 a run, and ends with 1 if one of them has run after all.
 
-That a function has run does not mean that each way through it has. Of the 921,000 bytes of machine code 70,000 lie in ways that no run takes, 1,500 of them
-in the functions that the game calls itself. This is what stands in them:
+That a function has run does not mean that each way through it has. Of the 923,000 bytes of machine code 66,000 lie in ways that no run takes, at most
+1,500 of them in the functions that the game calls itself. This is what stands in them:
 
 | Library | Bytes | What no run takes |
 | --- | --- | --- |
-| xvoice | 17,300 | In the codec for speech, a third is music and other functions that no run reaches. The rest are ways that no caller here asks for, such as a search through all pitch lags or transforms of other lengths; ways for settings that none of the seven formats has; and those for a processor without SSE |
+| xvoice | 15,700 | In the codec for speech, a third is music and other functions that no run reaches. The rest are ways that no caller here asks for, such as a search through all pitch lags or transforms of other lengths; ways for settings that none of the seven formats has; and those for a processor without SSE |
 | xonline | 14,500 | Requests that fail at one more step, as when a packet cannot even be sent; what ticket servers and home routers may leave out; a program for test servers; a task that ends while a file is at work; a flag for very long matches in packed files, which nothing sets |
-| libcmt | 8,700 | Half are functions that no run reaches. The others are for a program with a language of its own, for streams that this one never opens in that way, and for settings of the coprocessor that nobody makes |
-| xnet | 4,300 | Forms of messages that the standards for PPP and DHCP allow and a usual server does not send; the code that a logon server brings along; a second lack of memory after the first |
-| other | 3,700 | Settings of the heap that neither the game nor the network code uses, and stops for a caller that breaks its rules |
-| wmadec | 2,300 | Very long names in the header; transforms of lengths that no block has; weights below the smallest one in the tables; and reads that fail in the middle of a packet |
-| dsound | 2,500 | What no public call can set: events at positions, a curve for the distance, a cone, the speed of sound; and a new format for a voice that plays |
+| libcmt | 7,800 | Half are functions that no run reaches. The others are for a program with a language of its own, for streams that this one never opens in that way, and for settings of the coprocessor that nobody makes |
+| xnet | 4,200 | Forms of messages that the standards for PPP and DHCP allow and a usual server does not send; the code that a logon server brings along; a second lack of memory after the first |
+| other | 4,100 | Settings of the heap that neither the game nor the network code uses, and stops for a caller that breaks its rules |
+| wmadec | 1,900 | Very long names in the header; transforms of lengths that no block has; weights below the smallest one in the tables; and reads that fail in the middle of a packet |
+| dsound | 1,800 | What no public call can set: a curve for the distance, a cone, the speed of sound; and a new format for a voice that plays |
 | d3d8 | 2,400 | A second channel of the chip, which this program does not have; errors in the list of commands; tiles that the game does not ask for; numbers from 2^31 on |
 | bink | 2,400 | Settings for the next film that no function here makes, such as a file of the caller's own or a rate; lengths of the transform that no film has; ways of two threads that meet at the same moment |
-| xapilib | 2,000 | Two free blocks side by side, which the heap always joins at once; corrections for two old versions of the kernel; a content file with a longer head than any |
-| xpp | 2,800 | Functions that no run reaches; keyboards and mice, which this program does not ask for; faults of a hub in the middle of another fault |
-| initializers, zlib, xonlines, imports | 6,800 | Mostly functions that no run reaches; and in zlib a dictionary that both sides have beforehand, one kind of a break in the packed data, and answers to data that are not good |
+| xapilib | 2,100 | Two free blocks side by side, which the heap always joins at once; corrections for two old versions of the kernel; a content file with a longer head than any |
+| xpp | 2,700 | Functions that no run reaches; keyboards and mice, which this program does not ask for; faults of a hub in the middle of another fault |
+| initializers, zlib, xonlines, imports | 6,400 | Mostly functions that no run reaches; and in zlib a dictionary that both sides have beforehand, one kind of a break in the packed data, and answers to data that are not good |
 
 ## What was compared
 
 ### zlib
 
-476 cases: texts, numbers and noise up to 70 KB, packed at each level, with too little room, too; and packed data unpacked, whole, cut
-off and altered. In 80 of them the functions of zlib itself pack and unpack piece by piece, with all flushes, windows and strategies, which these two
+483 cases: texts, numbers and noise up to 70 KB, packed at each level, with too little room, too; and packed data unpacked, whole, cut
+off, altered, or with a head that is not good. In 80 of them the functions of zlib itself pack and unpack piece by piece, with all flushes, windows and strategies, which these two
 entries never ask for. Every byte and every result is equal in all builds.
 
 ### bink
@@ -153,7 +154,7 @@ by more than 1 of 65,536 steps. The first 150 frames of three films of the game 
 
 ### wmadec
 
-All variables that come from the executable or are calculated, and 140 cases. 60 are files that
+All variables that come from the executable or are calculated, and 241 cases. 60 are files that
 [sound_stream.py](../native/wmadec/tests/sound_stream.py) makes up: versions 1 and 2, one and two channels, 8,000 to 48,000 samples a second, weights from
 exponents and from filters, noise, frames of one to fifteen blocks, one or several or compressed payloads in a packet, jumps to another time. The texts, the
 format and the number of samples are equal. Of 1.8 million samples gcc has none that is off by more than 1 of 65,536 steps, and clang 267, by 5 at most:
@@ -166,13 +167,19 @@ The other cases run what no title can reach. 32 change an object that is open: i
 is at work, or has any number of samples written, not only a multiple of 16. gcc and clang have a few samples there that are 2 steps off. And 16 read a header
 with protection from a ring in memory: what the parser keeps of it is equal.
 
+16 cases read files that end within their header, and 25 call functions by themselves, with made-up numbers: among them the transform for a processor without
+SSE, which the decoder never chooses here, and what each function does without a stream or a decoder. In 60 a file is opened while one request for memory after
+the other is refused.
+
 ### xvoice, the codecs
 
 All variables that come from the executable or are calculated, and 200 cases with made-up speech: encoded with and without a disguise, also one
 beyond its highest values, in all formats, and decoded with packets that are lost, doubled, cut off, or altered in a few or in many bits; once also in pieces,
 as the voice engine takes a mail. The decoder refuses a packet with music. Three of the pieces last 4.2 seconds. 39 cases encode what is no usual speech:
 clicks, tones, a voice with short gaps, one that swells, and soft sounds in silence. 20 more call functions that the codecs have, but do not use with the
-settings of the voice engine. All results are the same but for [rounding](NATIVE.md#rounding):
+settings of the voice engine, and 168 call nearly all others by themselves, a dozen times or more with made-up numbers: what one function counts a little wrong
+mostly leads the encoder to the same packet. In 84 cases a codec is made while one of its requests for memory is refused, in 48 the chat codec gets arguments that
+it does not take, and in 7 the speech codec checks a format that is wrong in one place after the other. All results are the same but for [rounding](NATIVE.md#rounding):
 
 - The decoders: with gcc no sample is off by more than 2 of 65,536 steps. With clang 2,521 of 826,555 are, by 281 at most: one value was rounded another way,
   and the voice is built upon it. After such a stretch the two agree again. Mails with less than 16,000 samples a second have none.
@@ -184,22 +191,26 @@ settings of the voice engine. All results are the same but for [rounding](NATIVE
 
 ### libcmt: printing, reading, mathematics
 
-All variables that come from the executable or are calculated, and 5,836 cases. 2,625 conversions of `printf` with random flags, widths,
+All variables that come from the executable or are calculated, and 5,864 cases. 2,625 conversions of `printf` with random flags, widths,
 precisions, sizes and arguments, into buffers that are sometimes too small, by seven functions: three of them take a list of arguments, as the game prints
 nearly all of its texts; 1,500 texts read with one to four conversions of `scanf`; 141 cases with forms of both that are rare; whole numbers; 1,200 rows of
 calls of the functions for strings; 60 arrays that are sorted, with every question that `qsort` asks; 600 changes of the control word, which says how the
-coprocessor rounds; and 7,200 results of the mathematics with their errors. The texts and what is read are equal everywhere, and the mathematics on x86. On
+coprocessor rounds; 7,200 results of the mathematics with their errors; and 28 functions by themselves, 250 calls of each: those of which the numbers for `printf`
+and `scanf` are made, and those for numbers that need care. The texts and what is read are equal everywhere, and the mathematics on x86. On
 ARM with 64 bits 24 of the 7,200 results differ in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the
 results differ, by up to 482 in the last place, and what is above 8.9e307 becomes infinite.
 
-A program can ask that an error of the mathematics raises an exception, and 60 cases do. There is one difference, on purpose: if a program wants an
-exception for each result that is merely *inexact*, that is, rounded, `sinh`, `cosh`, `tanh`, `exp` and `pow` raise none here. In the original they are
-assembly and look at the coprocessor; [math_exits.c](../in_c/libcmt/math_exits.c) says why their C versions cannot. The game never asks for it.
+A program can ask that an error of the mathematics raises an exception, and 60 cases do. Its handler gives another result, and asks for more exceptions,
+another way to round and another precision: what comes of that is equal, but for one of 1,800 results that is off in its last place. There is one
+difference, on purpose: if a program wants an exception for each result that is merely *inexact*, that is, rounded, `sinh`, `cosh`, `tanh`, `exp` and `pow`
+raise none here. In the original they are assembly and look at the coprocessor; [math_exits.c](../in_c/libcmt/math_exits.c) says why their C versions
+cannot. The game never asks for it.
 
 ### initializers
 
-Each function that calculates, and each byte that it writes. gcc calculates constants of the kind `float` with fewer bits than the original, which matters in
-one of them, `k_sound_delay_per_unit`: [header_constants.cpp](../native/initializers/instead/header_constants.cpp) says how it is written instead.
+Each function that calculates, and each byte that it writes, in two runs: as the program finds its variables, and with something else in all of them that are
+0 at the start. gcc calculates constants of the kind `float` with fewer bits than the original, which matters in one of them, `k_sound_delay_per_unit`:
+[header_constants.cpp](../native/initializers/instead/header_constants.cpp) says how it is written instead.
 
 ### xnet, the network
 
@@ -235,7 +246,7 @@ These runs are not on the [page of the library](NATIVE_NETWORK.md#what-goes-over
 | `calculations` | Calls what only computes, thousands of times with made-up inputs: names, options, checksums, digests, ciphers, keys, routes |
 | `kernel_ciphers` | The ciphers of our kernel, against published examples and Python |
 | `nobody_lends`, `lease_...`, `renewal_refused`, `tested_address_...`, `informed_by_nobody` | Trouble with the address: the DHCP server is silent or refuses, or another machine has the address by now |
-| `lease_odd_offers`, `impossible_settings`, `impossible_leases` | An offer of an address that no machine can have, with its options in unusual places; settings and a stored lease in which something cannot be |
+| `lease_odd_offers`, `lease_options_in_the_file`, `lease_options_in_the_name`, `impossible_settings`, `impossible_leases` | An offer of an address that no machine can have; options in the fields for a file, for the server's own name, or for both; settings and a stored lease in which something cannot be |
 | `ppp_opens_late`, `ppp_bargains`, `ppp_same_number`, `ppp_gives_no_address`, and the other runs `ppp_...` | Trouble with the PPP server: it is late, does not know what the console wants, or gives no address. In `ppp_odd_offers` its first offers lack something, and a relay stands between the two |
 | `router_is_silent`, `router_with_many_ports`, `no_router` | The test of the home router without a logon, with three of its four results. The fourth, a router through which an echo comes, is in `online` |
 | `network_without_memory`, `full_tables` | Trouble at home: memory for only a part of the network, one piece more each time; all sockets, keys and channels in use |
@@ -272,9 +283,9 @@ That each function runs does not mean that each of its branches does. The runs d
 
 ### d3d8, graphics
 
-50 runs with made-up calls, in rows that are random but the same each time. After each call these are compared between the original and each build: the
+51 runs with made-up calls, in rows that are random but the same each time. After each call these are compared between the original and each build: the
 commands that it has written, the registers, the calls of the kernel, the result, all variables of the library, and the memory of the library and of the
-game; at the end also the memory that the chip can read. That makes 680,991 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
+game; at the end also the memory that the chip can read. That makes 678,896 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
 equal but the last digits of calculated floats.
 
 **Rounding.** [NATIVE.md](NATIVE.md#rounding) says why these differ. Here they stand in matrices, fog, points, light and highlights, and nowhere else. The
@@ -315,9 +326,9 @@ original, which gets the same calls from the same code and writes into the same 
 - `streams_in_space`, which calls the library as the game does for most of its sounds: a sound comes in packets and plays into a buffer in space, which has
   the place, the walls and a filter; in each picture all places change at once; and a sound ends with the release of its envelope.
 
-They run 477 of the 492 functions of the library. Of the others eight are such as the compiler makes by itself, for deleting an object by a pointer to
-its base class; the rest belongs to things for which there is no public call: events at a position, interrupts of the codec, and a start in the middle of a
-block.
+They run 484 of the 492 functions of the library. The other eight are such as the compiler makes by itself, for deleting an object by a pointer to its base
+class. For three things there is no public call, so that the program goes into the library: events that are set when a buffer passes a place
+(`told_at_places`), and an output that leaves the work of its interrupt for later or begins in the middle of a block (`output_in_two_steps`).
 
 After each call the tests compare:
 
@@ -428,14 +439,14 @@ in C was tried, by hand, which starts the thread with the functions of Windows.
 Linux the test puts an `aplay` of its own in the way, which only writes a file, and on Windows it has [another
 loudspeaker](../native/pc/tests/duet/loudspeaker_on_windows.cpp). That of Windows itself was only tried without a sound device.
 
-**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 95 runs of the base library, the C library, the heap
-`other` and `xonlines`, which were compared with the original call by call. 76 of them are played on both kernels. After each call of the game the
+**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 105 runs of the base library, the C library, the heap
+`other` and `xonlines`, which were compared with the original call by call. 84 of them are played on both kernels. After each call of the game the
 result has to be the same, the memory of the game, which of its functions were called, and the time that has passed. Two things are not compared: the
 times of files and how much room is free, because these are the PC's. Handles, addresses and numbers of threads may be others, but have to stand for the
 same thing each time.
 
-Nineteen runs cannot be played on a PC: they fill the disk up to its last byte, need a disk that is slow or a kernel that refuses, or ask for what only the
-program of the game has. `NOT_ON_A_PC` in [test_pc_steps.py](../native/pc/tests/test_pc_steps.py) names each with its reason.
+Twenty-one runs cannot be played on a PC: they fill the disk up to its last byte, need a disk that is slow or a kernel that refuses, use longer paths than the PC
+has room for, or ask for what only the program of the game has. `NOT_ON_A_PC` in [test_pc_steps.py](../native/pc/tests/test_pc_steps.py) names each with its reason.
 
 Three are played, and what they demand themselves is met, but their steps come in another order: in `xapilib.thread_of_its_own` the more important of
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by

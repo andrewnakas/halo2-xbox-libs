@@ -214,7 +214,19 @@ static void make_mistakes(dword datagram, dword stream)
 	result_of("bind once more", bind(stream, &to, sizeof(to)));
 	result_of("no such family", socket(5, SOCK_STREAM, 0));
 	result_of("no such type", socket(AF_INET, 3, 0));
-	result_of("type and protocol do not fit", socket(AF_INET, SOCK_STREAM, k_protocol_udp));
+	// every type with every protocol: 0 leaves it open, and the last one of each does not exist
+	static const long k_types[] = { 0, SOCK_STREAM, SOCK_DGRAM, 5 }, k_protocols[] = { 0, k_protocol_tcp, k_protocol_udp, k_protocol_split, 99 };
+	for (dword i = 0; i < sizeof(k_types) / sizeof(k_types[0]); i++)
+		for (dword j = 0; j < sizeof(k_protocols) / sizeof(k_protocols[0]); j++)
+		{
+			dword handle = socket(AF_INET, k_types[i], k_protocols[j]), one = 1, size = sizeof(one);
+			note("type %u with protocol %u: %u", k_types[i], k_protocols[j], handle != INVALID_SOCKET);
+			if (handle == INVALID_SOCKET)
+				continue;
+			// only a stream has to be connected before
+			result_of("closes one direction", shutdown(handle, SD_SEND));
+			closesocket(handle);
+		}
 }
 
 // options: what can be set for a socket and asked of it, and the calls that no other run uses. The console talks to itself.

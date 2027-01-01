@@ -1,10 +1,12 @@
 """A console as a program of this computer (native/build.py): its kernel is that of native/console, its driver that of
 native/xnet/console, its programs those of native/xnet/programs, and its network library that of src/xnet."""
+import select
 import struct
 import subprocess
 
 NEVER = 0x7fffffffffffffff
 MILLISECOND = 10000                         # times are in units of 100 ns, as in the kernel of the console
+TIME_LIMIT = 100                            # seconds that a program may take for one order
 ENTRY = struct.Struct('<cqI')               # the head of an entry in g_outbox: kind, time, size
 
 
@@ -29,18 +31,32 @@ class NativeConsole:
     """All consoles have these methods. Each returns read_answer(). command: the program of a build, and in front of it what runs it."""
 
     def __init__(self, command):
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+
+    def take(self, size):
+        """The next bytes that the program writes, or fewer if it ends."""
+        data = b''
+        while len(data) < size:
+            if not select.select([self.process.stdout], [], [], TIME_LIMIT)[0]:
+                self.process.kill()
+                raise RuntimeError(f'the console calculates for {TIME_LIMIT} seconds')
+            part = self.process.stdout.read(size - len(data))
+            if not part:
+                break
+            data += part
+        return data
 
     def order(self, letter, data):
         try:
-            self.process.stdin.write(letter + data)
-            self.process.stdin.flush()
+            rest = memoryview(letter + data)
+            while rest:                                # a pipe may take only a part of it
+                rest = rest[self.process.stdin.write(rest):]
         except BrokenPipeError:                        # it has ended already, and has no answer either
             pass
-        head = self.process.stdout.read(4)
+        head = self.take(4)
         if len(head) < 4:
             raise RuntimeError(f'the console has ended with {self.process.wait()}')
-        return read_answer(self.process.stdout.read(struct.unpack('<I', head)[0]))
+        return read_answer(self.take(struct.unpack('<I', head)[0]))
 
     def start(self, record):
         return self.order(b'S', record)

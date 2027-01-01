@@ -10,6 +10,7 @@ from graphics_calls import (A8R8G8B8, AT_MOST, BY_W, BY_Z, CLEAR_ALL, CLEAR_COLO
                             make_shader, make_streams, make_texture, own_surface, program, projection, set_any_state, slots, write_commands)
 from runs import plain_bytes, runs_into  # native/system/tests
 
+COORDINATES, TRANSFORM, PROJECTED = 28, 21, 0x100       # states of a texture stage by their _ts_ numbers, and a flag of the second one
 QUEUE_GET = 0x3244                                     # a register of the chip: what it reads next. A look at it does not give the chip time
 RUNS = {}
 run = runs_into(RUNS)                                  # its setup: see GraphicsConsole
@@ -58,6 +59,21 @@ def shaders(g):
     g.call('d3d_load_shader', handles[0], 20)
     g.call('d3d_select_shader', handles[0], 20)
     g.call('d3d_select_shader', 0, 0)
+
+
+@run
+def texture_matrices(g):
+    """Each way in which a matrix makes texture coordinates: from two or three of a vertex or from its normal, into two or three, or into three or four of which
+    the last one divides. All 16 numbers of the matrix differ, so that each is seen at its place."""
+    make_device(g)
+    g.call('d3d_set_matrix', 2, g.place([float(i) for i in range(1, 17)]))
+    for size in 0, 1:                                      # as a vertex format says that its coordinates are two or three
+        g.call('d3d_set_vertex_shader', 0x112 | size << 16)     # a position, a normal and these coordinates
+        for source in 0, 0x10000:                          # the coordinates, or the normal
+            g.call('d3d_set_stage_state', 0, COORDINATES, source)
+            for transform in 0, 2, 3, PROJECTED | 3, PROJECTED | 4:
+                g.call('d3d_set_stage_state', 0, TRANSFORM, transform)
+                g.call('LazySetState')
 
 
 @run

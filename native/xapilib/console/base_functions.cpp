@@ -11,7 +11,7 @@
 	/* disks */ \
 	X(GetDiskFreeSpaceExA) X(XGetDiskClusterSizeA) X(XMountUtilityDrive) X(XFormatUtilityDrive) X(XMountSecondaryUtilityDrive) \
 	/* saved games, added content, signatures */ \
-	X(XCreateSaveGame) X(XDeleteSaveGame) X(XFindFirstSaveGame) X(XFindNextSaveGame) X(XFindClose) X(XFindFirstContent) X(XFindNextContent) \
+	X(XCreateSaveGame) X(XDeleteSaveGame) X(XFindFirstSaveGame) X(XFindNextSaveGame) X(XFindClose) X(XFindFirstContent) X(XFindNextContent) X(XapiFillInContentData) \
 	X(XGetContentInstallLocationFromIDs) X(XInstallContentSignaturesEx) X(XRemoveContent) X(XLoadContentSignaturesEx) X(XCloseContentSignatures) \
 	X(XCalculateSignatureGetSize) X(XCalculateSignatureBegin) X(XCalculateSignatureBeginEx) X(XCalculateSignatureUpdate) X(XCalculateSignatureEnd) \
 	/* other programs */ \

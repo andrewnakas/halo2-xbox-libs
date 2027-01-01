@@ -11,8 +11,9 @@
 	X(_msize) \
 	/* files */ \
 	X(_sopen) X(_close) X(_read) X(_write) X(_lseek) X(_commit) X(_get_osfhandle) X(_isatty) X(_fsopen) X(_fcloseall) X(_flushall) \
+	X(_lseeki64_lk) X(_setmode_lk) \
 	/* a thread */ \
-	X(_getptd) X(_errno) X(__doserrno) X(_lock) X(_unlock)
+	X(_getptd) X(_errno) X(__doserrno) X(_lock) X(_unlock) X(_setmbcp)
 
 // those with other names in the host's C library
 #define EACH_RENAMED(X) \

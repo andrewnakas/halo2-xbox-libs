@@ -186,7 +186,7 @@ def heap_with_long_neighbors(g):
         g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
     for what, least in ('take', 2), ('grow', 3), ('shrink', 2):
         lay_out(what, least, most + 1 - least, True)       # a single unit too long: no block may have only one
-        for length in most - 1, most - 0x1f0:              # two blocks come of it, or one
+        for length in most, most - 1, most - 0x40, most - 0x1f0:      # two blocks come of it, or one, which may be the longest one
             for behind in True, False:
                 lay_out(what, 0x40, length, behind)
 
@@ -211,6 +211,10 @@ def heap_in_memory_of_the_game(g):
     settings = parameters(commit=g.function(COMMIT_FOR_HEAP, commit), first=0x4000, reserve=0x20000)
     use_and_destroy(g, g.call('RtlCreateHeap', 0, base, 0, 0, 0, settings), 9, (100, 3000, 30000), steps=80)
     g.expect(f'the heap has asked for {asked}', len(asked) > 5)
+    # of which so little is usable at once that it ends within the heap's own record, or just behind it
+    for first in range(0x400, 0x800, 8):
+        heap = g.call('RtlCreateHeap', 0, base, 0, 0, 0, parameters(commit=g.function(COMMIT_FOR_HEAP, commit), first=first, reserve=0x10000))
+        g.expect(f'with {first} bytes', not heap or g.call('RtlAllocateHeap', heap, 0, 100) != 0)
 
 
 @run

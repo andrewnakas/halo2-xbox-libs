@@ -8,20 +8,28 @@
 #include "media_objects.h"
 #include "title_memory.h"
 #include "win32_functions.h"
+#include "single_calls.h"
 #include <xboxkrnl/xboxkrnl.h>
+
+static uint32_t g_until_refusal;          // for a test: the request for memory with this number is refused, 0 = none
+static uint32_t g_blocks;                 // that the library has got and not given back
 
 // What a port gives. Memory, with zeros if the attributes ask for them:
 extern "C" void *XMemAlloc(unsigned long size, unsigned long attributes)
 {
-	void *block = malloc(size);
+	void *block = g_until_refusal != 0 && --g_until_refusal == 0 ? NULL : malloc(size);
 
 	if (block != NULL)
+	{
 		memset(block, attributes & k_attribute_zero ? 0 : 0xcd, size);
+		g_blocks++;
+	}
 	return block;
 }
 
 extern "C" void XMemFree(void *memory, unsigned long)
 {
+	g_blocks -= memory != NULL;
 	free(memory);
 }
 
@@ -452,6 +460,29 @@ static void run_header(s_file *file)
 	free(reads);
 }
 
+// Opens a file while one of the requests for memory is refused, and gives the object back if there is one. Tells how many blocks stay behind.
+static void run_without_memory(void)
+{
+	c_sound_file *sound = NULL;
+	byte format[0x14] = { 0 };
+	uint32_t refused = take_number(), size;
+	s_file file = { take_block(&size), 0 };
+
+	file.size = size - k_spare;
+	g_blocks = 0;
+	g_until_refusal = refused;
+	put_number(WmaCreateInMemoryDecoderEx(read_file, &file, 0, format, &sound));
+	g_until_refusal = 0;
+	put_number(sound != NULL);
+	if (sound != NULL)
+		put_number(sound->release());
+	put_number(g_blocks);
+	free(file.data);
+}
+
+#define k_single_call 0xfffffffe        // instead of the size of a file: a call of a single function, see single_calls.h
+#define k_without_memory 0xfffffffd     // the same: see run_without_memory
+
 // A case: the size of the file, the file, and what to do with it: a way with its numbers (s_playing) and a list of steps, or _way_into_the_header and what
 // run_header takes.
 int main()
@@ -465,6 +496,16 @@ int main()
 		if (size == (uint32_t)k_compare_values)
 		{
 			compare_values();
+			continue;
+		}
+		if (size == k_single_call)
+		{
+			call_single();
+			continue;
+		}
+		if (size == k_without_memory)
+		{
+			run_without_memory();
 			continue;
 		}
 		s_file file = { (byte *)calloc(size + k_spare, 1), size };

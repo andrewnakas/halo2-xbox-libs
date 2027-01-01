@@ -132,6 +132,8 @@ static void note_accepted_invitation()
 	HRESULT result = XOnlineFriendsGetAcceptedGameInvite(&accepted);
 	note("XOnlineFriendsGetAcceptedGameInvite: %x, from %x to %x, session %x %x", result, (dword)accepted.sender.id, (dword)accepted.user_id,
 		(dword)(accepted.sender.session >> 32), (dword)accepted.sender.session);
+	for (dword i = 0; i < k_most_users; i++)
+		note("player %u of the console that had accepted: %x", i, (dword)*(const qword *)&accepted.users[i]);
 }
 
 // invitations: invites two friends to a session and sees their answers, takes that back, is invited by one, says no, is invited once more, and joins. The

@@ -8,6 +8,7 @@
 #include "crt_math.h"
 #include "fpieee.h"
 #include "compare_values.h"
+#include "single_calls.h"
 
 void install_float_conversions();
 
@@ -194,11 +195,13 @@ static void run_mathematics(void)
 
 // The control word and the status word of the coprocessor.
 extern "C" unsigned short crt_control_word, crt_status_word;          // two variables that stand for them, see native/libcmt/instead/float_control.cpp
-static double g_other_result;
+// what the program's handler puts into the record of an error: a result, the errors that are exceptions from then on, besides those that are already, and the
+// ways to round and the precision, both as the record has them
+static struct s_handler { double result; uint32_t enabled, modes; } g_handler;
 static struct s_raised { uint32_t code, flags, count, operation, cause, enabled, has_second, pad; double first, second, result; } g_raised[100];
 static uint32_t g_raised_count;
 
-// What a program does that has asked for an exception in place of a wrong result: it notes the error, and gives the function another result.
+// What a program does that has asked for an exception in place of a wrong result: it notes the error, and changes the record as g_handler says.
 extern "C" void RaiseException(unsigned long code, unsigned long flags, unsigned long count, const void *arguments)
 {
 	_FPIEEE_RECORD *record = *(_FPIEEE_RECORD *const *)arguments;
@@ -218,20 +221,23 @@ extern "C" void RaiseException(unsigned long code, unsigned long flags, unsigned
 	raised->result = record->Result.Value.Fp64Value;
 	if (raised->result != raised->result)
 		raised->result = __builtin_nan("");            // which NaN it is does not matter
-	record->Result.Value.Fp64Value = g_other_result;
+	record->Result.Value.Fp64Value = g_handler.result;
+	*(uint32_t *)&record->Enable |= g_handler.enabled;
+	record->RoundingMode = g_handler.modes & 3;
+	record->Precision = g_handler.modes >> 2;
 }
 
-// The message: the control word, which says what raises an exception, the other result, and then the same as for run_mathematics. The answer: as there, then
+// The message: the control word, which says what raises an exception, a record s_handler, and then the same as for run_mathematics. The answer: as there, then
 // what was raised, and the control word after all.
 static void run_exceptions(void)
 {
 	uint32_t size;
-	double *other;
+	s_handler *handler;
 
 	crt_control_word = (unsigned short)take_number();
-	other = (double *)take_block(&size);
-	g_other_result = *other;
-	free(other);
+	handler = (s_handler *)take_block(&size);
+	g_handler = *handler;
+	free(handler);
 	g_raised_count = 0;
 	run_mathematics();
 	put_block(g_raised, g_raised_count * sizeof(g_raised[0]));
@@ -375,6 +381,7 @@ int main()
 		case 5: run_sort(); break;
 		case 6: run_control(); break;
 		case 7: run_exceptions(); break;
+		case 8: call_single(); break;
 		case (uint32_t)k_compare_values: compare_values(); break;
 		default: give_up("no such part");
 		}

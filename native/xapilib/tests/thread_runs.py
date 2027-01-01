@@ -1,5 +1,7 @@
 """Runs of the base library: threads, what they wait for, and exceptions."""
 from base_console import EXISTS, FAILED, FOREVER, last_error, run
+from base_kernel import NEW_STACK
+from kernel_records import THREAD_VARIABLES
 
 SECONDS = 1000                                         # milliseconds
 TIMEOUT, ABANDONED = 0x102, 0x80                       # answers of a wait
@@ -16,13 +18,15 @@ def new_thread(g, start, parameter=0, flags=0):
 
 @run
 def thread_of_its_own(g):
-    """A thread starts later, sleeps, has an error of its own, and the game is told when it begins and ends."""
+    """A thread starts later, finds its variables empty, sleeps, has an error of its own, and the game is told when it begins and ends."""
     seen = []
 
     def told(begins):
         seen.append(begins)
 
     def work(parameter):
+        variables = g.memory.read32(g.kernel.running.record + THREAD_VARIABLES)
+        seen.append(g.kernel.running.storage > 4 and NEW_STACK in g.memory.read(variables + 4, g.kernel.running.storage - 4))
         me = yield 'GetCurrentThreadId',
         yield 'SetLastError', parameter
         yield 'Sleep', 20
@@ -39,12 +43,12 @@ def thread_of_its_own(g):
     g.expect('it was not suspended once', g.call('ResumeThread', handle) == 1)
     g.expect('it has ended', g.call('WaitForSingleObject', handle, 10) == TIMEOUT)
     g.expect('it sleeps too long', g.call('WaitForSingleObject', handle, 15) == 0)
-    g.expect(f'the game has seen {seen}', seen == [1, (77, number), 0] and last_error(g) == 5)
+    g.expect(f'the game has seen {seen}', seen == [1, False, (77, number), 0] and last_error(g) == 5)
     g.expect('it has a number of the first thread', number != g.call('GetCurrentThreadId'))
     g.call('XRegisterThreadNotifyRoutine', record, 0)
     new_thread(g, g.function(3, lambda _: 0))
     g.wait(10)
-    g.expect('the game was told again', len(seen) == 3)
+    g.expect('the game was told again', len(seen) == 4)
     g.expect('there is another thread', g.call('SwitchToThread') == 0)
     g.call('XSaveFloatingPointStateForDpc')
     g.call('XRestoreFloatingPointStateForDpc')

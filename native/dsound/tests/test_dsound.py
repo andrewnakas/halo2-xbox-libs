@@ -15,7 +15,8 @@ from original_sound import CODEC, WINDOW, OriginalSound
 
 SOURCE = open(os.path.join(ROOT, 'native', 'dsound', 'program.cpp'), encoding='utf-8').read()
 CALLS = re.findall(r'\b_call_(\w+)', re.search(r'enum e_call\n\{(.*?)\};', SOURCE, re.S)[1])
-IGNORE_STOPS, OVERWRITE_ENCODER, FAIL_ENCODER, USE_UP_MEMORY, FILE = range(5)        # e_disturbance in program.cpp
+IGNORE_STOPS, OVERWRITE_ENCODER, FAIL_ENCODER, USE_UP_MEMORY, FILE, DEFER_OUTPUT, BEGIN_OUTPUT, WATCH_BUFFER = range(8)      # e_disturbance in program.cpp
+ONLY_STOP = 0x100                                      # k_only_stop there
 FILE_IS_WELL, FILE_IS_MISSING, FILE_IS_EMPTY, FILE_CANNOT_BE_READ = range(4)         # e_file_trouble in console/system.h
 NONE = 0xffffffff
 FRAME = 6667                                      # a frame of the chip, in units of 100 ns
@@ -322,7 +323,7 @@ class Row:
         second = self.movie_rate * self.movie_channels * self.movie_bits // 8
         bins = [r.randrange(31) for _ in range(9)]            # one more than a track can have
         call, arguments = r.choices((('movie_feed', lambda: (block(r.randbytes(r.randint(1, second // 4) * 4)),)),
-                                     ('movie_volume', lambda: (r.choice((0, 32767, 40000, r.randrange(32768))),)),
+                                     ('movie_volume', lambda: (r.choice((0, 32767, 40000, r.randrange(100), r.randrange(32768))),)),
                                      ('movie_pan', lambda: (r.choice((70000, r.randrange(70000))),)),
                                      ('movie_mixbins', lambda: (*bins, r.choice((9, r.randrange(9))))),
                                      ('movie_mixbin_volumes', lambda: (*bins, *(r.randrange(40000) for _ in bins), r.choice((9, r.randrange(9))))),
@@ -491,17 +492,78 @@ def forced_ends(o, r, turn):
 
 @cases(16, not_with_64_bits='the objects are larger, so the memory is used up at another time')
 def no_memory(o, r, turn):
-    """The memory is used up while buffers and streams are made."""
+    """The memory is used up while buffers and streams are made, and then a movie wants a buffer, too."""
     row = Row(r)
     row.begin()
     row.add('disturb', USE_UP_MEMORY, turn % 5)
     for _ in range(24):
         r.choice((row.create_buffer_only, row.create_buffer_only, row.create_stream))()
     row.add('caps')
+    row.add('disturb', USE_UP_MEMORY, 0)
+    for _ in range(6):
+        row.create_buffer_only()
+    row.movie_open(False)
     row.add('disturb', USE_UP_MEMORY, NONE)
     row.pass_time(5)
     row.end()
     return finish(o, row, 'no memory', turn)
+
+
+@cases(4)
+def no_memory_for_the_device(o, r, turn):
+    """A buffer or a stream should make the device by itself, but there is no memory at all. When there is some again, it does."""
+    row = Row(r)
+    row.console()
+    row.add('disturb', USE_UP_MEMORY, 0)
+    (row.create_buffer_only if turn % 2 else row.create_stream)()
+    row.add('disturb', USE_UP_MEMORY, NONE)
+    row.create_buffer()
+    row.add('buffer_play', 0 if turn % 2 == 0 else 1, 0)
+    row.pass_time(20)
+    return finish(o, row, 'no memory for the device', turn)
+
+
+@cases(8)
+def output_in_two_steps(o, r, turn):
+    """What the library never asks for: the interrupt of the output only counts the blocks that were played, and a deferred procedure goes on to the next ones. Now
+    and then the output begins in the middle of a block."""
+    row = Row(r)
+    row.begin()
+    row.create_buffer()
+    row.add('buffer_play', 0, LOOPING)
+    row.add('disturb', DEFER_OUTPUT, 0)
+    for _ in range(12):
+        row.pass_time(r.choice((1, 20, 200)))
+        if r.random() < 0.3:
+            row.add('disturb', BEGIN_OUTPUT, r.randrange(1000))
+        row.add('work')
+    row.end()
+    return finish(o, row, 'output in two steps', turn)
+
+
+@cases(16)
+def told_at_places(o, r, turn):
+    """The library sets events when a buffer passes some places, and when it stops. No function of this program asks for that, so the test writes the places into the
+    settings of the buffer."""
+    row = Row(r)
+    row.begin()
+    row.create_buffer(flags=0)
+    row.add('disturb', WATCH_BUFFER, ONLY_STOP * (turn % 4 == 3))
+    row.add('buffer_play', 0, r.choice((0, LOOPING)))
+    for _ in range(25):
+        kind = r.random()
+        if kind < 0.6:
+            row.pass_time(r.choice((1, 20, 200)))
+        elif kind < 0.7:
+            row.add('buffer_set_position', 0, r.randrange(row.buffers[0]['size']))
+        elif kind < 0.8:
+            row.add(r.choice(('buffer_stop', 'buffer_get_position')), 0)
+        elif kind < 0.9:
+            row.add('buffer_play', 0, r.choice((0, LOOPING, FROM_START)))
+        else:
+            row.add('work')
+    row.end()
+    return finish(o, row, 'told at places', turn)
 
 
 @cases(12)
@@ -576,6 +638,7 @@ def device(o, r, turn):
                 r.choice((row.buffer_call, row.buffer_call, row.stream_call, row.stream_call, row.listener_call, row.effect_call))()
             for call in 'start_group', 'speakers':
                 row.add(call)
+            row.add('stream_output', 0, 1)
             row.create_buffer_only()
             row.add('caps')
             row.add('work')
@@ -684,7 +747,7 @@ def streams_in_space(o, r, turn):
 
 @cases(4)
 def movie_without_sound(o, r, turn):
-    """There is no memory for the device or for the buffer of a movie, which then plays without sound. The next one has some again."""
+    """There is no memory for the device of a movie, which then plays without sound; or just enough for a movie. The next one has as much as it wants."""
     row, own_device = Row(r), turn % 2 == 0
     row.console()
     if not own_device:
@@ -953,7 +1016,7 @@ class Sounds(Calculations):
         return done.returncode == 0
 
 
-TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, late_ends, no_memory, too_many_pages, buffers, space, streams, streams_in_space,
+TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, late_ends, no_memory, no_memory_for_the_device, output_in_two_steps, told_at_places, too_many_pages, buffers, space, streams, streams_in_space,
                           movie_sound, movie_without_sound, effects, images, everything, tune, in_a_program, values_of('dsound')], JUDGES, alone=True,
                          emulator=OriginalSound)
 # source file, a text in it, what stands there instead, and what that does

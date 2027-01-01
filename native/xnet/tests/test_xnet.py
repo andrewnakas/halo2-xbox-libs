@@ -426,13 +426,13 @@ def back_again(t):
 
 @run
 def names(t):
-    """Names of a made-up name server. One question is lost, and the second name server is not there."""
-    t.world.add_machine(NameServer(mac(53), NAMES, silent=['silence.example']))
+    """Names of a made-up name server. One question is lost, one is answered as if it had been another one, and the second name server is not there."""
+    t.world.add_machine(NameServer(mac(53), {**NAMES, 'mistake.example': ['192.0.2.3']}, silent=['silence.example'], mistaken=['mistake.example']))
     t.console('a')
     t.world.fate('a', '...L..............')
     t.run(120)
     t.expect('a', 'console.example: status 0, 2 addresses, 192.0.2.1', 'Alias.Example: status 0, 2 addresses, 192.0.2.1',
-             'nobody.example: status 11001, 0 addresses', 'silence.example: status 10060, 0 addresses', 'no..name: 10014')
+             'nobody.example: status 11001, 0 addresses', 'silence.example: status 10060, 0 addresses', 'mistake.example: status 10060, 0 addresses', 'no..name: 10014')
 
 
 @run

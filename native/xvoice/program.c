@@ -4,6 +4,9 @@
 //   2  the encoder of the speech codec, in one of its formats
 //   3  its decoder, for blocks that the test sends
 //   4  functions that the codecs have, but never call with the settings of the voice engine
+//   5  one function of the list in program_calls.cpp
+//   6  a codec is made while there is not enough memory
+//   7  the chat codec is called with an argument that it refuses
 #include "message.h"
 #include "rounding.h"
 #include "compare_values.h"
@@ -12,23 +15,46 @@
 #undef MAX
 #include "wmav_lib.h"
 
+// Blocks that were given out and have not come back, and how many more requests there are up to the one that is refused; 0: none is.
+static uint32_t g_blocks, g_until_refusal;
+static void *g_given_out[256];                 // their addresses
+
 // What a port gives: memory. The sources clear it themselves where they need zeros.
 void *XMemAlloc(unsigned long size, unsigned long attributes)
 {
-	void *block = malloc(size);
+	void *block;
 
 	(void)attributes;
-	if (block != NULL)
-		memset(block, 0xcd, size);
+	if (g_until_refusal != 0 && --g_until_refusal == 0)
+		return NULL;
+	block = malloc(size);
+	if (block == NULL || g_blocks >= 256)
+		give_up("no memory");
+	memset(block, 0xcd, size);
+	g_given_out[g_blocks++] = block;
 	return block;
 }
 
+// Addresses at which there is no block are only counted: the speech codec has some if it could not be made.
+static uint32_t g_strange_addresses;
+
 void XMemFree(void *memory, unsigned long attributes)
 {
+	uint32_t i;
+
 	(void)attributes;
+	for (i = 0; i < g_blocks && g_given_out[i] != memory; i++)
+		;
+	if (i == g_blocks)
+	{
+		g_strange_addresses += memory != NULL;
+		return;
+	}
+	g_given_out[i] = g_given_out[--g_blocks];
 	free(memory);
 }
 
+void call_single(void);
 int chat_encoder_create(s_chat_codec **codec, dword mode);
 int chat_codec_get_info(s_chat_codec_info *info);
 
@@ -337,9 +363,103 @@ static void run_what_nothing_calls(void)
 	free(codes);
 }
 
+// The message: which codec (0 the encoder of the chat codec, 1 its decoder, 2 the encoder of the speech codec, 3 its decoder), and which of its requests for
+// memory is refused. The answer: the results, how many blocks are in use then, and when the codec is gone, and how many times something else was given back.
+static void run_without_memory(void)
+{
+	uint32_t which = take_number(), result, set_up = 0;
+	s_chat_codec *chat = NULL;
+	s_wmav_encoder *encoder = NULL;
+	s_wmav_decoder *decoder = NULL;
+	s_wmav_format format;
+
+	memset(&format, 0, sizeof(format));
+	speech_encoder_init_format(&format, 8000, 1, 625, 5, k_wmav_speech_only);
+	format.tag = k_wmav_tag;
+	g_until_refusal = take_number();
+	g_strange_addresses = 0;
+	if (which == 0)
+		result = chat_encoder_create(&chat, 1);
+	else if (which == 1)
+		result = chat_decoder_create(&chat, 0);
+	else if (which == 2)
+	{
+		result = speech_encoder_create(&encoder);
+		if (encoder != NULL)
+			set_up = speech_encoder_set_up(encoder, &format);
+	}
+	else
+	{
+		result = speech_decoder_create(&decoder);
+		if (decoder != NULL)
+			set_up = speech_decoder_init(decoder, &format);
+	}
+	g_until_refusal = 0;
+	put_number(result);
+	put_number(set_up);
+	put_number(g_blocks);
+	if (which == 0 && result == 0)
+		chat_encoder_delete(&chat);
+	else if (which == 1 && result == 0)
+		chat_decoder_delete(&chat);
+	speech_encoder_delete(encoder);
+	speech_decoder_delete(decoder);
+	put_number(g_blocks);
+	put_number(g_strange_addresses);
+}
+
+// The message: the function (0 to encode samples as the codec has them, 1 at twice their rate, 2 to decode), the codec (0 the right one, 1 the other one, 2
+// none), the effect (0 none, 1 one that changes nothing, 2 one with a wrong check sum), whether there are samples and bits, and the numbers of an
+// s_chat_codec_io. The answer is the result.
+static void run_refusal(void)
+{
+	uint32_t function = take_number(), which = take_number(), effect_kind = take_number(), has_samples = take_number(), has_bits = take_number(), i;
+	static short samples[2 * k_chat_codec_frame];
+	static unsigned char bits[32];
+	s_voice_effect_block effect;
+	s_chat_codec *codecs[3] = { NULL, NULL, NULL }, *codec;
+	s_chat_codec_io io;
+
+	memset(&io, 0, sizeof(io));
+	memset(&effect, 0, sizeof(effect));
+	effect.check_sum = effect_kind == 2;
+	io.samples = has_samples ? samples : NULL;
+	io.bits = has_bits ? bits : NULL;
+	io.size = (word)take_number();
+	io.read_byte = (word)take_number();
+	io.read_bit = (byte)take_number();
+	io.write_byte = (word)take_number();
+	io.write_bit = (byte)take_number();
+	chat_encoder_create(&codecs[0], 1);
+	chat_decoder_create(&codecs[1], 0);
+	codec = which == 2 ? NULL : codecs[(function == 2) ^ which];
+	if (function == 2)
+		i = chat_codec_decode(codec, &io, NULL);
+	else
+		i = (function == 0 ? chat_codec_encode : chat_codec_encode_16khz)(codec, &io, effect_kind == 0 ? NULL : &effect);
+	put_number(i);
+	put_number(io.read_byte << 16 | io.write_byte);
+	put_number(chat_encoder_delete(&codecs[which == 1]));        // the wrong one stays
+	put_number(chat_decoder_delete(&codecs[which != 1]));
+	if (which == 1)
+	{
+		chat_encoder_delete(&codecs[0]);
+		chat_decoder_delete(&codecs[1]);
+	}
+}
+
+// A function of the list in program_calls.cpp, with the tables of the transforms, which a codec makes when it is created.
+static void run_single_function(void)
+{
+	fft_create_tables();
+	call_single();
+	fft_free_tables();
+}
+
 int main(void)
 {
-	static void (*const parts[])(void) = { run_chat_encoder, run_chat_decoder, run_speech_encoder, run_speech_decoder, run_what_nothing_calls };
+	static void (*const parts[])(void) = { run_chat_encoder, run_chat_decoder, run_speech_encoder, run_speech_decoder, run_what_nothing_calls,
+		run_single_function, run_without_memory, run_refusal };
 	uint32_t part;
 
 	round_as_the_console();

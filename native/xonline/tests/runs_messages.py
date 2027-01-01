@@ -141,6 +141,18 @@ def messages_run_out(t):
 
 
 @run
+def messages_are_over(t):
+    """The time of the first message was over before the logon, though the server still lists it: nobody hears of it."""
+    t.name = 'messages'
+    tickets, services, server, storage = with_messages(t)
+    first = next(iter(server.boxes[ONE].values()))
+    first.time, first.minutes = DATE // SECOND - START - 3600, 1
+    t.run(200)
+    sound(tickets, services, storage.host)
+    t.expect('a', 'messages: 1', 'message 2 from boris', 'still in use: 0')
+
+
+@run
 def spoken_messages(t):
     """A message with a spoken greeting and a picture goes to its sender; then the same goes along with a request to a friend and with an invitation."""
     tickets, services, server, storage = with_messages(t)

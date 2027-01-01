@@ -3,15 +3,18 @@ import math
 import random
 import struct
 
-from beside import AT, block, cases, number
+from beside import AT, MEMORY_OF_THE_GAME, block, cases, number
+from single_calls import NUMBER, single_call
 from compare_values import values_of
-from calculating import Calculations, cases_equal, floats_near, samples_near
+from calculating import Calculations, cases_equal, doubles_near, floats_near, off_by_one, samples_near, words_near
+from single_functions import functions_of_the_chat_codec, functions_of_the_speech_codec, functions_with_records
 
 FRAME, PACKET, PARAMETERS = 160, 8, 25
 NOTHING_LEFT, NEED_DATA, FAIL, SPEECH_ONLY = 4, 0x80040004, 0x80004005, 1         # include/speech_codec_values.h
 CPU_ASKED, CPU_FEATURES = 0x4847c0, 0x4847d8       # variables of src/xvoice/speech_cpu.c
 WMAV_TAG = 10                                     # s_wmav_format::tag
-FORMAT = 0x40                                     # bytes of an s_wmav_format
+FORMAT = 0x40                                     # bytes of an s_wmav_format, and where it has some numbers
+BUFFER_PACKETS, LOOKAHEAD_PACKETS, FLAGS, BUFFER_BIT = 0x18, 0x20, 0x34, 15
 EFFECT_VALUES = 0xc, 0x14, 0x3c, 0x40, 0x44       # of an s_voice_effect_block: factors of the pitch and of the envelope, two for the robot, one for whispering
 
 
@@ -421,6 +424,107 @@ def what_nothing_calls(o, r, turn):
     return f'{blocks} blocks, lags from {low} to {high}', b''.join(message) + block(struct.pack('<20I', *codes)), found
 
 
+# which codec, and how many requests for memory it makes; without those after which the original does not go on
+REQUESTS = {'the encoder of the chat codec': (0, 13, ()), 'the decoder of the chat codec': (1, 11, (2,)), 'the encoder of the speech codec': (2, 49, ()),
+            'the decoder of the speech codec': (3, 12, ())}
+WITHOUT_MEMORY = [(what, which, n) for what, (which, count, without) in REQUESTS.items() for n in range(count) if n not in without]
+
+
+@cases(len(WITHOUT_MEMORY))
+def without_memory(o, r, turn):
+    """A codec is made while one of its requests for memory is refused, each time another one; at 0 none is. What comes of it, and whether all other memory is given
+    back. As run_without_memory in program.c."""
+    what, which, refused = WITHOUT_MEMORY[turn]
+    prepare(o)
+    left, blocks, strange = refused, set(), []
+
+    def allocate(a):
+        nonlocal left
+        left -= 1
+        if left == 0:
+            return 0
+        blocks.add(o.allocate(a(0)))
+        return max(blocks)                             # the emulator gives out one behind the other
+
+    def release(a):
+        if a(0) in blocks:
+            blocks.remove(a(0))
+        elif a(0):
+            strange.append(a(0))
+    form, place, result, set_up = o.place(bytes(FORMAT)), o.place(bytes(4)), 0, 0
+    o.call(AT['speech_encoder_init_format'], form, 8000, 1, 625, 5, SPEECH_ONLY, pops=24)
+    o.write(form + 12, struct.pack('<H', WMAV_TAG))
+    o.replace(MEMORY_OF_THE_GAME['XMemAlloc'], allocate, pops=8)
+    o.replace(MEMORY_OF_THE_GAME['XMemFree'], release, pops=8)
+
+    def made():
+        return struct.unpack('<I', o.read(place, 4))[0]
+    if which < 2:
+        result = o.call(AT[('chat_encoder_create', 'chat_decoder_create')[which]], place, 1 - which)
+    else:
+        result = o.call(AT[('speech_encoder_create', 'speech_decoder_create')[which - 2]], place, pops=4)
+        if made():
+            set_up = o.call(AT[('speech_encoder_set_up', 'speech_decoder_init')[which - 2]], made(), form, pops=8)
+    left = 0
+    found = [('the result', result), ('the set-up', set_up), ('blocks in use', len(blocks))]
+    if which < 2 and result == 0:
+        o.call(AT[('chat_encoder_delete', 'chat_decoder_delete')[which]], place)
+    if which >= 2:
+        o.call(AT[('speech_encoder_delete', 'speech_decoder_delete')[which - 2]], made(), pops=4)
+    found += [('blocks left behind', len(blocks)), ('strange addresses', len(strange))]
+    o.replace(MEMORY_OF_THE_GAME['XMemAlloc'], lambda a: o.allocate(a(0), clear=a(1) >> 30 & 1), pops=8)
+    o.replace(MEMORY_OF_THE_GAME['XMemFree'], lambda a: 0, pops=8)
+    return f'{what}, request {refused}', number(6) + number(which) + number(refused), found
+
+
+# what is wrong with a call: the codec, the effect, whether there are samples and bits, then the size of the ring, and byte and bit from which is read and to
+# which is written
+RIGHT = 0, 1, 1, 1, 32, 0, 0, 8, 0
+WRONG = [RIGHT, *((*RIGHT[:place], value, *RIGHT[place + 1:]) for place, value in (
+    (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (3, 0), (4, 0), (5, 31), (5, 32), (6, 7), (6, 8), (7, 31), (7, 32), (8, 7), (8, 8)))]
+
+
+@cases(3 * len(WRONG))
+def refusals(o, r, turn):
+    """The chat codec gets one argument after the other that it refuses, and some that it just takes. As run_refusal in program.c."""
+    prepare(o)
+    function, wrong = turn % 3, WRONG[turn // 3]
+    which, effect, has_samples, has_bits, *numbers = wrong
+    codecs = [o.place(bytes(4)), o.place(bytes(4))]
+    o.call(AT['chat_encoder_create'], codecs[0], 1)
+    o.call(AT['chat_decoder_create'], codecs[1], 0)
+    io = o.place(struct.pack('<IIIHHBxHB3x', o.place(bytes(4 * FRAME)) if has_samples else 0, 0, o.place(bytes(32)) if has_bits else 0, *numbers))
+    codec = 0 if which == 2 else struct.unpack('<I', o.read(codecs[(function == 2) ^ which], 4))[0]
+    if function == 2:
+        result = o.call(AT['chat_codec_decode'], codec, io, 0)
+    else:
+        block_of_effect = o.place(struct.pack('<II', 0, effect == 2) + bytes(0x40)) if effect else 0
+        result = o.call(AT[('chat_codec_encode', 'chat_codec_encode_16khz')[function]], codec, io, block_of_effect)
+    _, _, _, _, read, _, write, _ = struct.unpack('<IIIHHBxHB3x', o.read(io, 24))
+    found = [('the result', result), ('places in the ring', read << 16 | write), ('the end of the encoder', o.call(AT['chat_encoder_delete'], codecs[which == 1])),
+             ('the end of the decoder', o.call(AT['chat_decoder_delete'], codecs[which != 1]))]
+    return f'function {function}, {wrong}', number(7) + number(function) + b''.join(map(number, wrong)), found
+
+
+@cases(len(FORMATS))
+def formats(o, r, turn):
+    """The checks of the speech codec: its format as it has to be, with another number in each place, and with two numbers of packets that should be equal, but
+    only have the right sum."""
+    prepare(o)
+    rate, bytes_per_second = FORMATS[turn]
+    form = o.place(bytes(FORMAT))
+    o.call(AT['speech_encoder_init_format'], form, rate, 1, bytes_per_second, r.randint(2, 5), SPEECH_ONLY, pops=24)
+    right = o.read(form, FORMAT)
+    wrong = [bytes(b ^ 1 << r.randrange(8) if i == place else b for i, b in enumerate(right)) for place in range(-1, FORMAT)]
+    two_wrong = bytearray(right)
+    two_wrong[LOOKAHEAD_PACKETS] += 1
+    two_wrong[BUFFER_PACKETS] -= 1
+    flags, = struct.unpack_from('<I', two_wrong, FLAGS)
+    struct.pack_into('<I', two_wrong, FLAGS, flags - (1 << BUFFER_BIT))
+    messages, found = zip(*(single_call(o, 'speech_check_format', NUMBER, [form]) for form in [*wrong, bytes(two_wrong)]))
+    return f'{rate} samples and {bytes_per_second} bytes a second', b''.join(number(5) + message for message in messages), sum(found, [])
+
+
 def bytes_equal(share):
     """Long speech: where two ways are nearly equal the encoder may take the other one, but some packets later it is on the same way again. So at least this
     share of all bytes must be equal. What is moved by a packet, or coded from the wrong place, has far fewer."""
@@ -431,7 +535,9 @@ def bytes_equal(share):
 
 
 TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, other_sounds, long_speech, speech_decoder, what_nothing_calls,
-                                values_of('xvoice')], {
+                                functions_of_the_chat_codec, functions_of_the_speech_codec, functions_with_records, without_memory, refusals, formats, values_of('xvoice')], {
+    'floats of single functions': floats_near(1e-4), 'records of single functions': words_near(1e-4), 'rounded results of single functions': off_by_one(0.1),
+    'doubles of single functions': doubles_near(2),
     'packets': bytes_equal(0.98), 'its effect': floats_near(1e-6), 'blocks': bytes_equal(0.97), 'output samples': cases_equal(0.6),
     # a packet that goes another way changes a fourteenth of the samples
     'packets of long speech': bytes_equal(0.5), 'samples of long speech': samples_near(2, 0.1), 'decoded samples': samples_near(2, 0.01),

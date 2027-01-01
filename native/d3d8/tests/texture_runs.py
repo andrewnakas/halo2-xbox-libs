@@ -111,6 +111,10 @@ def textures(g):
         g.call('D3DDevice_SetTexture', stage, texture)
         g.call('LazySetState')
         g.call('D3DResource_IsBusy', texture)
+        if kind == TEXTURE and turn % 4 < 2:               # one of its pictures, while the device still has the texture
+            surface = g.call('D3DTexture_GetSurfaceLevel2', texture, level)
+            g.call('D3DResource_BlockUntilNotBusy', surface)
+            g.call('D3DResource_Release', surface)
         if turn % 2:
             g.call('D3DDevice_SetTexture', stage, 0)
             g.call('D3DResource_IsBusy', texture)

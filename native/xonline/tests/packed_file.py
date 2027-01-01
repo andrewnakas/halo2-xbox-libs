@@ -221,7 +221,8 @@ class Packer:
 
     def packed_bytes(self, kind, symbols, main, long, low):
         """Writes the lengths of the codes, then the symbols."""
-        main, long, low = code_lengths(main, 16), code_lengths(long, 16), code_lengths(low, 7)
+        # without long matches the code for them has no symbol at all
+        main, long, low = code_lengths(main, 16), code_lengths(long, 16) if any(long) else [0] * len(long), code_lengths(low, 7)
         if kind == ALIGNED:
             for length in low:
                 self.bits.put(length, 3)
@@ -279,4 +280,21 @@ def made_up_file(size):
             out += bytes((n >> 3) * i >> 7 & 0xff for i in range(1, 40))
         else:
             out += bytes([n >> 9 & 0xff]) * (300 + kind)
+    return bytes(out[:size])
+
+
+def repeating_file(size):
+    """The same 5,000 bytes again and again, but for one byte of each seven or eight: every match is short and reaches back as far as the last one."""
+    n, parts, out = 7, bytearray(), bytearray()
+    for _ in range(5000):
+        n = n * 1103515245 + 12345 & 0x7fffffff
+        parts.append(n >> 16 & 0xff)
+    at = 0
+    while len(out) < size:
+        n = n * 1103515245 + 12345 & 0x7fffffff
+        for _ in range(7 + (n >> 16 & 1)):
+            out.append(parts[at % len(parts)])
+            at += 1
+        out.append(n >> 20 & 0xff)
+        at += 1
     return bytes(out[:size])

@@ -110,6 +110,7 @@ void folder_and_back()
 		disk_make_folder("t:\\maps\\more");
 		disk_put_file("t:\\maps\\one.map", g_data, 2000);
 		disk_put_file("t:\\maps\\more\\two.txt", "a text", 6);
+		disk_put_file("t:\\maps\\$.$$$", "a part", 6);       // what an upload has left that was broken off: it is not sent
 		TRY("XOnlineStorageUploadByServerPath", XOnlineStorageUploadByServerPath(k_facility_title, 0, maps.text, k_date, "t:\\maps\\", 0, g_logon_event, &g_task));
 		close_request(&g_task);
 		TRY("XOnlineStorageDownload", XOnlineStorageDownload(k_facility_title, 0, maps.text, 0, 0, g_logon_event, (s_install **)&g_task));

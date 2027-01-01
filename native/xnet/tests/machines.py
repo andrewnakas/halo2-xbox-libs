@@ -149,11 +149,11 @@ class DhcpServer(Neighbor):
 
 class NameServer(Neighbor):
     """Knows the addresses of a few names (RFC 1035). names: a name in small letters -> its addresses, or another name for which it stands. For
-    the names in `silent` it gives no answer."""
+    the names in `silent` it gives no answer, and for those in `mistaken` one to another question."""
 
-    def __init__(self, own_mac, names, silent=()):
+    def __init__(self, own_mac, names, silent=(), mistaken=()):
         super().__init__('name server', own_mac, '192.0.2.53')
-        self.names, self.silent = names, silent
+        self.names, self.silent, self.mistaken = names, silent, mistaken
 
     def receive_udp(self, packet, time):
         if packet.target_port != 53:
@@ -165,6 +165,8 @@ class NameServer(Neighbor):
         question, name = packet.data[12:at + 5], '.'.join(labels).lower()
         if name in self.silent:
             return None
+        if name in self.mistaken:
+            question = question.replace(question[1:3], b'xx')
         answers, place = [], b'\xc0\x0c'    # the name of the question, which lies 12 bytes after the start of the message
         found = self.names.get(name)
         if isinstance(found, str):

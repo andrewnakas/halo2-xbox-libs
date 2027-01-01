@@ -200,7 +200,7 @@ sending to the task of the service. Before the end, `XOnlineFriendsEnumerateFini
 - `friends`: asking by number and by name, saying yes and no, and the end of a friendship. A name that nobody has gives `0x80152008`. A friend who
   hides is shown as if the friend were off.
 - `blocked_users`: whom the player does not want to hear. The list came with the logon; `XOnlineMutelistGet` reads it from the console, and
-  `XOnlineMutelistAdd` and `XOnlineMutelistRemove` tell the server.
+  `XOnlineMutelistAdd` and `XOnlineMutelistRemove` tell the server. `many_blocked_users`: the same with 250, as many as the console keeps.
 - `watched_players`: a game shows for its last opponents what they do now, friends or not. `XOnlinePresenceAdd` collects them,
   `XOnlinePresenceSubmit` sends the list, and the news come like those of friends. A player who hides is shown as if there were no game.
 
@@ -365,7 +365,7 @@ without trouble.
 A server of your own has to send the head of its answer and the record in front of a file, `s_file_head`, in one piece. The head alone may come in several. If
 the record does, the original puts it together wrongly and refuses the file, `0x8015c00e` (`storage_in_pieces`).
 
-`packages` tries out by itself how the library unpacks a cabinet that is packed by LZX.
+`packages` and `packages_of_repeats` try out by themselves how the library unpacks a cabinet that is packed by LZX.
 
 ## Messages
 

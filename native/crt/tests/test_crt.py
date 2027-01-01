@@ -14,11 +14,12 @@ ALL_MAY = 0x40                                         # others may read and wri
 MAY_BE_WRITTEN = 0x180
 BEGIN, CURRENT, END = range(3)
 BAD_NUMBER = 9                                         # a value of errno
+OF_THE_LOCALE = 0xfffffffc                             # in place of the number of a code page
 FAILED = 0xffffffff
 AT_THE_END = range(20, 60)                             # numbers of functions of the game that run at the end of the program
 NAMES = ('exit_program', '_amsg_exit', '_msize', '_sopen', '_close', '_read', '_write', '_lseek', '_commit', '_get_osfhandle', '_isatty', '_fcloseall',
          '_flushall', '_errno', '__doserrno', 'malloc', 'free', 'realloc', 'calloc', 'fopen', 'fclose', 'fseek', 'ftell', 'fflush', 'atexit', 'rand', 'srand',
-         'time', 'fread', 'fwrite', 'fgets', 'fscanf', 'printf', 'strtok')
+         'time', 'fread', 'fwrite', 'fgets', 'fscanf', 'printf', 'strtok', '_lseeki64_lk', '_setmode_lk', '_setmbcp')
 
 
 class CConsole(BaseConsole):
@@ -167,6 +168,14 @@ def position_in_a_long_text(g):
         read_line(number)
         read_line(number + 1)
     g.call('fclose', stream)
+    # without line ends the short read after a jump fills all of its 512 bytes
+    g.kernel.file('\\??\\T:\\long.txt', b'x' * 9000)
+    stream = g.call('fopen', 'T:\\long.txt', 'r')
+    for place in 100, 5000, 3, 8800:
+        g.call('fseek', stream, place, BEGIN)
+        g.call('fread', room, 1, 10, stream)
+        g.expect('it is somewhere else', g.call('ftell', stream) == place + 10)
+    g.call('fclose', stream)
 
 
 @run
@@ -265,6 +274,7 @@ def files_refused(g):
             stream = g.call('fopen', 'T:\\notes.txt', way)
             if stream:
                 g.call('fwrite', b'a line\n' * 3, 7, 3, stream)
+                g.call('fflush', stream)
                 g.call('fseek', stream, 0, BEGIN)
                 g.call('fgets', buffer, 40, stream)
                 g.call('ftell', stream)
@@ -308,6 +318,62 @@ def files_by_number(g):
     g.call('_close', file)
     for name, *arguments in (('_read', buffer, 1), ('_write', buffer, 1), ('_lseek', 0, BEGIN), ('_close',)):
         g.expect(f'{name} takes a closed file', g.call(name, file, *arguments) == FAILED and errno(g) == BAD_NUMBER)
+
+
+@run
+def places_and_ways(g):
+    """Two inner functions, for whoever has locked the file: one goes to a place that has 64 bits, the other one changes whether a file is a text."""
+    file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | READ_AND_WRITE | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
+    g.expect('it was no text', g.call('_setmode_lk', file, AS_BYTES) == AS_TEXT and g.call('_write', file, b'one\n', 4) == 4)
+    g.expect('it was a text', g.call('_setmode_lk', file, AS_TEXT) == AS_BYTES and g.call('_write', file, b'two\n', 4) == 4)
+    g.expect('that is a way', g.call('_setmode_lk', file, 5) == FAILED and errno(g) != 0)
+    g.expect('another text', on_disk(g, 'log.txt') == b'one\ntwo\r\n')
+    for place, origin, wanted in ((-3, END, 6), (1, CURRENT, 7), (2, BEGIN, 2), (1 << 33, BEGIN, 0), (-1, BEGIN, FAILED)):
+        g.expect(f'{place} from {origin} on', g.call('_lseeki64_lk', file, place & 0xffffffff, place >> 32 & 0xffffffff, origin) == wanted)
+    g.call('_close', file)
+    g.expect('it takes a closed file', g.call('_lseeki64_lk', file, 0, 0, BEGIN) == FAILED and errno(g) == BAD_NUMBER)
+
+
+@run
+def long_texts(g):
+    """A text goes to the disk in pieces, and becomes longer on the way: each LF gets a CR in front."""
+    r = random.Random(7)
+    for size in 1023, 1024, 1025, 5000, 9000:
+        text = bytes(r.choice(b'ab\n') for _ in range(size))
+        file = g.call('_sopen', 'T:\\long.txt', CREATE | EMPTY | WRITE_ONLY | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
+        g.expect('how many', g.call('_write', file, text, size) == size)
+        g.call('_close', file)
+        g.expect('another text', on_disk(g, 'long.txt') == text.replace(b'\n', b'\r\n'))
+
+
+@run
+def changed_in_its_place(g):
+    """A file that is there is opened for both, and written at once, before anything is read of it."""
+    buffer = g.place(bytes(20))
+    for way in 'r+b', 'r+', 'a+b', 'w+b':
+        g.kernel.file('\\??\\T:\\old.txt', b'one two three')
+        stream = g.call('fopen', 'T:\\old.txt', way)
+        g.expect('it is not written', g.call('fwrite', b'ONE', 1, 3, stream) == 3 and g.call('fseek', stream, 0, BEGIN) == 0)
+        count = g.call('fread', buffer, 1, 20, stream)
+        g.expect(f'{way}: something else', g.memory.read(buffer, count) == {'a': b'one two threeONE', 'r': b'ONE two three', 'w': b'ONE'}[way[0]])
+        g.expect('it does not close', g.call('fclose', stream) == 0)
+
+
+@run
+def languages(g):
+    """The tables of the characters for each code page that the library knows, for one that it does not know, and for that of the locale. Two threads that began
+    before still have the tables of their time."""
+    def work(me):
+        yield '_errno',
+        yield 'Sleep', 20 * me
+    start = g.function(1, work)
+    for i, page in enumerate((932, 936, 949, 950, 932, 932, 1, OF_THE_LOCALE, 0, 936)):
+        if i in (1, 3):
+            g.call('CreateThread', 0, 0, start, i, 0, 0)
+            g.wait(5)
+        g.expect(f'the page {page}', g.call('_setmbcp', page) == (0 if page != 1 else FAILED))
+    g.wait(100)
+    g.call('_setmbcp', 949)
 
 
 @run

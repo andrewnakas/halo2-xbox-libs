@@ -182,10 +182,11 @@ def random_calls(name, seed, pace=None, pure=False, crowded=False):
             lambda: g.call('d3d_set_vertex_shader', r.choice(handles)),
             lambda: g.call('d3d_set_matrix', r.choice((0, 1, 2, 3, 6, 7)),
                            g.place(r.choice((any_matrix(r), identity(), projection(), projection(0.5, 100.0))))),
+            lambda: g.call('d3d_set_matrix', r.randrange(2, 6), g.place([any_float(r) for _ in range(16)])),      # of a texture: it needs no inverse
             lambda: g.call('D3DDevice_SetVertexShaderInputDirect', elements, 2, r.choice(buffers)),
             lambda: g.call('D3DDevice_SetVertexShaderInputDirect', 0, 0, 0),
             lambda: g.call('D3DDevice_DrawIndexedVertices', r.randrange(1, 11), r.randrange(1, 400), indices + 2 * r.randrange(2000)),
-            lambda: g.call('D3DDevice_DrawVertices', r.randrange(1, 11), r.randrange(100), r.randrange(1, 700)),
+            lambda: g.call('D3DDevice_DrawVertices', r.randrange(1, 11), r.choice((1, r.randrange(100))), r.randrange(1, 700)),
             lambda: g.call('d3d_set_vertex_constants', r.randrange(100), g.place([any_float(r) for _ in range(64)]), 4 * r.randrange(1, 17)),
             lambda: g.call('D3DDevice_SetRenderTarget', *r.choice([(surface, 0) for surface in surfaces] + [(surfaces[3], depth)])),
             lambda: g.call('D3DDevice_SetViewport', g.place([r.randrange(40), r.randrange(40), r.randrange(1, 700), r.randrange(1, 500), 0.0, 1.0])),
@@ -194,7 +195,7 @@ def random_calls(name, seed, pace=None, pure=False, crowded=False):
             lambda: g.call('D3DDevice_SetShaderConstantMode', r.choice((0, 0, 1, 0x11))),
             lambda: g.call('D3DDevice_SetPixelShaderProgram', r.choice((0, 0, g.place([r.getrandbits(18) for _ in range(60)])))),
             lambda: g.call('D3DTexture_LockRect', r.choice(textures[:4]), 0, out, 0, 0),
-            lambda: g.call('D3DDevice_SetIndices', 0, r.randrange(50)),
+            lambda: g.call('D3DDevice_SetIndices', 0, r.choice((1, r.randrange(50)))),
             lambda: g.call('D3DDevice_Swap', 0) if g.member('render_target') == surfaces[3] else None]
         for _ in range(900):
             if crowded:

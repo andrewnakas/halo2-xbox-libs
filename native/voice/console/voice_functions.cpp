@@ -34,6 +34,15 @@ extern "C"
 	BOOL mode_is_talking(c_mode *mode, _XUID xuid) { return mode->is_talking(xuid); }
 	HRESULT mode_set_mixbin_volumes(c_mode *mode, _XUID xuid, const _DSMIXBINS *mixbins) { return mode->set_mixbin_volumes(xuid, mixbins); }
 	HRESULT mode_unknown_40(c_mode *mode, DWORD number) { return mode->unknown_40(number); }
+	HRESULT mode_unregister_remote(c_mode *mode, _XUID xuid) { return mode->unregister_remote(xuid); }
+	HRESULT mode_set_mixbin_mapping(c_mode *mode, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins) { return mode->set_mixbin_mapping(xuid, port, mixbins); }
+	HRESULT mode_set_playback_priority(c_mode *mode, _XUID xuid, DWORD port, DWORD priority) { return mode->set_playback_priority(xuid, port, priority); }
+	HRESULT mode_set_max_streams(c_mode *mode, DWORD count) { return mode->set_max_streams(count); }
+	HRESULT mode_set_voice_mask(c_mode *mode, c_local_talker *talker, const _XHV_VOICE_MASK *mask) { return mode->set_voice_mask(talker, mask); }
+	HRESULT mode_record_mail(c_mode *mode, c_local_talker *talker, DWORD duration, DWORD size, byte *to) { return mode->record_mail(talker, duration, size, to); }
+	HRESULT mode_play_mail(c_mode *mode, c_local_talker *talker, DWORD size, const byte *data, BOOL speakers) { return mode->play_mail(talker, size, data, speakers); }
+	HRESULT mode_stop_mail(c_mode *mode, c_local_talker *talker, BOOL at_once) { return mode->stop_mail(talker, at_once); }
+	HRESULT inactive_mode_check_enabled(c_inactive_mode *mode) { return mode->c_inactive_mode::check_enabled(); }      // also for other modes
 	HRESULT chat_mode_set_mixbin_volumes(c_chat_mode *mode, _XUID xuid, const _DSMIXBINS *mixbins) { return mode->set_mixbin_volumes(xuid, mixbins); }
 }
 
@@ -46,6 +55,8 @@ static const s_function k_functions[] = {
 	FUNCTION(XHVEngine_SetPlaybackPriority), FUNCTION(XHVEngine_SetMaxPlaybackStreamsCount), FUNCTION(XHVEngine_VoiceMailRecord),
 	FUNCTION(XHVEngine_VoiceMailPlay), FUNCTION(XHVEngine_VoiceMailStop), FUNCTION(mode_register_remote), FUNCTION(mode_get_remotes),
 	FUNCTION(mode_submit_packets), FUNCTION(mode_is_talking), FUNCTION(mode_set_mixbin_volumes), FUNCTION(mode_unknown_40),
+	FUNCTION(mode_unregister_remote), FUNCTION(mode_set_mixbin_mapping), FUNCTION(mode_set_playback_priority), FUNCTION(mode_set_max_streams),
+	FUNCTION(mode_set_voice_mask), FUNCTION(mode_record_mail), FUNCTION(mode_play_mail), FUNCTION(mode_stop_mail), FUNCTION(inactive_mode_check_enabled),
 	FUNCTION(chat_mode_set_mixbin_volumes),
 };
 KNOWN_FUNCTIONS(k_functions)

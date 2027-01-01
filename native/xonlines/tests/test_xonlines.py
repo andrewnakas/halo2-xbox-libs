@@ -12,6 +12,8 @@ RUNS = {}
 FOLDER = 'T:\\$C\\1234006400000005'
 OFFER = 0x1234006400000005
 OF_PART, MADE_HERE, NUMBER_LATER = 1, 2, 0xffffffff    # flags of a signature; the file says later which number it gets
+BEGIN, ADD, FINISH = 1, 2, 3                           # numbers of the online library's functions that sign
+WITH_OPTIONS = 0x80000000                              # a flag of the head: a signature of the head comes at the end
 
 
 class CableKernel(LibraryKernel):
@@ -29,16 +31,17 @@ class CableKernel(LibraryKernel):
 
 class OnlineConsole(BaseConsole):
     kernel = CableKernel
+    callbacks = {BEGIN: 1, ADD: 3, FINISH: 2}
 
 
 run = runs_into(RUNS, begin=lambda g: g.call('XapiInitProcess'))
 
 
-def begin(g, description=b''):
+def begin(g, description=b'', flags=0):
     g.call('CreateDirectoryA', 'T:\\$C', 0)
     g.call('CreateDirectoryA', FOLDER, 0)
     g.expect('it cannot be begun', g.call('XcsCreateSignatureFile', FOLDER + '\\ContentMeta.xbx', FOLDER) == 1)
-    done = g.call('XcsSetSignatureFileInformationEx', 0x12340064, OFFER & 0xffffffff, OFFER >> 32, 1, 0, description, len(description))
+    done = g.call('XcsSetSignatureFileInformationEx', 0x12340064, OFFER & 0xffffffff, OFFER >> 32, 1, flags, description, len(description))
     g.expect('the head', done == 1)
 
 
@@ -92,6 +95,76 @@ def given(g):
         g.expect(f'{name}: {found}', found == (len(data), len(data), hashlib.sha1(data).digest()))
     g.expect('there is another file', signature_of(file, 'gamma.txt') is None)
     g.expect('it can be written twice', g.call('CreateFileA', FOLDER + '\\ContentMeta.xbx', 0x80000000, 0, 0, 3, 0x80, 0) != INVALID)
+
+
+@run
+def both_kinds(g):
+    """Signatures that the caller has computed, and one that the library computes, which has to come last. Then a file with as many of these as a table has room
+    for before it grows."""
+    for count, made in ((3, 1), (0, 32)):
+        begin(g)
+        contents = {f'{i:02}.map': bytes([i]) * 10 * (i + 1) for i in range(count + made)}
+        for i, (name, data) in enumerate(contents.items()):
+            digest = hashlib.sha1(data).digest()
+            what = (OF_PART, digest, 20) if i < count else (OF_PART | MADE_HERE, 0, 0)
+            g.expect('it is not taken', g.call('XcsRegisterSignatureWithData', NUMBER_LATER, *what, name, 0, len(data), data, len(data)) == 1)
+        file = end(g)
+        for name, data in contents.items():
+            g.expect(name, signature_of(file, name) == (len(data), len(data), hashlib.sha1(data).digest()))
+
+
+@run
+def signed_for_the_network(g):
+    """Files whose head is signed with the key of a logon. The run stands for the online library, which does that: at first nobody is logged on, and the file is
+    left empty; then there is a signature; and nothing of either is left for the file after them, which has none."""
+    signature = hashlib.sha1()
+    context = g.place([8, *[0] * 7])                   # its first number says of which kind it is
+    begins = iter((INVALID, context))
+
+    def add(context, data, size):
+        signature.update(g.memory.read(data, size))
+        return 0
+
+    def finish(context, to):
+        g.memory.write(to, signature.digest() * 5)
+        return 0
+    for name, number, function in (('begin', BEGIN, lambda kind: next(begins)), ('add', ADD, add), ('end', FINISH, finish)):
+        g.memory.write32(g.variable(f'g_online_signature_{name}_call'), g.function(number, function))
+    for i, flags in enumerate((WITH_OPTIONS, WITH_OPTIONS, 0)):
+        begin(g, b'words', flags)
+        data = bytes([i]) * 9
+        g.call('XcsRegisterSignatureWithData', NUMBER_LATER, OF_PART | MADE_HERE, 0, 0, 'a.map', 0, 9, data, 9)
+        g.expect(f'the result of file {i}', g.call('XcsWriteSignatureFile') == (i > 0))
+        file = g.kernel.file(f'\\??\\{FOLDER}\\ContentMeta.xbx')
+        g.expect('something is left in the file', i > 0 or not file)
+        g.expect(f'file {i} is not good', i == 0 or signature_of(file, 'a.map') == (9, 9, hashlib.sha1(data).digest()))
+        g.expect('another signature', i != 1 or file[0x88:0x88 + 0x70].endswith(signature.digest() * 5))
+
+
+@run
+def refused(g):
+    """Calls that make no sense: a part of a file without a name, a signature without a value or of no size, one of no part that gets its number later, a part that
+    is longer than its file, a file without a folder."""
+    begin(g)
+    digest = bytes(20)
+    for wrong in ((NUMBER_LATER, OF_PART, digest, 20, 0), (NUMBER_LATER, OF_PART, digest, 0, 'a.map'), (NUMBER_LATER, OF_PART, 0, 20, 'a.map'),
+                  (NUMBER_LATER, 0, digest, 20, 'a.map'), (NUMBER_LATER, MADE_HERE, 0, 0, 'a.map')):
+        g.expect(f'{wrong} is taken', g.call('XcsRegisterSignatureWithData', *wrong, 0, 5, b'maps!', 5) == 0)
+    g.expect('a part that is too long is taken',
+             g.call('XcsRegisterSignatureWithData', NUMBER_LATER, OF_PART, digest, 20, 'a.map', 3, 5, b'maps!', 5) == 0)
+    g.expect('a file without a folder', g.call('XcsCreateSignatureFile', FOLDER + '\\ContentMeta.xbx', '') == 0)
+
+
+@run
+def without_memory(g):
+    """There is no memory for the words about a file, then none for a signature and the file is another one."""
+    begin(g)
+    big = 0x100000
+    for name, *arguments in (('XcsSetSignatureFileInformationEx', 0x12340064, 5, 0, 1, 0, g.place(b'words'), big),
+                             ('XcsRegisterSignatureWithData', NUMBER_LATER, OF_PART, g.place(bytes(20)), big, 'a.map', 0, 5, b'maps!', 5)):
+        g.kernel.rooms = 0
+        g.expect(f'{name} without memory', g.call(name, *arguments) == 0)
+        g.kernel.rooms = None
 
 
 @run

@@ -218,6 +218,21 @@ def heap_with_stacks(g):
 
 
 @run
+def exactly_what_is_ready(g):
+    """A heap that keeps up to eight pieces ready, and as many deleted ones, gives out some at once: fewer than are ready, exactly these, or more. In between some go
+    back one by one."""
+    heap, there = Heap(g, 3, stack=8), []
+    for _ in range(150):
+        count = heap.random.randrange(1, 9)
+        addresses = g.place(bytes(4 * count))
+        g.expect('not all were made', heap.call('multiple_new', g.place([0]), addresses, count, 60, heap.out, 0) == 1)
+        there += g.memory.words(addresses, count)
+        for _ in range(heap.random.randrange(min(len(there), 12) + 1)):
+            g.expect('it cannot be freed', heap.call('delete_allocation', there.pop(heap.random.randrange(len(there))), 0) == 1)
+    heap.end()
+
+
+@run
 def heap_of_the_kernel(g):
     """The same with the usual source of memory, which asks the kernel."""
     random_row(g, 4, usual=True)

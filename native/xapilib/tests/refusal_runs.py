@@ -158,8 +158,8 @@ def objects_refused(g):
 @run
 def launches_refused(g):
     """A program for which drive D: is a folder of the hard disk starts another one from there. If the kernel does not say where the drive leads, the library
-    takes the disc drive. Then come programs from other places: that of an update, the drive of the dashboard, and one where no program may be. At the end a
-    function in the list g_launch_hooks takes the start of a program over."""
+    takes the disc drive. Then come programs from other places: that of an update, the drive of the dashboard, one where no program may be, and paths that are
+    too long. At the end a function in the list g_launch_hooks takes the start of a program over."""
     data, seen = bytes(LEFT_DATA), []
     for refused, place in (False, GAMES_FOLDER), (True, '\\Device\\Cdrom0'):
         g.kernel.links['\\??\\d:'] = GAMES_FOLDER
@@ -169,7 +169,9 @@ def launches_refused(g):
         g.expect(f'it starts from {next_program(g)}', g.restarts and next_program(g)[2] == place + ';second.xbe')
         g.restart()
         g.call('XapiInitProcess')
-    for path, flags in ('T:\\$U\\update.xbe', 0), ('Y:\\xodash\\update.xbe', FROM_DRIVE_Y), ('Y:\\xodash\\update.xbe', 0):
+    long_name = 'x' * 600
+    for path, flags in (('T:\\$U\\update.xbe', 0), ('Y:\\xodash\\update.xbe', FROM_DRIVE_Y), ('Y:\\xodash\\update.xbe', 0), ('T:\\$U\\' + long_name, 0),
+                        ('Y:\\' + long_name, FROM_DRIVE_Y)):
         g.call('XapipLaunchNewImageInternal', path, data, flags, 0)
         if g.restarts:
             g.restart()

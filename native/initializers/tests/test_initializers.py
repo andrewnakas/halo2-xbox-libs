@@ -38,15 +38,29 @@ class StartConsole(Console):
     values_of_the_game = True                          # 81 of the functions read variables of the game, mostly the number of a behavior to make a mask of it
 
 
-@run
-def start_of_the_program(g):
-    """All functions of the list that the library has here."""
+def play_functions(g):
+    """Calls all functions of the list that the library has here, by their addresses in the original, and compares all variables after each."""
     native = {there: address for address, there in g.side.sameness.functions.items()}      # empty for the original
     for address in ORDER:
         if address in NAMES:
             g.log.append(('call', NAMES[address], ()))
             g.console.call(native[address] if native else address, ())
             g.console.note_changes()
+
+
+@run
+def start_of_the_program(g):
+    """The functions as the program finds the variables."""
+    play_functions(g)
+
+
+@run
+def start_with_other_values(g):
+    """The same when all variables that are 0 at the start are full of something else, which is a number as good as others: some functions set to 0 what is 0."""
+    for address, size in g.side.variables.values():
+        if not any(g.memory.read(address, size)):
+            g.memory.write(address, b'\x3f' * size)
+    play_functions(g)
 
 
 TESTS = Runs('initializers', RUNS, StartConsole)

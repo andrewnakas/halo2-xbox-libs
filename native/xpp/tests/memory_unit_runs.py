@@ -9,7 +9,7 @@ import status
 from kernel_records import IRP_STATUS, STATE
 from runs import plain_bytes
 from usb_console import MEMORY_UNIT, PAD, SECOND, changes, open_pad, port_of, run, start
-from usb_devices import TOGETHER, Gamepad, MemoryUnit, gamepad_with_sockets
+from usb_devices import BLOCK, TOGETHER, Gamepad, MemoryUnit, gamepad_with_sockets
 
 READ, WRITE = 2, 3                                     # what a disk is asked
 GEOMETRY, PARTITION, VERIFY = 0x70000, 0x74004, 0x70014      # the public numbers of such questions: IOCTL_DISK_..
@@ -119,6 +119,20 @@ def memory_units_with_faults(g):
 
 
 @run
+def the_smallest_memory_units(g):
+    """Memory units of a few blocks. The driver only counts whole groups of 32, 16 KB: from a smaller one nobody gets even the first bytes."""
+    start(g)
+    good = []
+    for blocks in (1, 8, 31, 32, 33, 64):
+        g.hardware.plug(port_of(0), gamepad_with_sockets(Gamepad(), unit(blocks * BLOCK)))
+        g.wait(1200)
+        good.append(g.call('memory_unit_read_header', 0, 0, g.place(bytes(16)), 0, 16) == 0)
+        g.hardware.plug(port_of(0), None)
+        g.wait(100)
+    g.expect(f'they are {good}', good == [False] * 3 + [True] * 3)
+
+
+@run
 def more_memory_units_than_wanted(g):
     """The game wants five memory units, and the library has room for one more to be mounted, but not what the chip needs for it: it has counted too little (as
     in the original, see c_needs::add_need), and the game plays with all four gamepads. So the sixth one is refused, until another one is given back."""
@@ -162,6 +176,11 @@ def two_memory_units_at_once(g):
     devices = [mounted(g, 0, 0), mounted(g, 0, 1)]
     for device in devices:
         ask_disk(g, GEOMETRY, device)
+    out, used_by_the_title = g.place(bytes(16)), g.variable('g_mounted_units')      # a bit for each socket: XMountMU sets it
+    g.memory.write32(used_by_the_title, 3)
+    for which in range(2):
+        g.expect('the first bytes', g.call('memory_unit_read_header', 0, which, out, 0, 16) == 0 and g.memory.read(out, 16) == disks[which].data[:16])
+    g.memory.write32(used_by_the_title, 0)
     r = random.Random('two')
     kept = [bytearray(disk.data) for disk in disks]
     for turn in range(6):

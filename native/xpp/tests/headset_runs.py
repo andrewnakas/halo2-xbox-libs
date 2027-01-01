@@ -3,7 +3,7 @@ import random
 import struct
 
 from runs import plain_bytes
-from usb_console import E_PENDING, HEADPHONE, MICROPHONE, WIDE_MICROPHONE, changes, port_of, run, start
+from usb_console import E_PENDING, HEADPHONE, MICROPHONE, PAD, WIDE_MICROPHONE, changes, port_of, run, start
 from usb_devices import Gamepad, Headset, gamepad_with_sockets
 
 
@@ -67,11 +67,11 @@ def headset(g):
 @run
 def headset_rates(g):
     """All sample rates, with packets that do not end where a transfer ends: some frames are cut in two. And frames of the microphone that come short,
-    empty or too long."""
+    empty or too long. The game wants more headphones than microphones."""
     r = random.Random('rates')
     ear = Headset()
     g.hardware.plug(port_of(2), ear)
-    start(g)
+    start(g, **{PAD: 1, MICROPHONE: 1, WIDE_MICROPHONE: 1, HEADPHONE: 3})
     g.wait(400)
     for hertz in (8000, 11025, 16000, 22050, 24000):
         microphone, headphone = open_voice(g, MICROPHONE, 2, hertz), open_voice(g, HEADPHONE, 2, hertz)

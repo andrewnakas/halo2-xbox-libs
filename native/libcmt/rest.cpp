@@ -9,11 +9,15 @@ extern "C"
 
 	void _87except(int operation, _exception *error, unsigned short *control_word);
 
-	// Gets the errors of the functions in in_c/libcmt/math_*.c. The original's assembly gives them to _87except with a record like this.
+	// Gets the errors of the functions in in_c/libcmt/math_*.c. The original's assembly gives them to _87except with a record like this. The program gets its
+	// control word back, whatever its handler of exceptions has done to it, unless that was the usual one: see _math_report_error in src/libcmt/math_exits.asm.
 	double math_error(int operation, int error, double x, double y, double result)
 	{
 		_exception record = { error, 0, x, y, result };
-		_87except(operation, &record, &crt_control_word);
+		unsigned short control_of_caller = crt_control_word;
+		_87except(operation, &record, &control_of_caller);
+		if (control_of_caller != k_x87_usual)
+			crt_control_word = control_of_caller;
 		return record.retval;
 	}
 }

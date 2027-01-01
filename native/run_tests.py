@@ -16,6 +16,10 @@
   python native/run_tests.py --asked           all builds that only run if somebody asks (ASKED below), or with names only those libraries. Says first how long
                                                that takes, and last in one line what came of it
   python native/run_tests.py --faults zlib     puts faults into copies of the library, one after the other, and says which parts find each
+  python native/run_tests.py --random-faults zlib --seed 2 --count 40
+                                               puts 40 faults into the library that a program has thought of, one after the other, and names those that nobody
+                                               notices: docs/NATIVE_FAULTS.md. Another seed gives others; --fault 14 only tries the one with this number, and
+                                               says which runs notice it. zlib takes less than a minute
   python native/run_tests.py --rounding xvoice runs only the original, and once more with a coprocessor that rounds to 24 bits instead of 53: where that
                                                changes a result, a native library may differ, too
   python native/run_tests.py --reach xonline   the usual tests and those of in_c, and then how many functions of the original have run while they went on, how
@@ -57,6 +61,7 @@ BUILDS['x86-64-gcc'] = 'x86-64', 'gcc'
 BUILDS['x86-64-windows-gcc'] = 'x86-64-windows', 'gcc'
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
+OF_RANDOM_FAULTS = '--seed', '--count', '--fault'                 # options with a number, only for --random-faults
 FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
 # The checks of clang for undefined behavior. The second option leaves out what the sources do on purpose and the options in build.py allow: a method that is
 # called without an object asks for that itself (null), numbers may stand at any address (alignment), a table has functions for several kinds of records
@@ -145,8 +150,12 @@ def unread():
 def what_stops(flags, chosen, words, others):
     """Why the runs that were asked for cannot begin, or an empty string. others: builds and options for the compilers. What only the original lacks stops
     nothing here: run_library tells of it."""
-    if '--asked' in flags and others:
-        return '--asked has builds and options of its own: it goes without --on and --option.'
+    if flags & {'--asked', '--random-faults'} and others:
+        return '--asked and --random-faults have builds and options of their own: they go without --on and --option.'
+    if flags & set(OF_RANDOM_FAULTS) and '--random-faults' not in flags:
+        return f'{", ".join(OF_RANDOM_FAULTS)} are for --random-faults.'
+    if '--random-faults' in flags and (not words or not set(words) <= set(build.LIBRARIES)):
+        return '--random-faults takes the names of libraries, such as zlib.'
     for word in words:
         if not chosen_parts([word]):
             return f'No library and no run has "{word}" in its name' + (
@@ -154,8 +163,14 @@ def what_stops(flags, chosen, words, others):
                 if unread() else '.')
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
+    if '--random-faults' in flags:
+        import random_faults
+        if set(words) & set(random_faults.LEFT_OUT):
+            return f'{", ".join(sorted(set(words) & set(random_faults.LEFT_OUT)))} gets no random faults: docs/NATIVE_FAULTS.md says why.'
+        if random_faults.missing():
+            return random_faults.missing()
     for library in chosen:
-        if flags & {'--show', '--faults'} and not tests_of(library) or flags & {'--rounding', '--reach'} and lacking(library):
+        if flags & {'--show', '--faults'} and not tests_of(library) or flags & {'--rounding', '--reach', '--random-faults'} and lacking(library):
             return f'{library}: {lacking(library)}'
     return ''
 
@@ -411,16 +426,23 @@ def main(words):
     options = [word.split('=', 1)[1] for word in words if word.startswith('--option=')]
     words = [word for word in words if not word.startswith('--option=')]
     builds = [words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] == '--on']
+    numbers = {words[i]: words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] in OF_RANDOM_FAULTS}
     flags = {word for word in words if word.startswith('--')}
     words = [word for word in words if word not in flags]
     chosen = chosen_parts(words)
     if '--help' in flags:
         return print(__doc__)
     for word in [*builds, *flags]:
-        if word not in (*BUILDS, '--on', '--show', '--asked', '--faults', '--rounding', '--reach'):
+        if word not in (*BUILDS, '--on', '--show', '--asked', '--faults', '--random-faults', *OF_RANDOM_FAULTS, '--rounding', '--reach'):
             sys.exit(f'{word} is neither a build nor an option. The builds: {", ".join(BUILDS)}. --help says what the options do.')
     if what_stops(flags, chosen, words, builds + options):
         sys.exit(what_stops(flags, chosen, words, builds + options))
+    if not all(numbers.get(word, '').isdigit() for word in flags & set(OF_RANDOM_FAULTS)):
+        sys.exit(f'{", ".join(OF_RANDOM_FAULTS)} each take a whole number.')
+    if '--random-faults' in flags:
+        import random_faults
+        seed, count, fault = (int(numbers.get(word, usual)) for word, usual in zip(OF_RANDOM_FAULTS, (1, 40, 0)))
+        return 0 if all([random_faults.search(library, seed, count, fault) for library in dict.fromkeys(words)]) else 1
     if '--show' in flags:
         runs = [(library, part) for library, parts in chosen.items() for part in parts
                 if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]

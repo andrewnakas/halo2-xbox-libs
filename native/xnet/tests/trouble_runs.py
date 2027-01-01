@@ -119,10 +119,11 @@ def lease_with_a_name(t):
 
 class OddServer(DhcpServer):
     """A DHCP server that first offers what no machine can have as its address, and then puts most of its options into the two fields for a file and for its own
-    name. RFC 2131 lets it do so when they are free, and an option says that it has."""
+    name, or all of them into one. RFC 2131 lets it do so when they are free, and an option says that it has."""
 
-    def __init__(self):
+    def __init__(self, fields=IN_FILE | IN_NAME):
         super().__init__(mac(67), ['224.0.0.1', '192.0.2.1'])
+        self.fields = fields
         self.kinds = []                                    # of the messages that have come
 
     def decide(self, kind, owner, wanted):
@@ -137,8 +138,9 @@ class OddServer(DhcpServer):
 
         def row(*numbers):
             return b''.join(bytes([number, len(options[number])]) + options[number] for number in numbers) + b'\xff'
-        file, name = row(MASK, ROUTER), row(NAME_SERVER)
-        options[OVERLOAD] = bytes([IN_FILE | IN_NAME])
+        file, name = {IN_FILE: (row(MASK, ROUTER, NAME_SERVER), b''), IN_NAME: (b'', row(MASK, ROUTER, NAME_SERVER))}.get(
+            self.fields, (row(MASK, ROUTER), row(NAME_SERVER)))
+        options[OVERLOAD] = bytes([self.fields])
         return made[:44] + name.ljust(64, b'\0') + file.ljust(128, b'\0') + made[236:] + row(MESSAGE, SERVER, *[LEASE_TIME] * lends, OVERLOAD)
 
 
@@ -153,6 +155,25 @@ def lease_odd_offers(t):
     t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53', 'still in use: 0')
     if server.kinds != [DISCOVER, DISCOVER, REQUEST]:
         raise Failed(f'the server has heard {server.kinds}')
+
+
+def lease_from_one_field(t, field):
+    t.world.add_machine(OddServer(field))
+    t.console('a', program='address_from_a_server')
+    t.run(200)
+    t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53', 'still in use: 0')
+
+
+@run
+def lease_options_in_the_file(t):
+    """The answers of the DHCP server have most options in the field for a file."""
+    lease_from_one_field(t, IN_FILE)
+
+
+@run
+def lease_options_in_the_name(t):
+    """The answers of the DHCP server have most options in the field for its own name."""
+    lease_from_one_field(t, IN_NAME)
 
 
 @run

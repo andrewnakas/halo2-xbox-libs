@@ -10,25 +10,42 @@ VERSION_TEXT = 0x45d934
 NO_FLUSH, PARTIAL_FLUSH, SYNC_FLUSH, FULL_FLUSH, FINISH = range(5)
 STREAM_END, BUFFER_ERROR, UNKNOWN = 1, -5, 2
 STREAM_SIZE = 0x38                  # bytes of a z_stream, and the places in it
-NEXT_IN, AVAIL_IN, TOTAL_IN, NEXT_OUT, AVAIL_OUT, TOTAL_OUT, STATE = 0, 4, 8, 0xc, 0x10, 0x14, 0x1c
+NEXT_IN, AVAIL_IN, TOTAL_IN, NEXT_OUT, AVAIL_OUT, TOTAL_OUT, STATE, CHECKSUM = 0, 4, 8, 0xc, 0x10, 0x14, 0x1c, 0x30
 DATA_TYPE = 0x1c                    # in the state for packing
 WORDS = ('the', 'signal', 'of', 'a', 'packet', 'is', 'lost', 'and', 'nobody', 'waits', 'for', 'it', 'any', 'longer', 'than', 'one', 'second')
+
+
+OWNER = 5                           # the word with which a caller's functions for memory know whose it is
+
+
+class Memory:
+    """The caller's functions for memory, as addresses for the original. left: see g_left_behind in native/zlib/program.cpp."""
+
+    def __init__(self, o):
+        self.o, self.left = o, 0
+        self.functions = o.callback(self.allocate, 12), o.callback(self.release, 8)
+
+    def allocate(self, a):
+        self.left += 1 if a(0) == OWNER else 1000
+        return self.o.allocate(a(1) * a(2))
+
+    def release(self, a):
+        self.left += -1 if a(0) == OWNER else 1000
 
 
 def original(o, pack, level, room, own_memory, data):
     """Calls the original, whose arguments are partly in registers because it was linked together with the game."""
     source, target = o.place(data + b'\xab' * 16), o.place(b'\xee' * room + b'\xab' * 16)
     length = o.place(struct.pack('<I', room))
-    if own_memory and not hasattr(o, 'give'):
-        o.give = o.callback(lambda a: o.allocate(a(1) * a(2)), 12)
-        o.take_back = o.callback(lambda a: 0, 8)
-    memory = (o.give, o.take_back) if own_memory else (0, 0)
+    memory = Memory(o)
+    functions = memory.functions if own_memory else (0, 0)
     registers = {'eax': source, 'ecx': len(data), 'edx': target}
     if pack:
-        result = o.call(PACK, length, level, *memory, 0, pops=20, registers=registers)
+        result = o.call(PACK, length, level, *functions, OWNER, pops=20, registers=registers)
     else:
-        result = o.call(UNPACK, *memory, 0, pops=12, registers={**registers, 'edi': length})
-    return [('the result', result), ('the length', struct.unpack('<I', o.read(length, 4))[0]), ('the room', o.read(target, room))]
+        result = o.call(UNPACK, *functions, OWNER, pops=12, registers={**registers, 'edi': length})
+    return [('the result', result), ('the length', struct.unpack('<I', o.read(length, 4))[0]), ('the room', o.read(target, room)),
+            ('memory left behind', memory.left)]
 
 
 def sample(r, kind, size):
@@ -84,12 +101,20 @@ def packing(o, r, turn):
     return run(o, f'{len(data)} bytes into {room}', 1, r.randint(0, 9), room, 1, data)
 
 
-@cases(280)
+# what the first two bytes say, and those that say it: they are one number, which has to be a multiple of 31
+HEADERS = (('a dictionary, and its checksum', b'\x78\xbb\1\2\3\4'), ('half of its checksum', b'\x78\xbb\1\2'), ('no multiple of 31', b'\x78\x9d'),
+           ('another way to pack', b'\x79\x9d'), ('a window of 64 KB', b'\x88\x1c'), ('a window of 256 bytes', b'\x08\x1d'), ('nothing more', b'\x78'))
+
+
+@cases(280 + len(HEADERS))
 def unpacking(o, r, turn):
+    if turn >= 280:
+        what, header = HEADERS[turn - 280]
+        return run(o, f'header: {what}', 0, 0, 500, 1, header + b'\3\0\0\0\0\1' * (len(header) > 4 or what.startswith('a window')))
     if turn >= 220:                 # bytes that never were packed, behind a header that is right
         return run(o, 'any bytes behind the header', 0, 0, 4000, 1, b'\x78\x9c' + r.randbytes(r.randint(0, 200)))
     data = sample(r, KINDS[turn % 5], r.choice((0, 1, 5, 300, 2000, 9000)) if turn > 4 else 70000)
-    _, length, packed = (v for _, v in original(o, 1, r.randint(0, 9), len(data) + len(data) // 500 + 64, 1, data))
+    _, length, packed, _ = (v for _, v in original(o, 1, r.randint(0, 9), len(data) + len(data) // 500 + 64, 1, data))
     packed = bytearray(packed[:length])
     what = ('whole', 'whole, with bytes behind it', 'cut off', 'one bit changed', 'several bytes changed', 'little room')[turn % 6]
     if what == 'whole, with bytes behind it':
@@ -112,9 +137,8 @@ class Stream:
     """A z_stream of the original."""
 
     def __init__(self, o):
-        self.o = o
-        give, take_back = o.callback(lambda a: o.allocate(a(1) * a(2)), 12), o.callback(lambda a: 0, 8)
-        self.at = o.place(struct.pack('<8I', 0, 0, 0, 0, 0, 0, 0, 0) + struct.pack('<2I', give, take_back) + bytes(STREAM_SIZE - 40))
+        self.o, self.memory = o, Memory(o)
+        self.at = o.place(bytes(32) + struct.pack('<3I', *self.memory.functions, OWNER) + bytes(STREAM_SIZE - 44))
 
     def number(self, place):
         return struct.unpack('<I', self.o.read(self.at + place, 4))[0]
@@ -129,6 +153,9 @@ class Stream:
         return [('input left', self.number(AVAIL_IN)), ('room left', self.number(AVAIL_OUT))]
 
 
+WANTS_DICTIONARY = b'\x78\xbb\x81\x72\x63\x54\0\0'         # the head of a stream that asks for a dictionary with this checksum
+
+
 def signed(number):
     return number - (1 << 32) if number >> 31 else number
 
@@ -140,7 +167,15 @@ def in_pieces(o, level, window_bits, memory_level, strategy, is_unknown, data, s
                            registers={'eax': VERSION_TEXT, 'ecx': window_bits, 'edx': stream.at}))
     found = [('beginning to pack', result & 0xffffffff)]
     if result:
-        return found
+        result = o.call(BEGIN_UNPACKING, STREAM_SIZE, pops=4, registers={'eax': VERSION_TEXT, 'ecx': window_bits, 'esi': stream.at})
+        found.append(('beginning to unpack', result))
+        if not result:
+            place = o.place(WANTS_DICTIONARY)
+            for _ in WANTS_DICTIONARY:
+                stream.give(place, len(WANTS_DICTIONARY), 1, o.place(b'0'), 1)
+                found += [('wanting a dictionary', o.call(UNPACK_PIECE, registers={'eax': stream.at, 'edx': SYNC_FLUSH})), ('which', stream.number(CHECKSUM))]
+            o.call(END_UNPACKING, registers={'eax': stream.at})
+        return found + [('memory left behind', stream.memory.left)]
     source, room = o.place(data), 2 * size + 1000 + 20 * len(steps)
     packed, unpacked, state = o.place(bytes(room)), o.place(bytes(size + 1)), stream.number(STATE)
     if is_unknown:
@@ -156,17 +191,21 @@ def in_pieces(o, level, window_bits, memory_level, strategy, is_unknown, data, s
               ('packed', o.read(packed, length))]
     result = signed(o.call(BEGIN_UNPACKING, STREAM_SIZE, pops=4, registers={'eax': VERSION_TEXT, 'ecx': window_bits, 'esi': stream.at}))
     found.append(('beginning to unpack', result & 0xffffffff))
-    for turn, (count, piece) in enumerate(unpack_steps + [(length, size + 1)] * 5):
+    for count, piece, flush in unpack_steps + [(length, size + 1, FINISH)] * 5:
         if result < 0 or result == STREAM_END:
             break
         stream.give(packed, length, count, unpacked, min(piece, size + 1 - stream.number(TOTAL_OUT)))
-        result = signed(o.call(UNPACK_PIECE, registers={'eax': stream.at, 'edx': SYNC_FLUSH if turn < len(unpack_steps) else FINISH}))
-        result = 0 if result == BUFFER_ERROR else result
+        result = signed(o.call(UNPACK_PIECE, registers={'eax': stream.at, 'edx': flush}))
         found += [('unpacking', result & 0xffffffff), *stream.left()]
+        result = 0 if result == BUFFER_ERROR else result
     back = o.read(unpacked, stream.number(TOTAL_OUT))
     if back != data:
         raise ValueError('the original does not give the data back')
-    return found + [('unpacked', back), ('end of unpacking', o.call(END_UNPACKING, registers={'eax': stream.at}))]
+    return found + [('unpacked', back), ('end of unpacking', o.call(END_UNPACKING, registers={'eax': stream.at})), ('memory left behind', stream.memory.left)]
+
+
+# level, bits of the window, memory, strategy, whether the kind of data is unknown: no such window, one that is too small, no such memory, strategy, level
+REFUSED = (6, 16, 8, 0, 0), (6, 7, 8, 0, 0), (6, 15, 10, 0, 0), (6, 15, 8, 3, 0), (10, 15, 8, 0, 0)
 
 
 @cases(80)
@@ -182,10 +221,9 @@ def pieces(o, r, turn):
         share = r.choice((0, 0.05, 0.1, 0.15, 0.3))
         data = bytes(r.randrange(128, 256) if r.random() < share else one for one in data)
     settings = level, window_bits, r.randrange(1, 10), r.randrange(3), is_unknown
-    refused = (level, 16, 8, 0, 0), (level, 15, 10, 0, 0), (level, 15, 8, 3, 0), (10, 15, 8, 0, 0)          # no such window, memory, strategy, level
-    is_refused = turn >= 80 - len(refused)
+    is_refused = turn >= 80 - len(REFUSED)
     if is_refused:
-        settings = refused[turn - 80]
+        settings = REFUSED[turn - 80]
     steps, unpack_steps = [], []
     while not is_refused and len(steps) < 60:
         flush = r.choice((NO_FLUSH, NO_FLUSH, PARTIAL_FLUSH, SYNC_FLUSH, FULL_FLUSH))
@@ -193,7 +231,9 @@ def pieces(o, r, turn):
         if flush != NO_FLUSH:
             steps.append((0, flush, 40000))
     for _ in range(r.randrange(60)):
-        unpack_steps.append((r.choice((1, 2, 3, 20, 500)), r.choice((0, 1, 100, 3000))))
+        unpack_steps.append((r.choice((1, 2, 3, 20, 500)), r.choice((0, 1, 100, 3000)), SYNC_FLUSH if r.randrange(3) else FINISH))
+    if turn % 5 == 2:               # each byte comes alone, also those of the checksum at the end
+        unpack_steps = [(1, 3000, SYNC_FLUSH)] * 1000
     message = number(2) + b''.join(number(n) for n in settings) + block(data)
     message += block(b''.join(map(number, sum(steps, ())))) + block(b''.join(map(number, sum(unpack_steps, ()))))
     return f'{len(data)} bytes of {kind}, level {level}, window {window_bits}', message, in_pieces(o, *settings, data, steps, unpack_steps)

@@ -97,9 +97,13 @@ class VoiceChip(UsbChip):
             self.console.kernel.play_millisecond()
 
 
-# methods of a mode, by the names of native/voice/console/voice_functions.cpp
+# methods of a mode, by the names of native/voice/console/voice_functions.cpp. In the original those that only fail share their code, by the bytes of their
+# arguments
 MODE_METHODS = {'mode_register_remote': 0x3330fd, 'mode_get_remotes': 0x333128, 'mode_submit_packets': 0x333110, 'mode_is_talking': 0x33310b,
-                'mode_set_mixbin_volumes': 0x333120, 'mode_unknown_40': 0x333118, 'chat_mode_set_mixbin_volumes': 0x333b3e}
+                'mode_set_mixbin_volumes': 0x333120, 'mode_unknown_40': 0x333118, 'chat_mode_set_mixbin_volumes': 0x333b3e,
+                'mode_unregister_remote': 0x3330fd, 'mode_set_mixbin_mapping': 0x333110, 'mode_set_playback_priority': 0x333110,
+                'mode_set_max_streams': 0x333118, 'mode_set_voice_mask': 0x333128, 'mode_stop_mail': 0x333128, 'mode_record_mail': 0x333120,
+                'mode_play_mail': 0x333120, 'inactive_mode_check_enabled': 0x33325b}
 
 
 class VoiceConsole(UsbConsole):

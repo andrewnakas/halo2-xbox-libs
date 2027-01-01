@@ -123,6 +123,7 @@ def folders(g):
     g.expect('it is no folder', g.call('GetFileAttributesA', 'T:\\maps') == FOLDER)
     g.expect('it is there', g.call('GetFileAttributesA', 'T:\\maps\\two.map') == FAILED and last_error(g) == NOT_FOUND)
     g.expect('a folder is opened like a file', open_file(g, 'T:\\maps', READ, OPEN_EXISTING) == INVALID)
+    g.expect('it is opened like a file by the name of a folder', open_file(g, 'T:\\maps\\', READ, OPEN_EXISTING) == INVALID and last_error(g) == NO_SUCH_PATH)
     folder = open_file(g, 'T:\\maps', READ, OPEN_EXISTING, flags=WITH_FOLDERS)
     g.expect('a folder cannot be opened', folder != INVALID and g.call('CloseHandle', folder) == 1)
     # attributes

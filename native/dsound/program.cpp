@@ -4,9 +4,10 @@
 // the effects.
 //
 // The tests also build this program around the original and run it in the emulator (native/tests/around_the_original.py). So it uses only the public
-// functions, and what the library shares with the chip.
+// functions, what the library shares with the chip, and for `disturb` a few inner ones.
 #include "message.h"
 #include "dsound_entries.h"
+#include "dsound_hardware.h"
 #include "layout_checks.h"
 #include "chip_programs.h"
 #include "system.h"
@@ -437,6 +438,18 @@ static void put_track()
 	result(output->last_time);
 }
 
+// What stands in the memory of the buffer that goes round, as a checksum.
+static void put_ring()
+{
+	const bink::s_track_output *output = (const bink::s_track_output *)g_track.output;
+	const byte *data = (const byte *)output->memory;
+	uint32_t sum = 0;
+
+	for (uint32_t i = 0; i < output->size; i++)
+		sum = sum * 31 + data[i];
+	result(sum);
+}
+
 // Returns whether the track is there.
 static bool open_movie()
 {
@@ -475,12 +488,36 @@ static void feed_movie()
 	result(at);
 }
 
-enum e_disturbance { _disturb_ignore_stops, _disturb_overwrite_encoder, _disturb_fail_encoder, _disturb_use_up_memory, _disturb_file };
+enum e_disturbance
+{
+	_disturb_ignore_stops, _disturb_overwrite_encoder, _disturb_fail_encoder, _disturb_use_up_memory, _disturb_file, _disturb_defer_output,
+	_disturb_begin_output, _disturb_watch_buffer
+};
+
+extern KINTERRUPT g_output_interrupt;             // of the library: that of the codec
+void __stdcall output_dpc(PKDPC, void *output, void *, void *);
+
+// Has the library tell when a buffer comes to some places, when it has passed its end, and when it stops: no public function can ask for that. With
+// k_only_stop in `slot` it tells only the last.
+#define k_only_stop 0x100
+static void watch_buffer(uint32_t slot)
+{
+	c_buffer_settings *settings = static_cast<c_buffer *>(g_buffers[slot % k_slots])->buffer_settings;
+	const dword size = settings->play_length;
+	const s_position_event events[] = { { size / 2, g_events[1] }, { k_dsbpn_offsetstop, g_events[2] }, { size / 5, g_events[3] }, { size, g_events[4] },
+		{ size / 2, g_events[5] } };
+
+	if (slot & k_only_stop)
+		result(settings->set_position_events(1, events + 1));
+	else
+		result(settings->set_position_events(sizeof(events) / sizeof(events[0]), events));
+}
 
 // Has the console do what a game cannot ask for.
 static void disturb()
 {
 	uint32_t what = take_number(), value = take_number();
+	c_output *output = (c_output *)g_output_interrupt.ServiceContext;
 
 	switch (what)
 	{
@@ -499,6 +536,16 @@ static void disturb()
 		break;
 	case _disturb_file:                           // the file with the effects has this trouble, an e_file_trouble
 		g_system.file_trouble = value;
+		break;
+	case _disturb_defer_output:                   // the interrupt of the output only counts, and a deferred procedure goes on to the next block
+		KeInitializeDpc(&output->dpc, output_dpc, output);
+		output->flags &= ~k_output_at_once;
+		break;
+	case _disturb_begin_output:                   // the output goes on so many bytes behind the beginning of its block
+		output->channels[_output_analog]->start(value);
+		break;
+	case _disturb_watch_buffer:
+		watch_buffer(value);
 		break;
 	}
 }
@@ -860,7 +907,10 @@ static bool call_movie(uint32_t call)
 	{
 	case _call_movie_open:
 		if (open_movie())
+		{
 			put_track();
+			put_ring();
+		}
 		break;
 	case _call_movie_feed:
 		feed_movie();
@@ -886,6 +936,7 @@ static bool call_movie(uint32_t call)
 	case _call_movie_turn_on:
 		result(g_track.turn_on(&g_track, take_number()));
 		put_track();
+		put_ring();
 		break;
 	case _call_movie_pause:
 		result(g_track.pause(&g_track, take_number()));

@@ -388,6 +388,10 @@ def what_modes_cannot_do(g):
                                 ('set_mixbin_volumes', (*xuid, bins)), ('unknown_40', (1,))):
             g.expect(f'a mode can {name}', g.call('mode_' + name, mode, *arguments) == E_FAIL)
         g.expect('somebody talks', g.call('mode_is_talking', mode, *xuid) == 0)
+    for name, arguments in (('unregister_remote', xuid), ('set_mixbin_mapping', (*xuid, 0, bins)), ('set_playback_priority', (*xuid, 0, 0)),
+                            ('set_max_streams', (1,)), ('set_voice_mask', (0, 0)), ('record_mail', (0, 0, 0, 0)), ('play_mail', (0, 0, 0, 0)),
+                            ('stop_mail', (0, 0))):
+        g.expect(f'the inactive mode can {name}', g.call('mode_' + name, inactive, *arguments) == E_FAIL)
     for number in (200, 201):
         result = g.call('chat_mode_set_mixbin_volumes', chat, number, *xuid[1:], bins)
         g.expect(f'the volumes of player {number}: {result:x}', result == (0 if number == 200 else E_FAIL))
@@ -395,6 +399,8 @@ def what_modes_cannot_do(g):
         for _ in range(5):
             player.frame()
         g.expect('the player cannot go there', player.call('SetProcessingMode', 0, mode) == 0)
+    g.expect('the inactive mode is not there', g.call('inactive_mode_check_enabled', inactive) == 0)
+    g.expect('another mode is taken for it', g.call('inactive_mode_check_enabled', loopback) == E_FAIL)
     player.end()
 
 
@@ -565,6 +571,34 @@ def more_players_than_places(g):
                 g.expect('the packet is not taken', player.call('SubmitIncomingVoicePacket', *xuid, data, len(data)) == 0)
     heard = player.heard()[-20:]
     g.expect(f'the headphone plays {heard}', min(heard) > 0)
+    g.expect('it cannot leave', player.call('UnregisterRemoteTalker', *others[1]) == 0)
+    others[1] = player.know(204)                       # now there is a place
+    player.frame()
+    player.end()
+
+
+@run
+def one_of_two_headsets_goes(g):
+    """Two players share a console. The headset of one is pulled out and put in again, then that of the other one: the title is told whose it was."""
+    player = Player(g, without_a_pause, without_a_pause)
+    player.enter(CHAT)
+    pads = [g.hardware.devices[port_of(port)] for port in range(2)]
+
+    def told(milliseconds):
+        """What the title is told of the headsets in this time."""
+        player.told = []
+        for _ in range(milliseconds // 20):
+            player.frame()
+        return player.told
+    told(200)
+    for port in 1, 0:
+        g.hardware.plug(port_of(port), None)
+        found = told(200)
+        g.expect(f'pulled out: {found}', found == [('headset', port, PULLED_OUT[2])])
+        pads[port].reset()
+        g.hardware.plug(port_of(port), pads[port])
+        found = told(1200)
+        g.expect(f'put in: {found}', found == [('headset', port, PUT_IN[2])])
     player.end()
 
 

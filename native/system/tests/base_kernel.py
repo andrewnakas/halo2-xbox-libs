@@ -18,7 +18,7 @@ from system_kernel import BYTE, DATA, MUTANT, OBJECT_SIZE, PAGE, SEMAPHORE, SYNC
 THREAD = 6                                             # kind of the record of a thread
 COMMIT, RESERVE, DECOMMIT, RELEASE = 0x1000, 0x2000, 0x4000, 0x8000      # what is done with memory in pages
 UNIT = 0x10000                                         # bytes: a range that is reserved begins at a multiple of this
-EMPTY = 0xdd                                           # what stands in pages that nobody may use
+EMPTY, NEW_STACK = 0xdd, 0x5a                          # what stands in pages that nobody may use, and in the memory of a new thread before it begins
 TITLE, OTHER_TITLES = 0x12340064, (0x12340065, 0x12340066)      # the number of the made-up title, and of two whose saved games it may read
 FIRST_DAY = datetime.datetime(1601, 1, 1)              # from which the kernel counts the time
 # numbers of the settings: those with XC_ in front in include/xboxkrnl/xboxkrnl.h
@@ -143,11 +143,12 @@ class BaseKernel(FileSystem, SystemKernel):
 
     # ---- threads
 
-    def give_storage(self, thread):
-        """The variables of which each thread has its own lie at the upper end of its stack. In front of them stands where they are."""
+    def give_storage(self, thread, filled_with=0):
+        """The variables of which each thread has its own lie at the upper end of its stack. In front of them stands where they are. They consist of the byte
+        `filled_with` until the library has set them."""
         end = STACKS[0] + (thread.number + 1) * STACK_SIZE
         first = end - thread.storage
-        self.memory.write(first, struct.pack('<I', first + 4) + bytes(max(thread.storage - 4, 0)))
+        self.memory.write(first, struct.pack('<I', first + 4) + bytes([filled_with]) * max(thread.storage - 4, 0))
         self.store_words(thread.record + THREAD_STACK, end, end - STACK_SIZE)
         self.memory.write32(thread.record + THREAD_VARIABLES, first)
         self.memory.write32(thread.record + THREAD_NUMBER, 0x10 + 4 * thread.number)
@@ -160,7 +161,7 @@ class BaseKernel(FileSystem, SystemKernel):
         self.last_thread += 1
         thread = Thread(self.last_thread, record)
         thread.storage, thread.first, thread.suspended = storage, (system, (start, context)), int(bool(suspended))
-        self.give_storage(thread)
+        self.give_storage(thread, NEW_STACK)
         self.threads.append(thread)
         self.things[record] = thread
         self.store(handle, self.handle_for(record))

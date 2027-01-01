@@ -1,15 +1,16 @@
 """Runs of the base library: saved games, added content and signatures. The keys of the console are made up, see BaseKernel."""
 import hashlib
 import hmac
+import random
 import struct
 
-from base_console import (ACCESS_DENIED, CREATE_NEW, EXISTS, INVALID, NO_MORE_FILES, NO_SUCH_PATH, OPEN_ALWAYS, OPEN_EXISTING, last_error, open_file, run,
-                          text_at, wide, wide_at, write)
+from base_console import (ACCESS_DENIED, CREATE_NEW, EXISTS, FOLDER, INVALID, NO_MORE_FILES, NO_SUCH_PATH, OPEN_ALWAYS, OPEN_EXISTING, last_error, open_file,
+                          run, text_at, wide, wide_at, write)
 from base_kernel import LANGUAGE, OTHER_TITLES, TITLE, made_up_key, number
 
 NO_MATCH, CANNOT_MAKE, NOT_SUPPORTED = 1169, 82, 50    # errors of Win32
 NO_COPY = 1                                            # a flag of XCreateSaveGame
-NAME, FOLDER_OF, OFFERING = 0x244, 0x140, 0x140        # places in the records of a search
+NAME, FOLDER_OF, OFFERING, FILE_NAME = 0x244, 0x140, 0x140, 0x2c    # places in the records of a search
 ROAMABLE, LOCAL, PLAIN = 0, 1, 2                       # kinds of signatures
 
 
@@ -69,6 +70,12 @@ def saved_games_in_the_way(g):
     # the library reads 140 characters at once, and skips a line that does not end in them: so the name is missing when it is cut there
     for more in range(0, 140, 5):
         g.kernel.file('\\??\\' + first + 'SaveMeta.xbx', f'Remark={"x" * more}\r\nNoCopy=1\r\nName=Second\r\nMore=nothing\r\n'.encode('utf-16'))
+        g.expect('it has another name', list(saved_games(g)) in (['Second'], []))
+    # and lines of any length, some of which are longer than that
+    r = random.Random(3)
+    for _ in range(60):
+        lines = [r.choice('abc') * r.choice((r.randrange(20), r.randrange(135, 145), r.randrange(300))) for _ in range(r.randrange(1, 6))]
+        g.kernel.file('\\??\\' + first + 'SaveMeta.xbx', '\r\n'.join([*lines, 'NoCopy=1', 'Name=Second', 'More=nothing', '']).encode('utf-16'))
         g.expect('it has another name', list(saved_games(g)) in (['Second'], []))
     for how, answer in ((OPEN_ALWAYS, CANNOT_MAKE), (OPEN_EXISTING, NO_MATCH)):
         found = g.call('XCreateSaveGame', 'U:\\', wide('First'), how, 0, folder, 260)
@@ -216,6 +223,23 @@ def content_in_many_languages(g):
             g.kernel.file(f'\\??\\T:\\$C\\{offer:016X}\\ContentMeta.xbx', data)
         found = found_content(g)
         g.expect(f'with {more} letters more there is {found}', found == {'Karten': OFFER})
+    for length in range(125, 131):                         # there is room for 127 characters: the rest of a longer name is left out
+        name = ''.join(chr(ord('a') + i % 26) for i in range(length))
+        g.kernel.file(f'\\??\\T:\\$C\\{OFFER:016X}\\ContentMeta.xbx', content_file(names=f'[Default]\r\nName={name}\r\n'.encode('utf-16')))
+        found = found_content(g)
+        g.expect(f'a name of {length} characters is {found}', found == {name[:127]: OFFER})
+
+
+@run
+def content_in_long_paths(g):
+    """The folder of a piece of content in ever longer ones, up to the path that is too long for the signed file in it."""
+    name = f'{OFFER:016X}'
+    for length in (10, 100, 200, 225, 226, 227, 228, 229, 230, 240):
+        record, directory = bytearray(0x350), ('T:' + ('\\' + 'folder' * 5) * 9)[:length - 1] + '\\'
+        struct.pack_into('<I', record, 0, FOLDER)
+        record[FILE_NAME:FILE_NAME + 16] = name.encode()
+        g.kernel.file(f'\\??\\{directory}{name}\\ContentMeta.xbx', content_file())
+        g.expect(f'with {length} characters', bool(g.call('XapiFillInContentData', g.place(bytes(record)), 0, directory, length)) == (length < 228))
 
 
 @run

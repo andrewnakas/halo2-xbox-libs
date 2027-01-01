@@ -166,6 +166,35 @@ def floats_near(limit):
     return judge
 
 
+def words_near(limit):
+    """Records of floats and whole numbers, 4 bytes each: a word has to be equal, or, if it can be a float of a usual size in both, off by this share at most."""
+    def judge(pairs):
+        worst = 0.0
+        for name, a, b in pairs:
+            if len(a) != len(b):
+                return False, f'{name}: {first_difference(a, b)}'
+            for x, y in zip(struct.unpack(f'<{len(a) // 4}f', a), struct.unpack(f'<{len(b) // 4}f', b)):
+                if x != y and not (x != x and y != y):
+                    usual = 1e-20 < abs(x) < 1e20 and 1e-20 < abs(y) < 1e20
+                    if not usual or abs(x - y) > limit * abs(x):
+                        return False, f'{name}: {first_difference(a, b)}'
+                    worst = max(worst, abs(x - y) / abs(x))
+        return True, f'off by {worst:.1g} at most'
+    return judge
+
+
+def off_by_one(share):
+    """Whole numbers that a function has rounded: at most this share of them may be one more or one less."""
+    def judge(pairs):
+        other = [(name, a, b) for name, a, b in pairs if a != b]
+        far = [one for one in other if (one[1] - one[2]) & 0xffffffff not in (1, 0xffffffff)]
+        said = f'{len(other)} of {len(pairs)} numbers are one more or less'
+        if far:
+            said = f'{far[0][0]}: {first_difference(*far[0][1:])}'
+        return not far and len(other) <= share * len(pairs), said
+    return judge
+
+
 def doubles_near(limit, largest=float('inf')):
     """Doubles: they may be this many steps of their last place apart. Any two NaNs count as equal, 0 and -0 do not. Above `largest` a result may be
     infinite."""

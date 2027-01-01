@@ -24,7 +24,7 @@ The sources of src/ are built as they are, but for their assembly: .asm files an
 other piece of assembly the folders `instead` have C, which assembly.py puts in its place in a copy of the source (prepare). native/port.h is read in front of
 every file. A file whose name ends in _on_linux or _on_windows is only built for that system. What only one library needs is in the folder with its name:
 
-  program.c or .cpp                 the program that tries it out
+  program.c or .cpp                 the program that tries it out; more of it is in files whose names begin with program_
   console/                          a made-up console around the library, for one that needs more than memory and data: what a port replaces. The
                                     kernel is in native/console for whole programs, or in native/system where the test compares each step
   programs/                         in place of program.c: the programs that run on such a console, if there are many
@@ -380,7 +380,8 @@ def paths(library, system='linux'):
                 sys.exit(f'{folder}/{library}/{pattern} is not there')
             found += [f for f in map(os.path.normpath, files) if f not in found]
     own = for_system(sorted(glob.glob(os.path.join(HERE, library, '*.c*'))) + [os.path.join(HERE, path) for path in LIBRARIES[library].shared], system)
-    return found + [path for path in own if os.path.splitext(os.path.basename(path))[0] not in ('program', *LIBRARIES[library].also)]
+    return found + [path for path in own if os.path.splitext(os.path.basename(path))[0] not in ('program', *LIBRARIES[library].also)
+                    and not os.path.basename(path).startswith('program_')]
 
 
 ALONE = 'liblibcmt_alone.a'                            # stands behind all other archives, so the linker takes from it only what none of these has
@@ -415,6 +416,7 @@ def console_of(library, system='linux'):
 def programs_of(library):
     """The programs that try a library out: name -> its own file, or none if it is made of the console alone. The first one is that of the tests."""
     found = {name: glob.glob(os.path.join(HERE, library, name + '.c*')) for name in ('program', *LIBRARIES[library].also)}
+    found['program'] += sorted(glob.glob(os.path.join(HERE, library, 'program_*.c*')))
     return {library if name == 'program' else name: files for name, files in found.items()}
 
 
@@ -612,14 +614,19 @@ def is_newer(path, parts):
     return os.path.exists(path) and all(os.path.getmtime(part) <= os.path.getmtime(path) for part in parts)
 
 
+def parts_of(made):
+    """The files that an object of compile_one was made of: the source and its headers."""
+    with open(made[:-2] + '.d') as f:
+        return re.sub(r'\\\n', ' ', f.read()).split(': ', 1)[1].split()
+
+
 def compile_one(path, command, folder, what=''):
     """Compiles one file, unless its object is newer than all that it was made of and was made with the same command. Returns the object."""
     mark = hashlib.sha1(' '.join([*command, path]).encode()).hexdigest()[:12]
     base = os.path.join(folder, 'objects', f'{os.path.basename(path)}.{mark}')
     if os.path.exists(base + '.o') and os.path.exists(base + '.d'):
         made = os.path.getmtime(base + '.o')
-        parts = re.sub(r'\\\n', ' ', open(base + '.d').read()).split(': ', 1)[1].split()
-        if all(os.path.exists(p) and os.path.getmtime(p) <= made for p in parts):
+        if all(os.path.exists(p) and os.path.getmtime(p) <= made for p in parts_of(base + '.o')):
             return base + '.o'
     os.makedirs(os.path.dirname(base), exist_ok=True)
     make([*command, '-MMD', '-MF', base + '.d', '-c', path, '-o', base + '.o'], base + '.o', f'{os.path.relpath(path, ROOT)} does not go through{what}')
@@ -639,6 +646,15 @@ def archive_name(part, library):
 PREPARED = {}                                          # folder with copies that this process has made -> the fault in them: so it makes each only once
 
 
+def how_to_compile(path, part, library, copies, processor, compiler, options=(), is_program=False):
+    """The source that is compiled for a file of `part`, a library that `library` needs or is itself, and the command for that. copies: the folder with the copies
+    of all sources."""
+    source, own = path, os.path.join(copies, part)
+    if os.path.relpath(path, ROOT).startswith('src' + os.sep):
+        source = os.path.join(own, os.path.relpath(path, ROOT))
+    return source, command_for(path, part, os.path.join(own, 'include'), processor, compiler, [*LIBRARIES[library].layout, *options], is_program)
+
+
 def compile_all(library, processor, compiler, options, fault, pool, own_files, top):
     """Starts the compilers for a library, for all that it needs, and for its programs. The parameters are those of `build`; top: the folder for the results.
     Returns the objects, each as a result of the pool that is still to come: library -> those of it, a library in front of those that it needs; those of
@@ -649,13 +665,10 @@ def compile_all(library, processor, compiler, options, fault, pool, own_files, t
         faults = {where or library: (name, *fault[1:])}
 
     def start(path, part, is_program=False):
-        source, own, beside = path, os.path.join(copies, part), []
-        if os.path.relpath(path, ROOT).startswith('src' + os.sep):
-            source = os.path.join(own, os.path.relpath(path, ROOT))
-        elif fault and os.path.relpath(path, HERE) == fault[0]:         # a file of native/
-            source, beside = os.path.join(own, os.path.basename(path)), ['-iquote', os.path.dirname(path)]
+        source, command = how_to_compile(path, part, library, copies, processor, compiler, options, is_program)
+        if fault and os.path.relpath(path, HERE) == fault[0]:           # a file of native/
+            source, command = os.path.join(copies, part, os.path.basename(path)), [*command, '-iquote', os.path.dirname(path)]
             write_if_new(source, with_fault(open(path, encoding='utf-8').read(), part, fault))
-        command = command_for(path, part, os.path.join(own, 'include'), processor, compiler, [*LIBRARIES[library].layout, *options, *beside], is_program)
         return pool.submit(compile_one, source, command, top, f' with {compiler} for {processor}')
     for part in with_needs(library):
         folder, wanted = os.path.join(copies, part), faults.get(part)
@@ -687,6 +700,20 @@ def scripts_for_the_linker(library, processor, archives, top, build_for_linux):
     return at + [f'-Wl,-T,{path}' for path in lists if os.path.exists(path)]
 
 
+def link(library, processor, compiler, options, program, objects, archives, alone, at):
+    """Links a program. objects: its own ones and those of the console; archives: library -> its archive; alone: the path of ALONE, or an empty string; at:
+    what scripts_for_the_linker gives."""
+    linked = [word for part, archive in archives.items()
+              for word in (['-Wl,--whole-archive', archive, '-Wl,--no-whole-archive'] if LIBRARIES[part].whole else [archive])]
+    linked = ['-Wl,--start-group', *linked, '-Wl,--end-group']          # the kernel of native/pc calls the libraries, and they call it
+    linked += [alone] if alone else []
+    unused = '-Wl,--no-gc-sections' if LIBRARIES[library].whole else '-Wl,--gc-sections'      # whether functions that nobody calls stay
+    asked = [f'-Wl,--wrap={name}' for part in with_needs(library) for name in LIBRARIES[part].asked]
+    make([compiler_name(compiler, processor), *PROCESSORS[processor][compiler != 'clang'], *options, *static(processor, options), unused, *at, *asked,
+          *objects, *linked, '-lm', *LIBRARIES_OF[system_of(processor)], '-o', program], program,
+         f'{os.path.basename(program)} with {compiler} for {processor} does not link')
+
+
 def build(library, processor='x86-32', compiler='clang', options=(), fault=None, pool=None, own_files=()):
     """Builds a library and its programs. Returns the path of the one that the tests run. `fault`: (name of a source, a text in it, what is put there instead),
     to see whether the tests find it; the result is then in a folder of its own. A source of a library that this one needs is named as in src/, such as
@@ -703,24 +730,18 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
     archives = {part: os.path.join(top, archive_name(part, library)) for part in parts}
     for part, archive in archives.items():
         pack(archive, parts[part])
+    path_of_alone = os.path.join(top, ALONE) if alone else ''
     if alone:
-        pack(os.path.join(top, ALONE), alone)
+        pack(path_of_alone, alone)
     # the programs
     at = scripts_for_the_linker(library, processor, archives, top, lambda: build(library, 'x86-32', compiler, options, pool=pool, own_files=own_files))
     if system_of(processor) == 'windows' and has_64_bits(processor):
         at.append('-Wl,--wrap=main')                                     # see native/tests/program_on_windows.c
         # in a copy with a fault Windows puts what it can below 4 gigabytes: there an address that was cut works by chance, unless the program sees to it
         at += ['-Wl,--disable-high-entropy-va'] if fault else []
-    linked = [word for part, archive in archives.items()
-              for word in (['-Wl,--whole-archive', archive, '-Wl,--no-whole-archive'] if LIBRARIES[part].whole else [archive])]
-    linked = ['-Wl,--start-group', *linked, '-Wl,--end-group']          # the kernel of native/pc calls the libraries, and they call it
-    linked += [os.path.join(top, ALONE)] if alone else []
-    unused = '-Wl,--no-gc-sections' if LIBRARIES[library].whole else '-Wl,--gc-sections'      # whether functions that nobody calls stay
-    asked = [f'-Wl,--wrap={name}' for part in with_needs(library) for name in LIBRARIES[part].asked]
     for name, own in programs.items():
         program, objects = os.path.join(top, name + suffix(processor)), [p.result() for p in own + around]
-        make([compiler_name(compiler, processor), *PROCESSORS[processor][compiler != 'clang'], *options, *static(processor, options), unused, *at, *asked,
-              *objects, *linked, '-lm', *LIBRARIES_OF[system_of(processor)], '-o', program], program, f'{name} with {compiler} for {processor} does not link')
+        link(library, processor, compiler, options, program, objects, archives, path_of_alone, at)
         made_of = [layouts.__file__, *objects, *(p.result() for p in sum(parts.values(), []))]
         if is_described(library, processor) and not is_newer(program + '.layouts', made_of):
             if options:                 # they change no record, but without optimization the compiler describes no function that is only called

@@ -9,6 +9,7 @@ from beside import AT, block, cases, number, original
 import libcmt_math                          # beside says where this one is
 from compare_values import values_of
 from calculating import Calculations, cases_equal, doubles_near
+from single_calls import NUMBER, Double, Qword, single_case
 
 ERRNO = original.THREAD + 0x400 + 8                        # s_thread_data::error, see Calculator
 # the functions that print, in the order of their numbers in native/libcmt/program.cpp: the name, and whether the characters are wide, the buffer has a limit,
@@ -256,19 +257,19 @@ def mathematics(o, r, turn):
 
 MASKS, USUAL_CONTROL = (1, 4, 8, 16, 32), 0x27f            # the bits of the control word that keep an error from being an exception: invalid, zero divide,
 #                                                            overflow, underflow, inexact; and the word with which the console begins
-# places in an _FPIEEE_RECORD: the two operands, the mark that says whether there is a second one, and the result
-FIRST_OPERAND, SECOND_OPERAND, HAS_SECOND, RESULT = 0x10, 0x30, 0x40, 0x50
+# places in an _FPIEEE_RECORD: the errors that are exceptions, the two operands, the mark that says whether there is a second one, and the result
+ENABLED, FIRST_OPERAND, SECOND_OPERAND, HAS_SECOND, RESULT = 8, 0x10, 0x30, 0x40, 0x50
 
 
 @cases(60)
 def exceptions(o, r, turn):
-    """The same functions in a program that wants an exception in place of a wrong result, for some kinds of errors. It gives each one another result. Only ceil
-    and floor may raise one for a result that is merely inexact: the others are in assembly, and their C versions cannot know that, see math_exits.c. For the
+    """The same functions in a program that wants an exception in place of a wrong result, for some kinds of errors. It gives each one another result, asks for
+    more kinds of errors from then on, and wants another way to round and another precision. Only ceil and floor may raise one for a result that is merely inexact: the others are in assembly, and their C versions cannot know that, see math_exits.c. For the
     same reason what the coprocessor has noted (Status in the record) is not compared."""
     which = turn % len(FUNCTIONS)
     name, raised = FUNCTIONS[which], []
     first_control = control = USUAL_CONTROL & ~sum(r.sample(MASKS if name in ('ceil', 'floor') else MASKS[:-1], r.randrange(1, 4)))
-    other = r.uniform(-9, 9)
+    other, more_enabled, modes = r.uniform(-9, 9), r.randrange(16) << 1, r.randrange(3) << 2 | r.randrange(4)      # the last two as in the record
 
     def raise_exception(a):
         """As in native/libcmt/program.cpp. The only argument of the exception is the address of the record."""
@@ -279,6 +280,8 @@ def exceptions(o, r, turn):
         raised.append(struct.pack('<8I3d', a(0), a(1), a(2), numbers >> 5 & 0xfff, cause, enabled, has_second, 0, values[0], has_second and values[1],
                                   values[2] if values[2] == values[2] else math.nan))         # which NaN it is does not matter
         o.write(record + RESULT, struct.pack('<d', other))
+        o.write(record, number(numbers & ~31 | modes))
+        o.write(record + ENABLED, number(enabled | more_enabled))
     o.replace(AT['RaiseException'], raise_exception, pops=16)
     pairs = [(libcmt_math.argument(r, 'crt_' + name), libcmt_math.argument(r, 'crt_' + name)) for _ in range(30)]
     results, errors = [], []
@@ -288,7 +291,8 @@ def exceptions(o, r, turn):
         results.append(original.double_of(o.top()))
         errors.append(struct.unpack('<I', o.read(ERRNO, 4))[0])
         control = o.register('fpcw')
-    message = [number(7), number(first_control), block(struct.pack('<d', other)), number(which), block(b''.join(struct.pack('<dd', *pair) for pair in pairs))]
+    message = [number(7), number(first_control), block(struct.pack('<dII', other, more_enabled, modes)), number(which),
+               block(b''.join(struct.pack('<dd', *pair) for pair in pairs))]
     return name, b''.join(message), [
         ('results', struct.pack('<30d', *results)), ('errno', struct.pack('<30I', *errors)), ('raised', b''.join(raised)), ('control', control)]
 
@@ -365,8 +369,111 @@ def control_words(o, r, turn):
         ('result', value) for value in results]
 
 
+def fraction(r):
+    """The 96 bits of a fraction, whose end is often 0 or exactly a half."""
+    zeros = r.choice((0, 8, 32, 40, 43, 72))
+    bits = (r.getrandbits(96) | 1 << 95) >> zeros << zeros
+    return bits | 1 << zeros - 1 if zeros and r.randrange(2) else bits
+
+
+def longs(r):
+    """The same in three numbers, the highest first."""
+    bits = fraction(r)
+    return struct.pack('<3I', bits >> 64, bits >> 32 & 0xffffffff, bits & 0xffffffff)
+
+
+def long_number(r, ranges=((0, 1), (0x3000, 0x5000), (0x3f6a, 0x3f84), (0x407d, 0x4081), (0x3bc8, 0x3c04), (0x43fd, 0x4401), (0x7ffe, 0x8000))):
+    """A number in the long form of the library: 16 more bits of the fraction, its 64 bits, and the exponent with the sign. The exponents are any, or near the
+    ends of what a float or a double can hold."""
+    bits, exponent = fraction(r) >> 16, r.randrange(*r.choice(ranges)) | r.choice((0, 0x8000))
+    return struct.pack('<HIIH', bits & 0xffff, bits >> 16 & 0xffffffff, bits >> 48, exponent)
+
+
+def usual_number(r):
+    return long_number(r, ((0x3f00, 0x4100),))
+
+
+def middle(r):
+    """The same for a number in the middle between two doubles or two floats, or just above it."""
+    precision = r.choice((24, 53))
+    bits = ((1 << precision - 1 | r.getrandbits(precision - 1)) << 1 | 1) << 79 - precision | r.choice((0, 1, 0x8000))
+    return struct.pack('<HIIH', bits & 0xffff, bits >> 16 & 0xffffffff, bits >> 48, r.randrange(0x3fc0, 0x4040))
+
+
+def special(r):
+    """A number for a mathematical function, or one of those that need care."""
+    return Double(r.choice((math.inf, -math.inf, 0.0, -0.0, 1.0, -1.0, 2.0, 3.0, -3.0, 0.5, math.nan, 5e-324, 1e-310, r.uniform(-9, 9), r.uniform(-1e300, 1e300))))
+
+
+def ten_bytes(r):
+    """The arguments of $I10_OUTPUT: a number as the coprocessor has it, how many digits it shall get, and whether they are decimals. Some numbers are infinite
+    or none, and some are so small that few decimals leave nothing of them."""
+    kind, fraction, digits = r.random(), r.getrandbits(64) | 1 << 63, r.randrange(23)
+    if kind < 0.2:
+        fraction, exponent = r.choice((1 << 63, 3 << 62, 5 << 61, 1 << 63 | 1)), 0x7fff
+    elif kind < 0.6:
+        exponent, digits = r.randrange(0x3ff4, 0x3fff), r.randrange(4)
+    else:
+        exponent = r.choice((r.randrange(0x3fff, 0x4100), r.randrange(1, 0x7fff)))
+    return [Qword(fraction), exponent | r.choice((0, 0x8000)), digits, r.randrange(2), bytes(0x1a)]
+
+
+def printed_number(r, has_point):
+    """The text of a number, as %f or %e make it, with room for one character more."""
+    text = str(r.randrange(1000)) + ('.' + r.choice(('', '0', '5', '05000', '120')) if has_point else '') + r.choice(('', 'e+010', 'E-005'))
+    return text.encode().ljust(24, b'\0')
+
+
+def double_bytes(value):
+    return struct.pack('<d', value)
+
+
+# functions that can be called by themselves: what they return, and their arguments
+SINGLE = {
+    '_ZeroTail': (NUMBER, lambda r: [longs(r), r.randrange(96)]),
+    '_IncMan': (NUMBER, lambda r: [r.choice((longs(r), b'\xff' * 12)), r.randrange(96)]),
+    '_RoundMan': (NUMBER, lambda r: [r.choice((longs(r), b'\xff' * 12)), r.choice((23, 24, 52, 53, r.randrange(1, 95)))]),
+    '_IsZeroMan': (NUMBER, lambda r: [r.choice((longs(r), bytes(12), number(0) + number(0) + number(1)))]),
+    '_ShrMan': (None, lambda r: [longs(r), r.choice((0, 32, 64, r.randrange(96)))]),
+    'long_double_to_double': (NUMBER, lambda r: [r.choice((long_number(r), middle(r), bytes(12))), bytes(8)]),
+    'long_double_to_float': (NUMBER, lambda r: [r.choice((long_number(r), middle(r), bytes(12))), bytes(4)]),
+    '__addl': (NUMBER, lambda r: [r.getrandbits(32), r.getrandbits(32), bytes(4)]),
+    '__add_12': (None, lambda r: [r.randbytes(12), r.randbytes(12)]),
+    '__shl_12': (None, lambda r: [r.randbytes(12)]),
+    '__shr_12': (None, lambda r: [r.randbytes(12)]),
+    '__mtold12': (None, lambda r: [bytes(r.randrange(1 if i == 0 else 0, 10) for i in range(25)), r.randrange(1, 26), bytes(12)]),   # it never begins with 0
+    '__ld12mul': (None, lambda r: [long_number(r), r.choice((long_number(r), usual_number(r), bytes(12)))]),
+    '__multtenpow12': (None, lambda r: [usual_number(r), r.choice((r.randrange(-40, 40), r.randrange(-5000, 5000))), r.randrange(2)]),
+    '$I10_OUTPUT': (NUMBER, ten_bytes),
+    '_cropzeros': (None, lambda r: [printed_number(r, r.random() < 0.7)]),
+    '_forcdecpt': (None, lambda r: [printed_number(r, False)]),
+    '_positive': (NUMBER, lambda r: [double_bytes(special(r))]),
+    '_isctype': (NUMBER, lambda r: [r.randrange(-1, 256), r.choice((1, 2, 4, 8, 16, 0x103, 0x107, 0xffff))]),
+    '_d_inttype': (NUMBER, lambda r: [r.choice((special(r), Double(r.randrange(-99, 99)), Double(2.0 ** r.randrange(50, 60) + 1)))]),
+    '_fpclass': (NUMBER, lambda r: [special(r)]),
+    '_powhlp': (NUMBER, lambda r: [r.choice((special(r), Double(math.inf), Double(-math.inf))),
+                                   r.choice((special(r), Double(math.inf), Double(-math.inf), Double(r.randrange(-5, 6)))), double_bytes(7)]),
+    '_sptype': (NUMBER, lambda r: [special(r)]),
+    '_set_exp': (Double, lambda r: [Double(r.uniform(-9, 9)), r.randrange(-1000, 1000)]),
+    '_decomp': (Double, lambda r: [Double(r.choice((0.0, 5e-324, 1e-310, r.uniform(-9, 9), r.uniform(-1e300, 1e300)))), bytes(4)]),
+    '_errcode': (NUMBER, lambda r: [r.randrange(64)]),
+    '_umatherr': (Double, lambda r: [r.randrange(1, 7), r.randrange(40), *(Double(r.uniform(-9, 9)) for _ in range(3)), USUAL_CONTROL]),
+    # a result that is too small comes with 1,536 added to its exponent
+    '_handle_exc': (NUMBER, lambda r: [r.randrange(32), double_bytes(r.choice((0.0, 1.0, -1.0, r.uniform(-1, 1) * 2.0 ** (1536 - r.randrange(1010, 1090))))),
+                                       r.randrange(4) << 10 | 0x200 | r.choice((0x3f, 0x3f, r.randrange(64)))]),
+}
+
+
+@cases(len(SINGLE))
+def single_functions(o, r, turn):
+    """Functions one by one, see native/tests/single_calls.py: the parts of which the numbers for printf and scanf are made, and what the mathematical functions
+    do with numbers that need care. The errors that the coprocessor notes are not compared: the emulator does not keep them."""
+    prepare(o)
+    return single_case(o, r, SINGLE, turn, 8, times=250)
+
+
 TESTS = Calculations('libcmt', [printing, rare_printing, reading, rare_reading, whole_numbers, mathematics, exceptions, strings, sorting,
-                                control_words, values_of('libcmt')], {
+                                control_words, single_functions, values_of('libcmt')], {
     'numbers': doubles_near(1), 'results': doubles_near(1),
     # the mathematics needs numbers with more bits than a double has. This processor has none: its last places are wrong, and what is near the largest
     # double becomes infinite, with an error

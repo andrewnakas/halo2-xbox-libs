@@ -13,7 +13,7 @@ import unicorn
 
 import build
 from around_the_original import PLACE, AroundTheOriginal, addresses, build_console, original
-from beside import CALLBACKS
+from beside import CALLBACKS, VARIABLES
 from calculating import Calculator
 
 PAGE = 0x1000
@@ -41,7 +41,8 @@ def chip_library():
 @functools.lru_cache
 def program_around_the_original(name):
     """Builds program.cpp ('dsound') or tune.cpp ('tune') with its console. Returns what build_console() gives."""
-    known = {**addresses('dsound'), 'g_chip': SHARED, **{function: CHIP_FUNCTIONS + 16 * i for i, function in enumerate(CALLED)}}
+    known = {**addresses('dsound'), 'g_output_interrupt': VARIABLES['g_output_interrupt'], 'g_chip': SHARED,
+             **{function: CHIP_FUNCTIONS + 16 * i for i, function in enumerate(CALLED)}}
     around = [path for path in build.console_of('dsound', system=None) if os.path.basename(path) not in CHIP]
     return build_console('dsound', known, build.programs_of('dsound')[name] + around, name)
 

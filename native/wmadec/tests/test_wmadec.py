@@ -1,12 +1,14 @@
-"""The music decoder: made-up sound files (sound_stream.py) are opened and played through the entry that the game uses. Two more groups run what no title can
-reach."""
+"""The music decoder: made-up sound files (sound_stream.py) are opened and played through the entry that the game uses. Other groups run what no title can
+reach, files that end within their header, and single functions."""
 import struct
 
 import sound_stream
-from beside import AT, block, cases, number
+from beside import AT, MEMORY_OF_THE_GAME, block, cases, number
 from compare_values import values_of
-from calculating import Calculations, samples_near
+from calculating import Calculations, floats_near, samples_near, words_near
+from single_calls import NUMBER, Address, Floats, Hidden, Qword, one_is_missing, record_of, single_case
 
+SINGLE_CALL, NO_MEMORY = 0xfffffffe, 0xfffffffd           # instead of a file, as in native/wmadec/program.cpp
 TEXT_SIZE, SPARE = 64, 64                                # as in native/wmadec/program.cpp, like the ways and the steps
 OF_THE_GAME, FROM_DISK, WITH_A_QUEUE, OF_ANY_NUMBER, INTO_THE_HEADER = range(5)
 GOES_ON, STARTS_OVER, OF_THE_THREAD = 0xffffffff, 0xfffffffe, 0xfffffffd
@@ -384,7 +386,127 @@ def headers(o, r, turn):
     return f'a header with {len(more)} more objects', message, found
 
 
-TESTS = Calculations('wmadec', [whole, odd_files, ways_that_no_title_has, headers, values_of('wmadec')], {'samples': samples_near(1, 0.001)})
+@cases(16)
+def cut_off(o, r, turn):
+    """Files that end within their header: four times in the objects that every file has, or in the texts behind them, and twice in the description of the
+    format."""
+    prepare(o)
+    name, head, packets, form, _ = made_up_file(o, r, turn)
+    form_begins, names_begin = (head.find(sound_stream.GUIDS[one]) for one in ('stream properties', 'extended description'))
+    ends = [r.randrange(names_begin if names_begin > 0 else len(head)) for _ in range(4)] + [form_begins + r.randrange(24, 110) for _ in range(2)]
+    _, messages, found = zip(*(run(o, name, head[:end], 2 * form.channels * 2048, [GOES_ON]) for end in ends))
+    return f'{name}, {ends} bytes', b''.join(messages), sum(found, [])
+
+
+REQUESTS = 30                                            # for memory at most, while a file is opened
+
+
+@cases(2 * REQUESTS)
+def without_memory(o, r, turn):
+    """A file is opened while one of the requests for memory is refused, each time another one; at 0 none is. What comes of it, and how many blocks stay behind."""
+    prepare(o)
+    refused, blocks = turn // 2, set()
+    form = sound_stream.Format(2, 2, 44100, 8000, sound_stream.EXPONENTS * (turn % 2) | sound_stream.HEADERS, 1100)
+    data, left = sound_stream.file_header(form, 1100, 1, 1000, 0) + bytes(1100 + SPARE), refused
+
+    def allocate(a):
+        nonlocal left
+        left -= 1
+        if left == 0:
+            return 0
+        blocks.add(o.allocate(a(0), clear=a(1) >> 30 & 1))
+        return max(blocks)                             # the emulator gives out one behind the other
+    o.replace(MEMORY_OF_THE_GAME['XMemAlloc'], allocate, pops=8)
+    o.replace(MEMORY_OF_THE_GAME['XMemFree'], lambda a: blocks.discard(a(0)), pops=8)
+    result, file, _ = open_file(o, data[:-SPARE])
+    left = 0
+    found = [('result of opening', result), ('there is an object', int(file != 0))]
+    if file:
+        found.append(('references left', method(o, file, RELEASE)))
+    found.append(('blocks left behind', len(blocks)))
+    o.replace(MEMORY_OF_THE_GAME['XMemAlloc'], lambda a: o.allocate(a(0), clear=a(1) >> 30 & 1), pops=8)
+    o.replace(MEMORY_OF_THE_GAME['XMemFree'], lambda a: 0, pops=8)
+    return f'request {refused}', number(NO_MEMORY) + number(refused) + block(data), found
+
+
+def whole_numbers(values):
+    return struct.pack(f'<{len(values)}i', *values)
+
+
+def noise_bands(r):
+    """What channel_noise_levels takes: a block of 256 lines, and exponents that came with a block of another size, whose bands lie elsewhere."""
+    log, lines, sound = r.choice((4, 5, 6, 7, 8, 9)), 256, r.choice((32000, 44100))
+    old_lines = (lines << log) >> 6
+    codec = {0x44: r.choice((1, 2)), 0x54: sound, 0x60: lines, 0x31c: 2048, 0x328: 225, 0x330: 1800, 0x3c0: 2, 0x3c4: r.randrange(50, 90)}
+    edges = [25 * i + r.randrange(-9, 9) for i in range(10)] + [10000]
+    old_edges = [0] + [old_lines * i // 12 + r.randrange(old_lines // 40 + 1) for i in range(1, 13)] + [100000]
+    return [record_of(0x430, codec), record_of(0x70, {}), Hidden((whole_numbers([r.randrange(-80, 60) for _ in range(14)]),)),
+            Hidden((bytes(r.choice((1, 1, 0)) for _ in range(12)),)), Hidden((Floats([0] * 10),)), Address((1, 4, 2)), Address((1, 8, 3)), Address((1, 12, 4)),
+            whole_numbers(edges), whole_numbers(old_edges), old_lines * 64 // lines, log, 12]
+
+
+def polynomials(r, first):
+    """Two of them, the second one mirrored, and the place for their product. first: the number of values of the first one, less 1, at least."""
+    count, more = first + 2 * r.randrange(4), 2
+    return [0, some_floats(r, 20), count, some_floats(r, 20), more, some_floats(r, 40), whole_numbers([0])]
+
+
+def some_floats(r, count, size=1.0):
+    return Floats([r.uniform(-size, size) for _ in range(count)])
+
+
+# functions that can be called by themselves: what they return, their arguments, and the bytes of these on the stack
+SINGLE = {
+    'decoder_gain_factor': (float, lambda r: [r.randrange(-50, 200)], 4),
+    'decoder_frame_samples': (NUMBER, lambda r: [r.choice((8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000)), r.choice((0, 1, 9, 100, 8000, 128000)),
+                                                 r.randrange(1, 3), r.randrange(1, 4)], 16),
+    'fourier_transform': (None, lambda r: [some_floats(r, 2 << 9), r.randrange(1, 10)], 8),
+    'fourier_transform_sse': (None, lambda r: [some_floats(r, 2 << 9), r.randrange(2, 10)], 8),
+    'filter_from_polynomials': (None, lambda r: [0, some_floats(r, 11), some_floats(r, 11), some_floats(r, 10), 10], 20),
+    'asf_time_to_ms': (NUMBER, lambda r: [Qword(r.randrange(1 << r.randrange(1, 45)))], 8),
+    # without a file or a decoder, or without the place for what they find
+    'decoder_read_own_data': (NUMBER, lambda r: one_is_missing(r, [bytes(8), whole_numbers([5]), 0, bytes(4)], (0, 1)), 16),
+    'asf_close': (NUMBER, lambda r: [bytes(8)], 4),
+    'asf_get_info': (NUMBER, lambda r: one_is_missing(r, [bytes(0x400), bytes(0x28)], (0, 1)), 8),
+    'asf_seek': (NUMBER, lambda r: one_is_missing(r, [bytes(0x400), 5], (0,)), 8),
+    'asf_decode_block': (NUMBER, lambda r: one_is_missing(r, [bytes(0x400)], (0,)), 4),
+    'asf_take_samples': (NUMBER, lambda r: one_is_missing(r, [bytes(0x400), bytes(8), bytes(8), 2], (0, 1, 2)), 16),
+    'asf_feed_decoder': (NUMBER, lambda r: one_is_missing(r, [bytes(8), whole_numbers([5]), 0, bytes(4)], (0, 1)), 16),
+    'asf_get_texts': (NUMBER, lambda r: one_is_missing(r, [bytes(0x400), bytes(0x40)], (0, 1)), 8),
+    'asf_copy_from_header': (NUMBER, lambda r: [bytes(0x400), 0, r.randrange(2), 0], 16),
+    'asf_read_header': (NUMBER, lambda r: [0, r.randrange(2)], 8),
+    'asf_read_packet_header': (NUMBER, lambda r: [0], 4),
+    'asf_read_payload_header': (NUMBER, lambda r: [0], 4),
+    'decoder_close': (NUMBER, lambda r: [bytes(8)], 4),
+    'decoder_reset': (NUMBER, lambda r: one_is_missing(r, [bytes(8)], (0,)), 4),
+    'decoder_begin_superframe': (NUMBER, lambda r: one_is_missing(r, [bytes(8)], (0,)), 4),
+    'decoder_decode_block': (NUMBER, lambda r: one_is_missing(r, [bytes(8)], (0,)), 4),
+    'decoder_take_samples': (NUMBER, lambda r: one_is_missing(r, [bytes(8), whole_numbers([3]), bytes(8), 6], (0,)), 16),
+}
+# those that take records with addresses
+RECORDS = {
+    'channel_noise_levels': (None, noise_bands, 28),
+    'channel_band_factor': (float, lambda r: [record_of(0x430, {0: r.uniform(0.1, 9)}), record_of(0x70, {0x34: r.randrange(40, 60)}),
+                                              Hidden((whole_numbers([r.randrange(-90, 40) for _ in range(12)]),)), Address((1, 4, 2)), r.randrange(12)], 12),
+}
+
+
+@cases(len(SINGLE))
+def single_functions(o, r, turn):
+    """Functions of the decoder one by one: see native/tests/single_calls.py."""
+    prepare(o)
+    return single_case(o, r, SINGLE, turn, SINGLE_CALL, times=24)
+
+
+@cases(len(RECORDS), not_with_64_bits='these records hold addresses, and are longer there')
+def functions_with_records(o, r, turn):
+    """Functions that get a record with addresses."""
+    prepare(o)
+    return single_case(o, r, RECORDS, turn, SINGLE_CALL, times=40)
+
+
+TESTS = Calculations('wmadec', [whole, odd_files, ways_that_no_title_has, headers, cut_off, without_memory, single_functions, functions_with_records, values_of('wmadec')], {
+    'samples': samples_near(1, 0.001), 'floats of single functions': floats_near(1e-5), 'records of single functions': words_near(1e-5)})
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('block_header.c', '\t\tif (values[i] > largest)', '\t\tif (values[i] >= largest + 2)',

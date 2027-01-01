@@ -34,6 +34,9 @@ NOT_ON_A_PC = {
     'xapilib.sections': 'a program of a PC has no sections that are loaded when they are needed',
     'xapilib.first_start': 'the pictures of the title are in such sections',
     'xapilib.disk_at_rest': 'the disk of a PC has no request that the library could wait for before a restart',
+    'xapilib.content_in_long_paths': 'a path of the PC, with the folder of all drives in front, has less than 260 characters, too, so that less is left for that '
+                                     'of the console',
+    'xonlines.signed_for_the_network': 'the run stands for the online library, which this program does not have, nor the variables that lead there',
     'other.single_functions': 'it asks for functions of the physics library and of the start of the game, which this program does not have',
     **dict.fromkeys(('xapilib.heap_without_memory', 'xapilib.saved_games_refused', 'xapilib.content_refused', 'xapilib.files_refused', 'xapilib.drives_refused',
                      'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused', 'crt.file_that_does_not_close'),

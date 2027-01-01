@@ -12,6 +12,7 @@ from streams import Answer
 
 ONE, ANNA, BORIS, CARLA, DORA = 0x1001, 0x3001, 0x3002, 0x3003, 0x3004
 ONLINE, HIDDEN, JOINABLE = 1, 4, 0x10       # bits of what a player does
+MOST_BLOCKED = 250                          # k_most_blocked
 PEER_HEAD = 32                              # bytes of the news about one watched player in front of the data
 THIS_GAME, OTHER_GAME = 0x12345678, 0x11112222
 ASKS_TO_BE_A_FRIEND, INVITES, ASKS_FOR_A_COMPETITION, FOR_ANY_GAME = 2, 3, 6, 0x800000        # types of messages, and a flag
@@ -126,6 +127,17 @@ def blocked_users(t):
     sound(tickets, services)
     presence.expect(FETCH_LISTS, BLOCK, UNBLOCK)
     t.expect('a', 'blocked: 1', 'blocked: 3003', 'blocked: 2', 'blocked: 3003', 'blocked: 3001', 'blocked: 1', 'blocked: 3001', 'still in use: 0')
+
+
+@run
+def many_blocked_users(t):
+    """The list of the blocked is full, and who is unblocked stands at its end."""
+    t.name = 'blocked_users'
+    tickets, services, presence = with_friends(t)
+    presence.users[ONE].blocked = [*range(0x5000, 0x5000 + MOST_BLOCKED - 1), CARLA]
+    t.run(200)
+    sound(tickets, services)
+    t.expect('a', f'blocked: {MOST_BLOCKED}', 'blocked: 5000', 'still in use: 0')
 
 
 @run

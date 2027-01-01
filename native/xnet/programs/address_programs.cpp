@@ -56,7 +56,7 @@ static void look_up(const char *name)
 void names()
 {
 	const dword k_silent_server = ADDRESS(192, 0, 2, 54);                 // no machine has this one
-	static const char *const k_names[] = { "console.example", "Alias.Example", "nobody.example", "silence.example", "no..name" };
+	static const char *const k_names[] = { "console.example", "Alias.Example", "nobody.example", "silence.example", "mistake.example", "no..name" };
 	start_at(own_place(), k_router, k_name_server, k_silent_server);
 	for (dword i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++)
 		look_up(k_names[i]);

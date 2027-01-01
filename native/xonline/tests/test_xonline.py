@@ -20,7 +20,7 @@ import runs_storage
 import runs_teams
 import runs_ticket_messages
 import runs_updates
-from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file
+from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file, repeating_file
 from texts import TextServer
 
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_statistics, runs_rounds, runs_storage, runs_packages, runs_messages, runs_updates, runs_teams,
@@ -74,6 +74,20 @@ def packages(t):
     t.run(120)
     t.expect('a', '6 blocks, the unpacker is ready: 1', *(f'block {i}: 1, {32768 if i < 5 else 12345} bytes' for i in range(6)),
              'SHA-1 of the whole file: ' + hashlib.sha1(plain).hexdigest(), f'{len(plain)} bytes', 'still in use: 0')
+
+
+@run
+def packages_of_repeats(t):
+    """A packed file without long matches, so that the code for them is empty. Behind each block that is not packed the next one goes on with the distances that are
+    written in front of its bytes."""
+    t.name = 'packages'
+    plain = repeating_file(2 * 0x8000 + 1000)
+    packer = Packer(plain, [(VERBATIM, 12000), (PLAIN, 3000), (VERBATIM, 9000), (PLAIN, 2001), (ALIGNED, 20000), (PLAIN, 500), (VERBATIM, len(plain) - 46501)],
+                    calls=False)
+    t.world.add_machine(PackageServer(mac(88), packer))
+    t.console('a')
+    t.run(120)
+    t.expect('a', '3 blocks, the unpacker is ready: 1', 'SHA-1 of the whole file: ' + hashlib.sha1(plain).hexdigest(), f'{len(plain)} bytes', 'still in use: 0')
 
 
 for subject in SUBJECTS:

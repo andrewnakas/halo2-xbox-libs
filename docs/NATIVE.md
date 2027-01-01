@@ -4,14 +4,14 @@
 What the libraries need of the console is made up: a small kernel, chips, servers, gamepads.
 
 **What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
-has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions in `src/` run so. Where the last digits of a
+has to be the same: results, files, each packet with its time, each word for a chip. 4,683 of the 5,057 functions in `src/` run so. Where the last digits of a
 calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 487 mistakes are put into copies of the libraries, one at a time, and
 each is found.
 
 **What it does not prove:**
 
-- what [no run reaches](NATIVE_TESTS.md#what-no-run-reaches): 385 functions, most of them constructors of the game or for exceptions of C++, and
-  70,000 of the 921,000 bytes of code;
+- what [no run reaches](NATIVE_TESTS.md#what-no-run-reaches): 374 functions, most of them constructors of the game or for exceptions of C++, and
+  66,000 of the 923,000 bytes of code;
 - that the made-up chips and servers are like the real ones. Nothing here has talked to a real console or service, and nothing draws a picture;
 - that it works on a real ARM or on Windows itself: the emulator qemu and Wine stood in for them.
 
@@ -22,7 +22,7 @@ python3 native/build.py zlib                     # builds a library, in seconds
 python3 native/run_tests.py --show stream        # two consoles on a made-up cable, packet by packet
 pip install -r requirements.txt                  # for the comparison; most systems want a venv for it
 export RETAIL_XBE=/path/to/default.xbe
-python3 native/run_tests.py zlib bink            # 888 cases beside the original, in a minute or two; without names all, in seven
+python3 native/run_tests.py zlib bink            # 895 cases beside the original, in a minute or two; without names all, in seven
 python3 native/run_tests.py --faults zlib        # four mistakes, and what finds each
 ```
 
@@ -72,6 +72,7 @@ There is no picture yet and no real gamepad or headset: the chips and the device
 | [NATIVE_GRAPHICS.md](NATIVE_GRAPHICS.md), [NATIVE_SOUND.md](NATIVE_SOUND.md), [NATIVE_NETWORK.md](NATIVE_NETWORK.md), [NATIVE_ONLINE.md](NATIVE_ONLINE.md) | who writes one of these layers anew, or something below it: what the library tells the chip, the cable or the servers, call by call |
 | [NATIVE_64_BITS.md](NATIVE_64_BITS.md) | who brings one more library to 64 bits |
 | [NATIVE_TESTS.md](NATIVE_TESTS.md) | who tests or changes a library here: how it is compared with the original, what each run shows, and what nothing has reached |
+| [NATIVE_FAULTS.md](NATIVE_FAULTS.md) | who changes a library and relies on its tests: which mistakes they notice, and which not |
 
 Who looks for a certain file finds the way to it [further down](#what-is-where-in-native).
 
@@ -80,13 +81,13 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 | Library | What it does | Functions that run | On | Beside the original |
 | --- | --- | --- | --- | --- |
 | [zlib](#zlib) | packs and unpacks data | 51 of 51 | all | every byte equal |
-| [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 316 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
+| [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 320 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
 | [bink](#bink-films) | films: pictures and their sound | 285 of 286 | all | every byte of the pictures equal, the sound at most 1 of 65,536 steps off |
 | [wmadec](#wmadec-music) | music | 136 of 136 | all | with gcc at most 1 step off, with clang a few samples up to 5 |
 | [xvoice](#xvoice-voices), the codecs | pack voices and unpack them | 848 of 862, with `voice` | all | the same but for rounding, which can change what an encoder chooses |
 | [initializers](#initializers-what-runs-before-the-game), a part | constants and tables that are calculated before the game runs | 309 of 497: all that calculate | 64 | everything equal |
 | [d3d8](NATIVE_GRAPHICS.md) | graphics: a made-up chip notes what it is told, and draws nothing | 225 of 226 | 64 | every word equal, but for the last digits of calculated floats |
-| [dsound](NATIVE_SOUND.md) | sound: buffers, streams, sounds in space, on a made-up sound chip with a small mixer | 477 of 492 | all | everything equal that it tells the chip; with gcc a few numbers of the reverb one step off |
+| [dsound](NATIVE_SOUND.md) | sound: buffers, streams, sounds in space, on a made-up sound chip with a small mixer | 484 of 492 | all | everything equal that it tells the chip; with gcc a few numbers of the reverb one step off |
 | [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | 442 of 444 | all | every packet equal, and its time |
 | [xonline](NATIVE_ONLINE.md) | the online service: signing in, friends, matches, statistics, files, messages, teams, against made-up servers | 945 of 945 | all | every packet, result and file equal |
 | [xapilib](NATIVE_SYSTEM.md) | what the game calls instead of Windows: files, threads, memory, time, settings, saved games | 210 of 213 | 32; on a PC's kernel all | everything equal |
@@ -208,6 +209,7 @@ python native/run_tests.py --show xnet           # no name of a run, so it lists
 | what a library takes from your executable | `native/<library>/from_executable.c` or `.cpp`; [native/values](../native/values/values.h) reads it |
 | how a library is built | its row in `LIBRARIES` of [build.py](../native/build.py); `class Library` in front of them says what each word of a row means |
 | how a library is compared, and how to add a run | [NATIVE_TESTS.md](NATIVE_TESTS.md#a-run-of-your-own) |
+| whether anybody would notice a mistake of yours | [NATIVE_FAULTS.md](NATIVE_FAULTS.md) |
 | a program that calls a library as a game does | `native/<library>/program.c`, or the folder `programs` there |
 | what a port has to write | `native/<library>/console` for one library. `build.py dsound --own=my/chip.c` builds with your file in the place of the one there that has its name. The functions of the kernel stand in a list in [kernel.cpp](../native/system/console/kernel.cpp) of `native/system` |
 | the console on which whole programs run | [native/console](../native/console/kernel.h). There is [another one](NATIVE_TESTS.md#two-made-up-consoles) for tests alone |
@@ -238,6 +240,7 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 | `alone/`, only of libcmt | what it asks of `crt`, for a program without that: an [archive of its own](#libcmt-printing-reading-mathematics) |
 | `console/` | what the library needs of the console besides the kernel: the chip, the disk, the settings, functions of other libraries. This is what a port replaces |
 | `program.c`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done. For sound begin with `tune.cpp`, for the graphics library with the runs in [device_runs.py](../native/d3d8/tests/device_runs.py) |
+| files that begin with `program_` | belong to that program: `program_calls.cpp` lists the functions that a test calls by themselves |
 | `tests/` | what `run_tests.py` runs |
 
 A file whose name ends in `_on_linux` or `_on_windows` is only built for that system.
